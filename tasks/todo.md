@@ -2,25 +2,40 @@
 
 Full task details (acceptance criteria, verification, dependencies) live in [`PLAN.md`](PLAN.md). Task numbering matches.
 
+Status legend: `[x]` done and verified · `[~]` in progress / partially blocked · `[ ]` not started.
+
 ## Phase 0 — Unblock & Probe
 
-- [ ] Task 1: Obtain read access to the library + schema dump (S)
-- [ ] Task 2: Probe the AppleScript deletion bridge on a sacrificial photo (S)
+- [~] Task 1: Obtain read access to the library + schema dump (S)
+      — direct copy still `Operation not permitted` (TCC). Probe tooling written
+      (`scripts/probe_schema.py`, `scripts/probe_picker.js`); needs a **user
+      action**: either grant Full Disk Access to `/Applications/Hermes.app`, or
+      run the interactive picker probe and report what it says.
+- [~] Task 2: Probe the AppleScript deletion bridge on a sacrificial photo (S)
+      — Photos Automation access is **already granted** (`get version` → 12.0, no
+      prompt) and the library reports 11,235 items. `scripts/probe_delete.applescript`
+      is ready; running it needs the user's go-ahead because it deletes a real
+      photo (restorable from Recently Deleted).
 
 ## Phase 1 — Core Engine
 
-- [ ] Task 3: Schema-introspecting asset reader (M)
-- [ ] Task 4: Time-window grouping + multi-signal confidence scoring (M)
-- [ ] Task 5: Perceptual hashing with original/thumbnail fallback, videos skipped (M)
-- [ ] Task 6: Keeper suggestion — quality heuristics, photos-only ranking (S)
-- [ ] Task 7: Deletion plan model (S)
+- [x] Task 3: Schema-introspecting asset reader (M) — `triphotos/reader.py`, 13 tests
+- [x] Task 4: Time-window grouping + multi-signal confidence scoring (M) — `triphotos/grouping.py`, 15 tests
+- [x] Task 5: Perceptual hashing with original/thumbnail fallback, videos skipped (M) — `triphotos/hashing.py`, 12 tests
+- [x] Task 6: Keeper suggestion — quality heuristics, photos-only ranking (S) — `triphotos/keeper.py`, 13 tests
+- [x] Task 7: Deletion plan model (S) — `triphotos/plan.py`, 18 tests
 
 ## Checkpoint: Core Engine
-- [ ] `pytest -q` green; real-library scan spot-checked (10 groups by eye); human review before UI work
+- [x] `pytest -q` green (86 tests, ~2 s; the 100k-row read test takes ~1.1 s)
+- [ ] Real-library scan spot-checked (10 groups by eye) — blocked on Task 1
+- [ ] Human review before UI work starts
 
 ## Phase 2 — App Shell & Scan Flow
 
-- [ ] Task 8: Server + pywebview window shell ("Keepers") (M)
+- [x] Task 8: Server + pywebview window shell ("Keepers") (M) — `keepers/server.py`,
+      `keepers/app.py`, `keepers/ui/index.html`, 13 tests incl. a real
+      `python -m keepers --headless` subprocess smoke test. **Window launch itself
+      still needs one manual eyeball.**
 - [ ] Task 9: Library picker + access method integration (M)
 - [ ] Task 10: Scan pipeline with live progress — 10a backend, 10b UI (L)
 

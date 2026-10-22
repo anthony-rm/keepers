@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keepers</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    background: #f6f6f7; color: #1c1c1e; display: flex; min-height: 100vh; flex-direction: column;
+  }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #f2f2f7; } }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+    border-bottom: 1px solid rgba(128,128,128,.25);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px;
+           background: rgba(128,128,128,.18); }
+  main { padding: 24px; display: grid; gap: 16px; max-width: 760px; }
+  .card { border: 1px solid rgba(128,128,128,.25); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+             margin: 0 0 10px; opacity: .6; font-weight: 600; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+  dt { opacity: .6; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
+  .ok { color: #1a7f37; } .warn { color: #b54708; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; cursor: pointer;
+           border: 1px solid rgba(128,128,128,.4); background: rgba(128,128,128,.12); }
+  button:disabled { opacity: .5; cursor: default; }
+  footer { margin-top: auto; padding: 12px 20px; font-size: 12px; opacity: .55;
+           border-top: 1px solid rgba(128,128,128,.25); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Keepers</h1>
+  <span class="badge" id="state">connecting…</span>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Shell</h2>
+    <dl>
+      <dt>Version</dt><dd id="version">—</dd>
+      <dt>Process</dt><dd id="pid">—</dd>
+      <dt>Session data</dt><dd id="data-dir">—</dd>
+      <dt>Database copy</dt><dd id="db-copy">—</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Library</h2>
+    <p id="library">No library selected yet.</p>
+    <button id="pick" disabled title="Available in the next milestone">Choose photo library…</button>
+  </div>
+</main>
+
+<footer>Nothing is ever written to your Photos library. Deletions go through Photos itself, into Recently Deleted.</footer>
+
+<script>
+async function refresh() {
+  try {
+    const r = await fetch('/api/health', {cache: 'no-store'});
+    const h = await r.json();
+    document.getElementById('state').textContent = h.status === 'ok' ? 'ready' : h.status;
+    document.getElementById('version').textContent = h.app + ' ' + h.version;
+    document.getElementById('pid').textContent = h.pid;
+    document.getElementById('data-dir').textContent = h.data_dir +
+      (h.data_dir_writable ? ' (writable)' : ' (not writable)');
+    document.getElementById('db-copy').textContent =
+      h.db_copy_present ? 'present' : 'not copied yet';
+    document.getElementById('library').textContent =
+      h.library_path ? h.library_path : 'No library selected yet.';
+  } catch (e) {
+    document.getElementById('state').textContent = 'offline';
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

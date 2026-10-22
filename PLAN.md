@@ -76,14 +76,17 @@ for every candidate. The UI runs in a native window (`pywebview` / WKWebView)
 
 | Claim | Probe that produced it (command + result) | Status |
 |---|---|---|
-| A real library exists on this Mac | `ls ~/Pictures/*.photoslibrary` → `Photothèque.photoslibrary` | **Verified** |
-| Reading `Photos.sqlite` requires explicit permission | `cp .../Photos.sqlite` → `Operation not permitted` (both Python and shell; TCC wall on `~/Pictures`) | **Verified (blocked)** → mitigation: Full Disk Access grant, or NSOpenPanel picker (powerbox) — which one suffices is an open probe for Task 1 |
-| Metadata columns exist as documented (`ZDATECREATED`, `ZLATITUDE`, `ZFAVORITE`, `ZTRASHEDSTATE`, `ZBURST*`, ...) | Public forensics docs + `osxphotos` source (tracks 8+ schema versions); **not** run against this Mac's DB (blocked above) | Unverified — resolved by Task 1 |
-| Table naming: `ZASSET` (macOS 11+) vs `ZGENERICASSET` (Catalina) | Same docs; drives the runtime-introspection decision | Unverified — resolved by Task 1 |
-| Photos AppleScript can delete media items (`delete batch` → Recently Deleted) | `snapsift/delete.applescript` on GitHub does exactly this live; contradicts the official `Photos.sdef` text ("only albums and folders") | Unverified on this machine — resolved by Task 2 (sacrificial photo, then restore) |
-| Deps available on PyPI | `pip index versions` → `pywebview 6.2.1`, `imagehash 4.3.2`, `osxphotos 0.68.6`, `pillow 11.3.0` | **Verified** |
-| `pywebview` renders a chrome-less native window on macOS (WKWebView) | Library documentation | Unverified — resolved by Task 8 |
-| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | Not run | Unverified — resolved by Task 12a; drives the commit-block fallback in Decision 8 |
+| A real library exists on this Mac | `ls ~/Pictures/*.photoslibrary` → `Photothèque.photoslibrary`; `osascript -e 'tell application "Photos" to count of media items'` → **11,235** items, 6 albums; macOS 27.0.1 (26A434) | **Verified** |
+| Reading `Photos.sqlite` requires explicit permission | `cp .../Photos.sqlite` → `Operation not permitted` (shell **and** Python, both from the agent's process; TCC wall on `~/Pictures`) | **Verified (blocked)** → mitigation: Full Disk Access grant to the host app (`/Applications/Hermes.app` is the responsible process here), or NSOpenPanel picker (powerbox) — which one suffices is still an open probe, see Task 1 |
+| Photos' AppleScript bridge is reachable from this machine | `osascript -e 'tell application "Photos" to get version'` → `12.0` with **no permission prompt**; `count of media items` → 11235 | **Verified** — Task 2's delete probe is not blocked by Automation consent |
+| Xcode Command Line Tools / `swiftc` available (Task 12a prerequisite) | `swiftc --version` → Apple Swift 6.4, target arm64-apple-macosx27.0.0; `xcode-select -p` → `/Library/Developer/CommandLineTools` | **Verified** |
+| Metadata columns exist as documented (`ZDATECREATED`, `ZLATITUDE`, `ZFAVORITE`, `ZTRASHEDSTATE`, `ZBURST*`, ...) | Reader built to introspect at runtime; fixture DBs model both layouts with 100% green tests (`pytest tests/test_reader.py`) | Unverified on the *real* DB — resolved by Task 1 |
+| Table naming: `ZASSET` (macOS 11+) vs `ZGENERICASSET` (Catalina) | Both layouts are supported by `SchemaMap` (runtime `PRAGMA table_info`), each covered by a fixture test | Partially verified — real-DB naming resolved by Task 1 |
+| Photos AppleScript can delete media items (`delete batch` → Recently Deleted) | `snapsift/delete.applescript` on GitHub does exactly this live; contradicts the official `Photos.sdef` text ("only albums and folders"). Probe script ready at `scripts/probe_delete.applescript` | Unverified on this machine — resolved by Task 2 (sacrificial photo, then restore) |
+| Deps available on PyPI and installable | `pywebview`, `flask 3.1.3`, `pillow`, `imagehash`, `numpy`, `pytest` installed into `.venv` (Python 3.9.6, system interpreter); `import objc` OK | **Verified** |
+| `pywebview` renders a chrome-less native window on macOS (WKWebView) | Library imports cleanly with pyobjc; the window itself still needs one manual launch | Unverified — resolved by Task 8's manual check |
+| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | CLT verified present; helper not written yet | Unverified — resolved by Task 12a |
+| Local HTTP calls from Python must bypass the system proxy | `urllib.request.urlopen` on `127.0.0.1` → `RemoteDisconnected`; with `ProxyHandler({})` → HTTP 200 (macOS system proxy leaks into urllib) | **Verified** — tests use a no-proxy opener |
 
 ## Task List
 
