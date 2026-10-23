@@ -23,17 +23,17 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
 - [x] Task 4: Time-window grouping + multi-signal confidence scoring (M) — `triphotos/grouping.py`, 15 tests
 - [x] Task 5: Perceptual hashing with original/thumbnail fallback, videos skipped (M) — `triphotos/hashing.py`, 12 tests
 - [x] Task 6: Keeper suggestion — quality heuristics, photos-only ranking (S) — `triphotos/keeper.py`, 13 tests
-- [x] Task 7: Deletion plan model (S) — `triphotos/plan.py`, 18 tests
+- [x] Task 7: Deletion plan model (S) — `triphotos/plan.py`, 20 tests
 
 ## Checkpoint: Core Engine
-- [x] `pytest -q` green (86 tests, ~2 s; the 100k-row read test takes ~1.1 s)
+- [x] `pytest -q` green (106 tests, ~2 s; the 100k-row read test takes ~1.1 s)
 - [ ] Real-library scan spot-checked (10 groups by eye) — blocked on Task 1
 - [ ] Human review before UI work starts
 
 ## Phase 2 — App Shell & Scan Flow
 
 - [x] Task 8: Server + pywebview window shell ("Keepers") (M) — `keepers/server.py`,
-      `keepers/app.py`, `keepers/ui/index.html`, 13 tests incl. a real
+      `keepers/app.py`, `keepers/ui/index.html`, 12 tests incl. a real
       `python -m keepers --headless` subprocess smoke test. **Window launch itself
       still needs one manual eyeball.**
 - [ ] Task 9: Library picker + access method integration (M)
@@ -42,8 +42,19 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
 ## Phase 3 — Review & Commit
 
 - [ ] Task 11: Group review UI — 11a group list, 11b detail + selection + settings (L)
-- [ ] Task 12a: PhotoKit live-state verifier (Swift helper; commit blocked if missing) (M)
-- [ ] Task 12b: Commit flow with guard checks + live re-check + deletion log (M)
+- [x] Task 12a: PhotoKit live-state verifier (Swift helper; commit blocked if missing) (M)
+      — `keepers/verifier.swift` (compiles clean, 69 KB) + `keepers/verifier.py`
+      (build/staleness cache, JSON-lines parse, batched query). A bare CLI binary
+      correctly reports "Photos access denied" — the GUI app gets the TCC prompt
+      instead. Full test coverage in `tests/test_deleter.py` via stub `swiftc`.
+- [x] Task 12b: Commit flow with guard checks + live re-check + deletion log (M)
+      — `keepers/deleter.py` + `keepers/scripts/delete_items.applescript` (JSON-lines
+      per-uuid outcomes). Guards: confirmation required, plan validity, verifier
+      availability (blocked unless explicit logged reduced-protection override),
+      correct-library (open ourselves + visible-count vs scan-count within 5%),
+      live re-check of every candidate (favorite/edited/missing/unverified all
+      skipped + reported), batched AppleScript delete, atomic `deletion-log.json`
+      append. Verified with `FakeBridge`/`FakeVerifier` — no real library needed.
 
 ## Checkpoint: End-to-End
 - [ ] Pick → scan → review → commit → Recently Deleted on real library (small batch)

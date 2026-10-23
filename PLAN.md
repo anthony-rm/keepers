@@ -85,8 +85,9 @@ for every candidate. The UI runs in a native window (`pywebview` / WKWebView)
 | Photos AppleScript can delete media items (`delete batch` → Recently Deleted) | `snapsift/delete.applescript` on GitHub does exactly this live; contradicts the official `Photos.sdef` text ("only albums and folders"). Probe script ready at `scripts/probe_delete.applescript` | Unverified on this machine — resolved by Task 2 (sacrificial photo, then restore) |
 | Deps available on PyPI and installable | `pywebview`, `flask 3.1.3`, `pillow`, `imagehash`, `numpy`, `pytest` installed into `.venv` (Python 3.9.6, system interpreter); `import objc` OK | **Verified** |
 | `pywebview` renders a chrome-less native window on macOS (WKWebView) | Library imports cleanly with pyobjc; the window itself still needs one manual launch | Unverified — resolved by Task 8's manual check |
-| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | CLT verified present; helper not written yet | Unverified — resolved by Task 12a |
+| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | `swiftc -O keepers/verifier.swift` → 69 KB binary (compile clean); bare CLI correctly reports `Photos access denied` (status 2) — the bundled GUI app gets the TCC prompt instead; `PHAsset.hasAdjustments` is the edited flag, `fetchAssets(withLocalIdentifiers:)` is the lookup | **Verified (build + auth-gate)** — real `favorite`/`edited` fetch pending a GUI process's TCC grant |
 | Local HTTP calls from Python must bypass the system proxy | `urllib.request.urlopen` on `127.0.0.1` → `RemoteDisconnected`; with `ProxyHandler({})` → HTTP 200 (macOS system proxy leaks into urllib) | **Verified** — tests use a no-proxy opener |
+| AppleScript delete → Recently Deleted (Decision 2 bridge) | `keepers/scripts/delete_items.applescript` ready: batched, JSON-lines, one-bad-id-doesn't-abort. Not yet run against the real library (needs user go-ahead for the sacrificial-photo probe) | Unverified on this machine — Task 2 |
 
 ## Task List
 
