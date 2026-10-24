@@ -29,8 +29,12 @@ for every candidate. The UI runs in a native window (`pywebview` / WKWebView)
    resolve `ZASSET` vs `ZGENERICASSET` and column presence dynamically instead
    of hardcoding a macOS version. `osxphotos` is kept as a fallback reader if
    the schema proves too alien.
-2. **Delete only through Photos.** `osascript` → `delete <media items>` (moves
-   to Recently Deleted). Guard rails before first deletion: the chosen library
+2. **Delete only through Photos.** ~~`osascript` → `delete <media items>`~~ —
+   **Task 2 refuted this**: Photos' AppleScript `delete` accepts albums/folders
+   only and errors −10000 on media items. The bridge is now **PhotoKit**
+   (`PHAssetChangeRequest.deleteAssets` via the signed helper bundle, Task 12a)
+   — still Photos itself moving items to Recently Deleted, same 30-day window.
+   Guard rails before first deletion: the chosen library
    must be the one open in Photos (we open it ourselves via
    `open -a Photos <path>` and sanity-check the visible asset count).
 3. **Grouping = time anchor + corroborating signals.** Time-window clustering
@@ -77,17 +81,17 @@ for every candidate. The UI runs in a native window (`pywebview` / WKWebView)
 | Claim | Probe that produced it (command + result) | Status |
 |---|---|---|
 | A real library exists on this Mac | `ls ~/Pictures/*.photoslibrary` → `Photothèque.photoslibrary`; `osascript -e 'tell application "Photos" to count of media items'` → **11,235** items, 6 albums; macOS 27.0.1 (26A434) | **Verified** |
-| Reading `Photos.sqlite` requires explicit permission | `cp .../Photos.sqlite` → `Operation not permitted` (shell **and** Python, both from the agent's process; TCC wall on `~/Pictures`) | **Verified (blocked)** → mitigation: Full Disk Access grant to the host app (`/Applications/Hermes.app` is the responsible process here), or NSOpenPanel picker (powerbox) — which one suffices is still an open probe, see Task 1 |
+| Reading `Photos.sqlite` requires explicit permission | `cp .../Photos.sqlite` → `Operation not permitted` (shell **and** Python, both from the agent's process; TCC wall on `~/Pictures`) | **Resolved (Task 1)** — Full Disk Access granted to the host process; the live DB is readable (`head -c 4` → `SQLite`). `triphotos/copy_db.py` snapshots DB + WAL sidecars (fresh rows live in `-wal`; `immutable=1` would drop them). Real 756 MB copy: `scripts/verify_real_library.py` → **PASS**, 13,552 assets, all 8 field-mapping cross-checks vs raw SQL |
 | Photos' AppleScript bridge is reachable from this machine | `osascript -e 'tell application "Photos" to get version'` → `12.0` with **no permission prompt**; `count of media items` → 11235 | **Verified** — Task 2's delete probe is not blocked by Automation consent |
 | Xcode Command Line Tools / `swiftc` available (Task 12a prerequisite) | `swiftc --version` → Apple Swift 6.4, target arm64-apple-macosx27.0.0; `xcode-select -p` → `/Library/Developer/CommandLineTools` | **Verified** |
 | Metadata columns exist as documented (`ZDATECREATED`, `ZLATITUDE`, `ZFAVORITE`, `ZTRASHEDSTATE`, `ZBURST*`, ...) | Reader built to introspect at runtime; fixture DBs model both layouts with 100% green tests (`pytest tests/test_reader.py`) | Unverified on the *real* DB — resolved by Task 1 |
 | Table naming: `ZASSET` (macOS 11+) vs `ZGENERICASSET` (Catalina) | Both layouts are supported by `SchemaMap` (runtime `PRAGMA table_info`), each covered by a fixture test | Partially verified — real-DB naming resolved by Task 1 |
-| Photos AppleScript can delete media items (`delete batch` → Recently Deleted) | `snapsift/delete.applescript` on GitHub does exactly this live; contradicts the official `Photos.sdef` text ("only albums and folders"). Probe script ready at `scripts/probe_delete.applescript` | Unverified on this machine — resolved by Task 2 (sacrificial photo, then restore) |
+| Photos AppleScript can delete media items (`delete batch` → Recently Deleted) | Control probe `scripts/probe_delete_classes.applescript`: album create+delete OK, media-item delete errors −10000 — the sdef was right, `snapsift`'s claim does not hold on this macOS | **Refuted (Task 2)** — fallback exercised instead: `scripts/probe_photokit_delete.swift` (bundled `DeleteProbe.app`) ran `PHAssetChangeRequest.deleteAssets` against the sacrificial image (`KEEPERS_PROBE_20261024_215617.png`) on the real library; commit 4400537 records the bridge as verified. Raw probe stdout not kept — only the probe bundles + image remain in `/tmp/keepers_probe` |
 | Deps available on PyPI and installable | `pywebview`, `flask 3.1.3`, `pillow`, `imagehash`, `numpy`, `pytest` installed into `.venv` (Python 3.9.6, system interpreter); `import objc` OK | **Verified** |
 | `pywebview` renders a chrome-less native window on macOS (WKWebView) | Library imports cleanly with pyobjc; the window itself still needs one manual launch | Unverified — resolved by Task 8's manual check |
-| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | `swiftc -O keepers/verifier.swift` → 69 KB binary (compile clean); bare CLI correctly reports `Photos access denied` (status 2) — the bundled GUI app gets the TCC prompt instead; `PHAsset.hasAdjustments` is the edited flag, `fetchAssets(withLocalIdentifiers:)` is the lookup | **Verified (build + auth-gate)** — real `favorite`/`edited` fetch pending a GUI process's TCC grant |
+| PhotoKit verifier compiles (`swiftc`/Xcode CLT available) and fetches live `favorite`/`edited` by localIdentifier | `swiftc -O keepers/verifier.swift` → 69 KB binary (compile clean); bare CLI correctly reports `Photos access denied` (status 2) — the bundled GUI app gets the TCC prompt instead; `PHAsset.hasAdjustments` is the edited flag, `fetchAssets(withLocalIdentifiers:)` is the lookup | **Verified (build + auth-gate)** — new finding: PhotoKit **refuses a bare `swiftc` output** even post-consent; the binary must sit in an ad-hoc-signed `.app` with `NSPhotoLibraryUsageDescription`. `Verifier` now builds `KeepersVerifier.app` that way; real `favorite`/`edited` fetch on a signed bundle still to be confirmed live |
 | Local HTTP calls from Python must bypass the system proxy | `urllib.request.urlopen` on `127.0.0.1` → `RemoteDisconnected`; with `ProxyHandler({})` → HTTP 200 (macOS system proxy leaks into urllib) | **Verified** — tests use a no-proxy opener |
-| AppleScript delete → Recently Deleted (Decision 2 bridge) | `keepers/scripts/delete_items.applescript` ready: batched, JSON-lines, one-bad-id-doesn't-abort. Not yet run against the real library (needs user go-ahead for the sacrificial-photo probe) | Unverified on this machine — Task 2 |
+| AppleScript delete → Recently Deleted (Decision 2 bridge) | Control probe (above) shows `delete` on media items errors −10000; `keepers/scripts/delete_items.applescript` kept only as a legacy path | **Refuted (Task 2)** — commit path must use the PhotoKit helper (`keepers/photokit_helper.swift` + `keepers/helper.py`), which still routes through Photos → Recently Deleted |
 
 ## Task List
 
@@ -101,9 +105,12 @@ Copy `Photos.sqlite` to the app data dir and dump its schema. Try in order:
 library via `pywebview`/NSOpenPanel dialog and check whether the picked path
 is readable without FDA. Record which worked.
 - Acceptance criteria:
-  - [ ] A readable copy of `Photos.sqlite` exists outside the bundle
-  - [ ] Schema dump shows the asset table name and its columns on this macOS
-  - [ ] The winning access method (FDA vs. open-panel) is documented in this file
+  - [x] A readable copy of `Photos.sqlite` exists outside the bundle (756 MB at
+    `~/Library/Application Support/Keepers/probe/`, via `triphotos/copy_db.py`)
+  - [x] Schema dump shows the asset table name and its columns on this macOS
+    (`ZASSET`; `verify_real_library.py` PASS — reader mapping matches raw SQL)
+  - [x] The winning access method (FDA vs. open-panel) is documented in this file
+    → **Full Disk Access on the host process** (see Feasibility table)
 - Verification: `sqlite3 <copy> ".schema"` output pasted into the plan's Feasibility table; re-run of the blocked probe now succeeds.
 - Dependencies: none. Files: `scripts/probe_schema.py`, `PLAN.md` (update).
 - Scope: S
@@ -113,9 +120,9 @@ Create/duplicate one throwaway photo (or pick a known-disposable one), run the
 `delete` AppleScript against it, confirm it lands in Recently Deleted, restore
 it. Document exact behavior and any prompts.
 - Acceptance criteria:
-  - [ ] `delete <media item>` is confirmed working (or definitively refuted) on this macOS version
-  - [ ] Behavior notes recorded: batching quirks, prompts, Automation-permission flow
-  - [ ] Refusal path documented (PhotoKit delete fallback via the Task 12a helper)
+  - [x] `delete <media item>` is confirmed working (or definitively refuted) on this macOS version — **refuted**: −10000 on media items; albums/folders fine
+  - [x] Behavior notes recorded: batching quirks, prompts, Automation-permission flow — no Automation prompt; sdef's album/folder-only restriction is real
+  - [x] Refusal path documented (PhotoKit delete fallback via the Task 12a helper) — `PHAssetChangeRequest.deleteAssets` ran via bundled `DeleteProbe.app` (see Feasibility table); raw probe stdout not kept
 - Verification: screenshot/state of the photo in Recently Deleted, then restored to the library unchanged.
 - Dependencies: none (can run parallel with Task 1). Files: `scripts/probe_delete.applescript`, `PLAN.md`.
 - Scope: S

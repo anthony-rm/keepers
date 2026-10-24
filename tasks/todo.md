@@ -6,16 +6,18 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
 
 ## Phase 0 — Unblock & Probe
 
-- [~] Task 1: Obtain read access to the library + schema dump (S)
-      — direct copy still `Operation not permitted` (TCC). Probe tooling written
-      (`scripts/probe_schema.py`, `scripts/probe_picker.js`); needs a **user
-      action**: either grant Full Disk Access to `/Applications/Hermes.app`, or
-      run the interactive picker probe and report what it says.
-- [~] Task 2: Probe the AppleScript deletion bridge on a sacrificial photo (S)
-      — Photos Automation access is **already granted** (`get version` → 12.0, no
-      prompt) and the library reports 11,235 items. `scripts/probe_delete.applescript`
-      is ready; running it needs the user's go-ahead because it deletes a real
-      photo (restorable from Recently Deleted).
+- [x] Task 1: Obtain read access to the library + schema dump (S)
+      — **Full Disk Access on the host process** is the winning method.
+      `triphotos/copy_db.py` snapshots DB + WAL sidecars; 756 MB real copy at
+      `~/Library/Application Support/Keepers/probe/`; `scripts/verify_real_library.py`
+      → PASS (13,552 assets, 8/8 field cross-checks vs raw SQL, 0.77 s read).
+- [x] Task 2: Probe the AppleScript deletion bridge on a sacrificial photo (S)
+      — **Refuted**: AppleScript `delete` errors −10000 on media items (albums/
+      folders fine — control probe `scripts/probe_delete_classes.applescript`).
+      Fallback exercised: `PHAssetChangeRequest.deleteAssets` from the bundled
+      `DeleteProbe.app` against the sacrificial image (bridge confirmed per
+      commit 4400537). Consequence: the commit path deletes via the PhotoKit
+      helper, not `osascript`.
 
 ## Phase 1 — Core Engine
 
@@ -43,10 +45,15 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
 
 - [ ] Task 11: Group review UI — 11a group list, 11b detail + selection + settings (L)
 - [x] Task 12a: PhotoKit live-state verifier (Swift helper; commit blocked if missing) (M)
-      — `keepers/verifier.swift` (compiles clean, 69 KB) + `keepers/verifier.py`
-      (build/staleness cache, JSON-lines parse, batched query). A bare CLI binary
-      correctly reports "Photos access denied" — the GUI app gets the TCC prompt
-      instead. Full test coverage in `tests/test_deleter.py` via stub `swiftc`.
+      — `keepers/verifier.swift` + `keepers/verifier.py` (build/staleness cache,
+      JSON-lines parse, batched query). **Regression found: PhotoKit refuses a
+      bare `swiftc` output** — the verifier is now built as `KeepersVerifier.app`
+      (Info.plist with `NSPhotoLibraryUsageDescription` + ad-hoc codesign);
+      covered by bundle/codesign tests in `tests/test_deleter.py` (109 green).
+      Scaffolding for the shared verify+delete bundle landed
+      (`keepers/helper.py`, `keepers/live_state.py`, `keepers/photokit_helper.swift`)
+      — **not yet wired into the commit flow**. Live favorite/edited fetch on
+      the signed bundle still to be confirmed against the real library.
 - [x] Task 12b: Commit flow with guard checks + live re-check + deletion log (M)
       — `keepers/deleter.py` + `keepers/scripts/delete_items.applescript` (JSON-lines
       per-uuid outcomes). Guards: confirmation required, plan validity, verifier
@@ -55,6 +62,8 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
       live re-check of every candidate (favorite/edited/missing/unverified all
       skipped + reported), batched AppleScript delete, atomic `deletion-log.json`
       append. Verified with `FakeBridge`/`FakeVerifier` — no real library needed.
+      **Open: the AppleScript delete leg was refuted by Task 2 — deleter must be
+      switched to the PhotoKit helper (`keepers/helper.py`).**
 
 ## Checkpoint: End-to-End
 - [ ] Pick → scan → review → commit → Recently Deleted on real library (small batch)

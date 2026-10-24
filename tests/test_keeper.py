@@ -109,7 +109,8 @@ def test_screenshot_loses_to_equivalent_real_photo(selector, tmp_path):
     sharp_image(tmp_path / "a.jpg")
     sharp_image(tmp_path / "b.png")
     sug = selector.suggest_group("g1", [
-        photo("shot", filename="b.png", kind_subtype=2, width=1170, height=2532),
+        photo("shot", filename="b.png", width=1170, height=2532,
+              screenshot_detected=True),
         photo("real", filename="a.jpg", width=1170, height=2532),
     ])
     # screenshot loses only when the other axes tie: same pixels, same sharpness
