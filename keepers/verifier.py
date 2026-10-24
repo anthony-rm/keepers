@@ -26,11 +26,35 @@ from typing import Dict, Iterable, List, Optional, Sequence
 SOURCE_NAME = "verifier.swift"
 BINARY_NAME = "keepers-verifier"
 
+#: A bare `swiftc` output is rejected by PhotoKit: the binary must live inside
+#: a signed .app bundle with an NSPhotoLibraryUsageDescription.  These describe
+#: the bundle the verifier is built into.
+APP_NAME = "KeepersVerifier.app"
+BUNDLE_ID = "com.keepers.verifier"
+
+INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \
+"http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>{binary}</string>
+  <key>CFBundleIdentifier</key><string>{bundle_id}</string>
+  <key>CFBundleName</key><string>Keepers Verifier</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSPhotoLibraryUsageDescription</key><string>Keepers checks which photos \
+are favorited or edited before it offers to delete anything.</string>
+</dict>
+</plist>
+"""
+
 #: reason codes surfaced to the UI
 REASON_OK = "ok"
 REASON_NO_SWIFTC = "swiftc_missing"
 REASON_NO_SOURCE = "source_missing"
 REASON_BUILD_FAILED = "build_failed"
+REASON_SIGN_FAILED = "codesign_failed"
 
 XCODE_CLT_URL = "https://developer.apple.com/xcode/resources/"
 INSTALL_GUIDANCE = (
@@ -138,8 +162,13 @@ class Verifier:
         return Path(__file__).resolve().parent / SOURCE_NAME
 
     @property
+    def bundle(self) -> Path:
+        return self.data_dir / APP_NAME
+
+    @property
     def binary(self) -> Path:
-        return self.data_dir / BINARY_NAME
+        """The executable *inside* the bundle (PhotoKit needs the bundle)."""
+        return self.bundle / "Contents" / "MacOS" / BINARY_NAME
 
     # -- build -----------------------------------------------------------
     def availability(self, force_rebuild: bool = False) -> Availability:
@@ -150,7 +179,7 @@ class Verifier:
         cached Availability is only a short-cut for the already-current case.
         """
         if (self._availability is not None and not force_rebuild
-                and self.binary.exists()
+                and self.binary.exists() and self.source.exists()
                 and self.source.stat().st_mtime <= self.binary.stat().st_mtime):
             return self._availability
 
@@ -169,27 +198,44 @@ class Verifier:
         stale = (not self.binary.exists() or
                  self.source.stat().st_mtime > self.binary.stat().st_mtime)
         if stale:
-            try:
-                proc = subprocess.run(
-                    ["swiftc", "-O", "-o", str(self.binary), str(self.source)],
-                    capture_output=True, text=True, timeout=self.timeout)
-            except subprocess.TimeoutExpired:
-                self._availability = Availability(False, REASON_BUILD_FAILED,
-                                                  detail="swiftc timed out")
+            reason, detail = self._build_bundle()
+            if reason != REASON_OK:
+                self._availability = Availability(False, reason, detail=detail)
                 return self._availability
-            except OSError as exc:
-                self._availability = Availability(False, REASON_BUILD_FAILED,
-                                                  detail=str(exc))
-                return self._availability
-            if proc.returncode != 0:
-                self._availability = Availability(
-                    False, REASON_BUILD_FAILED,
-                    detail=(proc.stderr or proc.stdout or "").strip()[:2000])
-                return self._availability
-            os.chmod(self.binary, 0o755)
 
         self._availability = Availability(True, REASON_OK, binary=self.binary)
         return self._availability
+
+    def _build_bundle(self) -> tuple:
+        """Compile into Contents/MacOS, write Info.plist, ad-hoc codesign.
+
+        Returns ``(reason, detail)``; reason is ``REASON_OK`` on success.
+        """
+        macos = self.binary.parent
+        try:
+            macos.mkdir(parents=True, exist_ok=True)
+            (self.bundle / "Contents" / "Info.plist").write_text(
+                INFO_PLIST.format(binary=BINARY_NAME, bundle_id=BUNDLE_ID))
+            proc = subprocess.run(
+                ["swiftc", "-O", "-o", str(self.binary), str(self.source)],
+                capture_output=True, text=True, timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            return REASON_BUILD_FAILED, "swiftc timed out"
+        except OSError as exc:
+            return REASON_BUILD_FAILED, str(exc)
+        if proc.returncode != 0:
+            return (REASON_BUILD_FAILED,
+                    (proc.stderr or proc.stdout or "").strip()[:2000])
+        # Ad-hoc signature: without one macOS treats the bundle as a plain
+        # executable and PhotoKit refuses it even with a valid Info.plist.
+        sign = subprocess.run(["codesign", "--force", "--sign", "-",
+                               str(self.bundle)],
+                              capture_output=True, text=True, timeout=120)
+        if sign.returncode != 0:
+            return (REASON_SIGN_FAILED,
+                    ("codesign failed: "
+                     + (sign.stderr or sign.stdout or "").strip())[:500])
+        return REASON_OK, ""
 
     # -- query -----------------------------------------------------------
     def query(self, uuids: Sequence[str]) -> Dict[str, LiveState]:

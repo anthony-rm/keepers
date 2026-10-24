@@ -14,7 +14,7 @@ from keepers.deleter import (
 )
 from keepers.verifier import (
     LiveState, Verifier, parse_verifier_output, REASON_BUILD_FAILED,
-    REASON_NO_SWIFTC,
+    REASON_NO_SWIFTC, REASON_SIGN_FAILED,
 )
 from triphotos.plan import OVERRIDE_PROTECT, build_plan
 from triphotos.reader import Asset
@@ -104,6 +104,69 @@ def test_verifier_build_and_query(tmp_path, monkeypatch):
     states = v.query(["AAA", "BBB"])
     assert len(states) == 2
     assert states["AAA"].exists and states["AAA"].verified
+
+
+def test_verifier_builds_a_signed_bundle(tmp_path, monkeypatch):
+    """PhotoKit rejects a bare swiftc output; it must be a signed .app.
+
+    This is the regression that made the original verifier non-functional: it
+    compiled a loose binary, which PhotoKit always refuses.
+    """
+    import os
+    source = tmp_path / "verifier.swift"
+    source.write_text("// v\n")
+    stub_dir = tmp_path / "stub"
+    stub_dir.mkdir()
+    swiftc = stub_dir / "swiftc"
+    # -O -o <out> <src>  =>  $3 is the output path
+    swiftc.write_text("#!/bin/sh\nmkdir -p \"$(dirname $3)\"\ntouch $3\nexit 0\n")
+    swiftc.chmod(0o755)
+    codesign = stub_dir / "codesign"
+    codesign.write_text("#!/bin/sh\nexit 0\n")
+    codesign.chmod(0o755)
+    monkeypatch.setenv("PATH", str(stub_dir) + ":" + os.getenv("PATH", ""))
+
+    v = Verifier(tmp_path, source=source)
+    avail = v.availability()
+    assert avail.ok, avail.detail
+
+    # the binary lives inside the bundle, next to an Info.plist
+    assert v.bundle.name.endswith(".app")
+    assert v.binary.exists()
+    assert v.binary.parent.name == "MacOS"
+    plist = v.bundle / "Contents" / "Info.plist"
+    assert plist.exists()
+    text = plist.read_text()
+    # the usage string is what makes the TCC prompt possible at all
+    assert "NSPhotoLibraryUsageDescription" in text
+    assert "CFBundleExecutable" in text
+
+
+def test_verifier_reports_codesign_failure(tmp_path, monkeypatch):
+    import os
+    source = tmp_path / "verifier.swift"
+    source.write_text("// v\n")
+    stub_dir = tmp_path / "stub"
+    stub_dir.mkdir()
+    swiftc = stub_dir / "swiftc"
+    swiftc.write_text("#!/bin/sh\nmkdir -p \"$(dirname $3)\"\ntouch $3\nexit 0\n")
+    swiftc.chmod(0o755)
+    codesign = stub_dir / "codesign"
+    codesign.write_text("#!/bin/sh\necho 'invalid format' >&2\nexit 1\n")
+    codesign.chmod(0o755)
+    monkeypatch.setenv("PATH", str(stub_dir) + ":" + os.getenv("PATH", ""))
+
+    avail = Verifier(tmp_path, source=source).availability()
+    assert not avail.ok and avail.reason == REASON_SIGN_FAILED
+    assert "invalid format" in avail.detail
+
+
+def test_verifier_binary_path_is_inside_bundle(tmp_path):
+    source = tmp_path / "verifier.swift"
+    source.write_text("// v\n")
+    v = Verifier(tmp_path, source=source)
+    assert str(v.binary).endswith(".app/Contents/MacOS/keepers-verifier")
+    assert v.bundle in v.binary.parents
 
 
 def test_verifier_build_rebuilds_when_source_newer(tmp_path, monkeypatch):
