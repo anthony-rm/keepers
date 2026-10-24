@@ -22,6 +22,10 @@ class LiveState:
     #: that as protected rather than as permission to delete.
     verified: bool = True
 
+    @property
+    def protected(self) -> bool:
+        return self.favorite or self.edited
+
     def protection_reason(self) -> Optional[str]:
         if not self.verified:
             return "unverified"
@@ -33,9 +37,18 @@ class LiveState:
             return "edited"
         return None
 
+    def as_dict(self) -> Dict[str, object]:
+        return {"uuid": self.uuid, "exists": self.exists, "favorite": self.favorite,
+                "edited": self.edited, "verified": self.verified}
+
 
 def parse_lines(text: str) -> Dict[str, LiveState]:
-    """Parse the helper's JSON-lines output, tolerating junk lines."""
+    """Parse the helper's JSON-lines output, tolerating junk lines.
+
+    Unknown keys are ignored and a missing field defaults to the safe value
+    (unverified/absent), so a helper from a different build can only ever make
+    the commit *more* conservative, never less.
+    """
     states: Dict[str, LiveState] = {}
     for line in text.splitlines():
         line = line.strip()
@@ -44,6 +57,8 @@ def parse_lines(text: str) -> Dict[str, LiveState]:
         try:
             payload = json.loads(line)
         except ValueError:
+            continue
+        if not isinstance(payload, dict):
             continue
         uuid = payload.get("uuid")
         if not uuid:

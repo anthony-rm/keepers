@@ -9,6 +9,7 @@ cannot be bare ``swiftc`` outputs.  This module assembles
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -16,6 +17,14 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .live_state import LiveState, parse_lines
+
+
+def default_data_dir() -> Path:
+    """Session state lives here (Architecture Decision 7)."""
+    override = os.environ.get("KEEPERS_DATA_DIR")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / "Library" / "Application Support" / "Keepers"
 
 APP_NAME = "KeepersPhotosHelper.app"
 BINARY = "photokit_helper"

@@ -8,8 +8,11 @@ Order of operations (all of it happens *after* the user confirms):
    the Swift helper (Decision 8).  Favorites, edited items, items that no
    longer exist, and items the helper could not answer for are all skipped and
    reported, unless that specific item carries an explicit override.
-3. **Delete** — batched ``osascript`` calls; Photos moves items to Recently
-   Deleted, it is the only component allowed to modify the library.
+3. **Delete** — batched calls to the signed PhotoKit helper bundle (Task 2
+   refuted AppleScript: ``delete`` only accepts albums/folders, −10000 on
+   media items). ``PHAssetChangeRequest.deleteAssets`` moves items to
+   Recently Deleted; Photos remains the only component that modifies the
+   library.
 4. **Log** — one entry per uuid with an outcome code, appended to
    ``deletion-log.json``.
 
@@ -28,10 +31,9 @@ from typing import Dict, List, Optional, Sequence
 
 from triphotos.plan import OVERRIDE_PROTECT, OVERRIDE_VIDEO, DeletionPlan
 
-from .verifier import Availability, LiveState, Verifier
-
-SCRIPTS_DIR = Path(__file__).resolve().parent / "scripts"
-DELETE_SCRIPT = SCRIPTS_DIR / "delete_items.applescript"
+from .helper import Helper, HelperError, default_data_dir
+from .live_state import LiveState
+from .verifier import Availability, Verifier
 
 BATCH_SIZE = 50
 #: how far the visible count may drift from the scan count before we bail
@@ -61,10 +63,24 @@ class BridgeError(RuntimeError):
 
 
 class PhotosBridge:
-    """Everything that talks to the Photos application."""
+    """Everything that talks to the Photos application.
 
-    def __init__(self, timeout: float = 300.0):
+    Reads (visible count, opening a library) stay on the AppleScript bridge,
+    which works fine for those; *deletion* goes through the signed PhotoKit
+    helper bundle — AppleScript ``delete`` refuses media items (Task 2).
+    """
+
+    def __init__(self, timeout: float = 300.0, helper: Optional[Helper] = None,
+                 data_dir: Optional[Path] = None):
         self.timeout = timeout
+        self._helper = helper
+        self._data_dir = Path(data_dir) if data_dir else None
+
+    @property
+    def helper(self) -> Helper:
+        if self._helper is None:
+            self._helper = Helper(self._data_dir or default_data_dir())
+        return self._helper
 
     def _osascript(self, script: str, *args: str) -> str:
         proc = subprocess.run(["osascript", "-e", script] + list(args),
@@ -94,31 +110,18 @@ class PhotosBridge:
         return proc.returncode == 0
 
     def delete_ids(self, uuids: Sequence[str]) -> Dict[str, str]:
-        """Delete a batch; returns {uuid: outcome}."""
+        """Move a batch to Recently Deleted via the PhotoKit helper.
+
+        Returns {uuid: deleted|missed|error}.  A helper that cannot even run
+        (no swiftc, build/sign failure) raises :class:`BridgeError` so the
+        Committer records the whole batch as errors rather than half-deleting.
+        """
         if not uuids:
             return {}
-        if not DELETE_SCRIPT.exists():
-            raise BridgeError(f"delete script missing: {DELETE_SCRIPT}")
-        proc = subprocess.run(["osascript", str(DELETE_SCRIPT)] + list(uuids),
-                              capture_output=True, text=True, timeout=self.timeout)
-        if proc.returncode != 0:
-            raise BridgeError((proc.stderr or proc.stdout).strip()
-                              or "Photos delete failed")
-        outcomes: Dict[str, str] = {}
-        for line in proc.stdout.splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                payload = json.loads(line)
-            except ValueError:
-                continue
-            uuid = payload.get("uuid")
-            if uuid:
-                outcomes[str(uuid)] = str(payload.get("outcome", ERROR))
-        for uuid in uuids:
-            outcomes.setdefault(uuid, ERROR)
-        return outcomes
+        try:
+            return self.helper.delete([str(u) for u in uuids])
+        except HelperError as exc:
+            raise BridgeError(f"photo helper {exc.reason}: {exc.detail}") from exc
 
 
 @dataclass

@@ -15,13 +15,13 @@ reduced-protection override (never a silent degradation).
 
 from __future__ import annotations
 
-import json
-import os
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, Optional, Sequence
+
+from .live_state import LiveState, parse_lines
 
 SOURCE_NAME = "verifier.swift"
 BINARY_NAME = "keepers-verifier"
@@ -82,69 +82,9 @@ class Availability:
         }
 
 
-@dataclass(frozen=True)
-class LiveState:
-    """What Photos currently says about one asset.
-
-    ``verified`` is False when the helper could not answer for this uuid at all
-    — an unanswered uuid is never treated as "safe to delete".
-    """
-
-    uuid: str
-    exists: bool = False
-    favorite: bool = False
-    edited: bool = False
-    verified: bool = True
-
-    @property
-    def protected(self) -> bool:
-        return self.favorite or self.edited
-
-    def protection_reason(self) -> Optional[str]:
-        if not self.verified:
-            return "unverified"
-        if not self.exists:
-            return "missing"
-        if self.favorite:
-            return "favorite"
-        if self.edited:
-            return "edited"
-        return None
-
-    def as_dict(self) -> Dict[str, object]:
-        return {"uuid": self.uuid, "exists": self.exists, "favorite": self.favorite,
-                "edited": self.edited, "verified": self.verified}
-
-
-def parse_verifier_output(text: str) -> Dict[str, LiveState]:
-    """Parse JSON-lines output. Malformed lines are skipped, never fatal.
-
-    Unknown keys are ignored and a missing field defaults to the safe value
-    (unverified/absent), so a helper from a different build can only ever make
-    the commit *more* conservative, never less.
-    """
-    states: Dict[str, LiveState] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or not line.startswith("{"):
-            continue
-        try:
-            payload = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(payload, dict):
-            continue
-        uuid = payload.get("uuid")
-        if not uuid:
-            continue
-        states[str(uuid)] = LiveState(
-            uuid=str(uuid),
-            exists=bool(payload.get("exists", False)),
-            favorite=bool(payload.get("favorite", False)),
-            edited=bool(payload.get("isEdited", payload.get("edited", False))),
-            verified=True,
-        )
-    return states
+#: the canonical LiveState + JSON-lines parser live in live_state.py (shared
+#: with the delete helper); this alias keeps the verifier's API stable.
+parse_verifier_output = parse_lines
 
 
 class Verifier:

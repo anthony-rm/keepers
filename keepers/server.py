@@ -19,18 +19,12 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from .helper import default_data_dir
+
 APP_NAME = "Keepers"
 APP_VERSION = "0.1.0"
 
 UI_DIR = Path(__file__).parent / "ui"
-
-
-def default_data_dir() -> Path:
-    """Session state lives here (Architecture Decision 7)."""
-    override = os.environ.get("KEEPERS_DATA_DIR")
-    if override:
-        return Path(override).expanduser()
-    return Path.home() / "Library" / "Application Support" / APP_NAME
 
 
 @dataclass

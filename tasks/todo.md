@@ -50,20 +50,24 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
       bare `swiftc` output** — the verifier is now built as `KeepersVerifier.app`
       (Info.plist with `NSPhotoLibraryUsageDescription` + ad-hoc codesign);
       covered by bundle/codesign tests in `tests/test_deleter.py` (109 green).
-      Scaffolding for the shared verify+delete bundle landed
-      (`keepers/helper.py`, `keepers/live_state.py`, `keepers/photokit_helper.swift`)
-      — **not yet wired into the commit flow**. Live favorite/edited fetch on
+      Shared verify+delete bundle (`keepers/helper.py`, `keepers/live_state.py`,
+      `keepers/photokit_helper.swift`) is now wired in for the delete leg
+      (12b); the commit flow's live re-check still uses `Verifier`/
+      `keepers-verifier`. Live favorite/edited fetch on
       the signed bundle still to be confirmed against the real library.
 - [x] Task 12b: Commit flow with guard checks + live re-check + deletion log (M)
-      — `keepers/deleter.py` + `keepers/scripts/delete_items.applescript` (JSON-lines
-      per-uuid outcomes). Guards: confirmation required, plan validity, verifier
-      availability (blocked unless explicit logged reduced-protection override),
-      correct-library (open ourselves + visible-count vs scan-count within 5%),
-      live re-check of every candidate (favorite/edited/missing/unverified all
-      skipped + reported), batched AppleScript delete, atomic `deletion-log.json`
-      append. Verified with `FakeBridge`/`FakeVerifier` — no real library needed.
-      **Open: the AppleScript delete leg was refuted by Task 2 — deleter must be
-      switched to the PhotoKit helper (`keepers/helper.py`).**
+      — `keepers/deleter.py`. Guards: confirmation required, plan validity,
+      verifier availability (blocked unless explicit logged reduced-protection
+      override), correct-library (open ourselves + visible-count vs scan-count
+      within 5%), live re-check of every candidate (favorite/edited/missing/
+      unverified all skipped + reported), batched delete, atomic
+      `deletion-log.json` append. Verified with `FakeBridge`/`FakeVerifier`.
+      Delete leg now runs through the signed PhotoKit helper (`keepers/
+      helper.py`) — the AppleScript route Task 2 refuted; AppleScript is kept
+      only for opening the library and counting items (both work fine).
+      `LiveState`/JSON-lines parsing consolidated into `keepers/live_state.py`
+      as the single definition. `keepers/scripts/delete_items.applescript`
+      kept as legacy, unused.
 
 ## Checkpoint: End-to-End
 - [ ] Pick → scan → review → commit → Recently Deleted on real library (small batch)

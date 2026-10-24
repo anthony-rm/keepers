@@ -9,9 +9,10 @@ import pytest
 
 from keepers.deleter import (
     ABORT_EMPTY_PLAN, ABORT_LIBRARY_MISMATCH, ABORT_NOT_CONFIRMED,
-    ABORT_PLAN_INVALID, ABORT_VERIFIER_UNAVAILABLE, Committer, CommitOutcome,
-    PhotosBridge,
+    ABORT_PLAN_INVALID, ABORT_VERIFIER_UNAVAILABLE, BridgeError, Committer,
+    CommitOutcome, PhotosBridge,
 )
+from keepers.helper import Helper, HelperError
 from keepers.verifier import (
     LiveState, Verifier, parse_verifier_output, REASON_BUILD_FAILED,
     REASON_NO_SWIFTC, REASON_SIGN_FAILED,
@@ -419,3 +420,67 @@ def test_summary_is_human_readable(tmp_path):
     aborted = c.commit(plan_for("A", "B"), library=lib_path(tmp_path),
                        scan_count=1, confirmed=True)
     assert aborted.summary().startswith("Aborted")
+
+# ---------------------------------------------------------------------------
+# the real delete path: signed PhotoKit helper (Task 2 refuted AppleScript)
+# ---------------------------------------------------------------------------
+
+
+def test_bridge_deletes_via_helper(tmp_path):
+    class FakeHelper:
+        def __init__(self):
+            self.calls = []
+
+        def delete(self, uuids):
+            self.calls.append(list(uuids))
+            return {u: "deleted" for u in uuids}
+
+    helper = FakeHelper()
+    bridge = PhotosBridge(helper=helper)
+    assert bridge.delete_ids(["A", "B"]) == {"A": "deleted", "B": "deleted"}
+    assert bridge.delete_ids([]) == {}
+    assert helper.calls == [["A", "B"]]      # empty batch never reaches Photos
+
+
+def test_bridge_wraps_helper_failure_as_bridge_error():
+    class Boom:
+        def delete(self, uuids):
+            raise HelperError("build_failed", "no swiftc here")
+
+    with pytest.raises(BridgeError) as exc:
+        PhotosBridge(helper=Boom()).delete_ids(["A"])
+    assert "build_failed" in str(exc.value)
+
+
+def test_helper_unavailability_records_errors_not_crash(tmp_path):
+    """A broken helper must degrade to per-uuid error outcomes."""
+    class BrokenBridge(PhotosBridge):
+        def __init__(self):
+            super().__init__(helper=object())      # any non-None helper
+
+        def open_library(self, library_path): pass
+
+        def visible_count(self): return 3
+
+        def delete_ids(self, uuids):
+            raise BridgeError("photo helper build_failed: swiftc missing")
+
+    states = {"B": LiveState("B", exists=True), "C": LiveState("C", exists=True)}
+    c = Committer(BrokenBridge(), FakeVerifier(states), data_dir=tmp_path)
+    r = c.commit(plan_for("A", "B", "C"), library=lib_path(tmp_path),
+                 scan_count=3, confirmed=True)
+    assert r.deleted == []
+    assert len(r.failed) == 2
+
+
+def test_helper_delete_parses_after_lines(tmp_path, monkeypatch):
+    out = ("AFTER A present=false\n"
+           "AFTER B present=true\n"
+           "summary: deleted=1 still_visible=1\n")
+    monkeypatch.setattr(Helper, "_run", lambda self, mode, uuids: out)
+    assert Helper(tmp_path).delete(["A", "B"]) == {"A": "deleted", "B": "missed"}
+
+
+def test_helper_delete_unreported_uuid_is_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(Helper, "_run", lambda self, mode, uuids: "")
+    assert Helper(tmp_path).delete(["Z"]) == {"Z": "error"}
