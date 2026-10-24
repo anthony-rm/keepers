@@ -24,13 +24,13 @@ on run argv
 		set n to 10
 		if (count of argv) >= 2 then set n to (item 2 of argv) as integer
 		tell application "Photos"
-			set items to (every media item whose date is not missing value)
+			set allItems to (every media item whose date is not missing value)
 			set out to ""
-			set total to count of items
+			set total to count of allItems
 			set lim to n
 			if total < lim then set lim to total
 			repeat with i from 1 to lim
-				set mi to item i of items
+				set mi to item i of allItems
 				try
 					set out to out & (id of mi) & tab & (filename of mi) & tab & (date of mi as string) & linefeed
 				on error errMsg
@@ -59,9 +59,9 @@ on run argv
 		end tell
 		delay 1
 		tell application "Photos"
-			set after to count of (every media item whose id is targetID)
+			set stillThere to count of (every media item whose id is targetID)
 		end tell
-		return "deleted id=" & targetID & " file=" & fname & " still_present=" & after
+		return "deleted id=" & targetID & " file=" & fname & " still_present=" & stillThere
 	else
 		return "usage: list [n] | find <id> | delete <id>"
 	end if

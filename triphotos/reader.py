@@ -46,8 +46,11 @@ FIELD_CANDIDATES: Dict[str, Tuple[str, ...]] = {
     "hidden_flag": ("ZHIDDEN",),
     "hidden_settings": ("ZHIDDENSETTINGS",),
     "trashed_state": ("ZTRASHEDSTATE",),
-    "burst_id": ("ZBURSTIDENTIFIER",),
-    "burst_selection": ("ZBURSTSELECTIONTYPE",),
+    # modern macOS names these ZAVALANCHEUUID / ZMEDIAGROUPUUID (and the
+    # picked-shot flag ZAVECHOICKPICKTYPE); ZBURSTIDENTIFIER is Catalina-era
+    "burst_id": ("ZBURSTIDENTIFIER", "ZAVALANCHEUUID", "ZMEDIAGROUPUUID"),
+    "burst_selection": ("ZBURSTSELECTIONTYPE", "ZAVALANCHEPICKTYPE"),
+    "screenshot": ("ZISDETECTEDSCREENSHOT",),
     "directory": ("ZDIRECTORY",),
     "filename": ("ZFILENAME",),
     "original_filename": ("ZORIGINALFILENAME",),
@@ -55,6 +58,8 @@ FIELD_CANDIDATES: Dict[str, Tuple[str, ...]] = {
     "uniform_type": ("ZUNIFORMTYPEIDENTIFIER",),
     "adjustment_ts": ("ZADJUSTMENTTIMESTAMP",),
     "adjustments_state": ("ZADJUSTMENTSSTATE",),
+    # modern libraries flag in-library edits with this boolean
+    "has_adjustments": ("ZHASADJUSTMENTS", "ZADJUSTMENTCOUNT"),
     "pk": ("Z_PK",),
 }
 
@@ -68,6 +73,12 @@ COMPANION_FIELD_CANDIDATES: Dict[str, Tuple[str, ...]] = {
 #: Candidate foreign-key column names on the companion tables.
 COMPANION_FK_CANDIDATES: Tuple[str, ...] = ("ZASSET", "ZGENERICASSET")
 
+
+#: Sidecars that belong to a WAL-mode database.  ``Photos.sqlite`` alone is not
+#: a complete snapshot: freshly imported/edited assets live in the -wal file
+#: until Photos checkpoints it.
+WAL_SIDECARS = ("-wal", "-shm")
+
 VIDEO_EXTENSIONS = (
     ".mov", ".mp4", ".m4v", ".avi", ".3gp", ".mkv", ".mts", ".m2ts", ".webm",
 )
@@ -78,7 +89,6 @@ IMAGE_EXTENSIONS = (
 
 
 def apple_time_to_datetime(value: Any) -> Optional[_dt.datetime]:
-    """Convert a Core Data timestamp to an aware UTC datetime."""
     if value is None:
         return None
     try:
@@ -128,6 +138,8 @@ class Asset:
     file_size: Optional[int] = None
     uniform_type: Optional[str] = None
     edited: bool = False
+    #: Photos' own screenshot classification (ZISDETECTEDSCREENSHOT).
+    screenshot_detected: bool = False
 
     # -- derived ---------------------------------------------------------
     @property
@@ -150,13 +162,20 @@ class Asset:
 
     @property
     def is_screenshot(self) -> bool:
-        """Heuristic: Photos' own subtype, uniform type, or filename prefix."""
-        if self.kind_subtype in (2, 12):          # screenshot / screen recording
+        """Photos' own flag when present, else UTI/filename heuristics.
+
+        Note: ``ZKINDSUBTYPE`` is *not* a screenshot marker — on modern
+        libraries value 2 is a different kind (e.g. pano) and value 100 is
+        portrait mode, neither of which is a screenshot.  Relying on it
+        over-fires by ~7x.
+        """
+        if self.screenshot_detected:
             return True
         if self.uniform_type and "screenshot" in self.uniform_type.lower():
             return True
         name = (self.original_filename or self.filename or "").lower()
-        for prefix in ("screenshot", "screen shot", "capture d'écran", "capture d’écran"):
+        for prefix in ("screenshot", "screen shot", "capture d'écran",
+                       "capture d’écran"):
             if name.startswith(prefix):
                 return True
         return False
@@ -282,8 +301,14 @@ class AssetReader:
         if con is not None:
             self.con = con
         else:
-            uri = f"file:{self.db_path}?mode=ro&immutable=1"
-            self.con = sqlite3.connect(uri, uri=True)
+            # NOT opened with `immutable=1`: Photos keeps freshly imported and
+            # edited assets in the SQLite write-ahead log, and immutable mode
+            # makes SQLite skip WAL recovery, so those rows would silently
+            # vanish from the scan.  This is always a copy owned by Keepers, so
+            # opening it read-write is safe; query_only guarantees we change
+            # no data while still allowing WAL recovery.
+            self.con = sqlite3.connect(str(self.db_path))
+            self.con.execute("PRAGMA query_only=ON")
         self.schema = SchemaMap(self.con)
 
     # -- public API ------------------------------------------------------
@@ -361,13 +386,17 @@ class AssetReader:
         state = row.get("adjustments_state")
         if state not in (None, 0, "0"):
             edited = True
+        if _as_bool(row.get("has_adjustments")):
+            edited = True
+
+        latitude, longitude = _parse_gps(row.get("latitude"), row.get("longitude"))
 
         return Asset(
             uuid=str(uuid),
             date_created=apple_time_to_datetime(row.get("date_created")),
             tz_offset=tz,
-            latitude=_as_float(row.get("latitude")),
-            longitude=_as_float(row.get("longitude")),
+            latitude=latitude,
+            longitude=longitude,
             width=_as_int(row.get("width")),
             height=_as_int(row.get("height")),
             kind=kind,
@@ -383,6 +412,7 @@ class AssetReader:
             file_size=_as_int(row.get("file_size")),
             uniform_type=_as_text(uniform),
             edited=edited,
+            screenshot_detected=_as_bool(row.get("screenshot")),
         )
 
 
@@ -414,6 +444,26 @@ def _as_float(value: Any) -> Optional[float]:
         return None if value is None else float(value)
     except (TypeError, ValueError):
         return None
+
+
+#: Apple stores "no location" as a coordinate sentinel, not NULL: both axes
+#: hold -180 (occasionally 0/0).  Treating those as real positions makes every
+#: location-less asset share one point and collapses the distance signal, so
+#: they are normalised to "no GPS" here.
+GPS_SENTINELS = ((-180.0, -180.0), (0.0, 0.0), (-180.0, 0.0), (0.0, -180.0))
+
+
+def _parse_gps(lat: Any, lon: Any) -> Tuple[Optional[float], Optional[float]]:
+    latitude, longitude = _as_float(lat), _as_float(lon)
+    if latitude is None or longitude is None:
+        return None, None
+    pair = (round(latitude, 6), round(longitude, 6))
+    if pair in GPS_SENTINELS:
+        return None, None
+    # out-of-range values are just as meaningless as the sentinel
+    if not (-90.0 <= latitude <= 90.0 and -180.0 <= longitude <= 180.0):
+        return None, None
+    return latitude, longitude
 
 
 def _as_int(value: Any) -> Optional[int]:
