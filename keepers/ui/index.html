@@ -25,10 +25,11 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
   dt { opacity: .6; }
   dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
-  .ok { color: #1a7f37; } .warn { color: #b54708; }
+  .ok { color: #1a7f37; } .warn { color: #b54708; } .err { color: #cf222e; }
   button { font: inherit; padding: 8px 16px; border-radius: 8px; cursor: pointer;
            border: 1px solid rgba(128,128,128,.4); background: rgba(128,128,128,.12); }
   button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   footer { margin-top: auto; padding: 12px 20px; font-size: 12px; opacity: .55;
            border-top: 1px solid rgba(128,128,128,.25); }
 </style>
@@ -52,8 +53,13 @@
 
   <div class="card">
     <h2>Library</h2>
-    <p id="library">No library selected yet.</p>
-    <button id="pick" disabled title="Available in the next milestone">Choose photo library…</button>
+    <div class="row">
+      <p id="library" style="margin:0">No library selected yet.</p>
+      <button id="pick" onclick="pick()">Choose photo library…</button>
+      <span id="pick-status" class="badge" style="display:none"></span>
+    </div>
+    <div id="summary" style="margin-top:12px"></div>
+    <p id="library-error" class="err" style="margin:10px 0 0; display:none"></p>
   </div>
 </main>
 
@@ -71,14 +77,51 @@ async function refresh() {
       (h.data_dir_writable ? ' (writable)' : ' (not writable)');
     document.getElementById('db-copy').textContent =
       h.db_copy_present ? 'present' : 'not copied yet';
-    document.getElementById('library').textContent =
-      h.library_path ? h.library_path : 'No library selected yet.';
+
+    const lib = document.getElementById('library');
+    const pick = document.getElementById('pick');
+    const status = document.getElementById('pick-status');
+    const summary = document.getElementById('summary');
+    const err = document.getElementById('library-error');
+    summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
+
+    if (h.library_state === 'picking') {
+      lib.textContent = h.library_path ? basename(h.library_path) + ' — copying…' : 'picking…';
+      pick.disabled = true; status.style.display = 'inline';
+      status.textContent = 'copying the database (~10 s)';
+    } else if (h.library_path) {
+      lib.textContent = basename(h.library_path);
+      pick.disabled = false;
+      const s = h.library_summary;
+      if (s) {
+        summary.innerHTML =
+          '<dl>' +
+          '<dt>Assets</dt><dd>' + s.asset_count.toLocaleString() + '</dd>' +
+          '<dt>Database</dt><dd>' + s.db_size_mb + ' MB</dd>' +
+          '<dt>Originals on disk</dt><dd>' + s.originals_on_disk.toLocaleString() +
+          (s.iCloud_optimized ? ' <span class="warn">(iCloud-optimised)</span>' : '') + '</dd>' +
+          '<dt>Table</dt><dd>' + (s.schema_table || 'unknown') + '</dd>' +
+          '</dl>';
+      }
+      if (h.library_error) {
+        err.textContent = h.library_error; err.style.display = 'block';
+      }
+    } else {
+      lib.textContent = 'No library selected yet.';
+      pick.disabled = false;
+    }
   } catch (e) {
     document.getElementById('state').textContent = 'offline';
   }
 }
-refresh();
-setInterval(refresh, 2000);
+function basename(p) { return p.split('/').pop(); }
+
+async function pick() {
+  try {
+    await pywebview.api.pick_library('');
+  } catch (e) { console.error(e); }
+}
+refresh(); setInterval(refresh, 2000);
 </script>
 </body>
 </html>

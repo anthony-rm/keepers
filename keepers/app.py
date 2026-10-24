@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
+from .library import PickerApi
 from .server import APP_NAME, APP_VERSION, AppState, ServerThread, create_app, default_data_dir
 
 LOCK_NAME = "keepers.lock"
@@ -71,8 +72,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _open_window(url: str, debug: bool = False) -> None:
+def _open_window(url: str, state: AppState, debug: bool = False) -> None:
     import webview
+
+    api = PickerApi(state)
+
+    def _bind(window):
+        state.picker = PickerApi(state, get_dialog=window.create_file_dialog)
 
     webview.create_window(
         APP_NAME,
@@ -81,7 +87,12 @@ def _open_window(url: str, debug: bool = False) -> None:
         height=860,
         min_size=(900, 600),
         text_select=False,
+        js_api=api,
     )
+    # the window is only known after create_window returns, so bind the real
+    # dialog source lazily on first shown event
+    for w in webview.windows:
+        w.events.shown += _bind
     webview.start(debug=debug)
 
 
@@ -110,7 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 import time
                 time.sleep(3600)
         else:
-            _open_window(server.url, debug=args.debug)
+            _open_window(server.url, state, debug=args.debug)
     except KeyboardInterrupt:
         pass
     finally:
