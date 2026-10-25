@@ -201,3 +201,31 @@ def test_progress_callback(library, tmp_path):
     Hasher(library, cache=HashCache(tmp_path / "c.json")).hash_many(
         assets, progress=lambda i, n: seen.append((i, n)))
     assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_default_phash_handles_heic(tmp_path):
+    """The real-library blind spot: iPhones shoot HEIC by default.
+
+    Without pillow-heif registered, PIL raises UnidentifiedImageError and
+    every recent photo silently failed to hash (found on the live library,
+    Oct 2026).  A HEIC and the same image as PNG must land in the same
+    perceptual-hash neighbourhood.
+    """
+    pytest.importorskip("pillow_heif")
+    import pillow_heif
+
+    from triphotos.hashing import _default_phash
+
+    src = tmp_path / "src.png"
+    make_image(src, seed=7, size=(320, 240))
+    heic = tmp_path / "same.heic"
+    with Image.open(src) as img:
+        pillow_heif.from_pillow(img).save(heic)
+
+    h_heic = _default_phash(heic)
+    h_png = _default_phash(src)
+    assert h_heic and len(h_heic) == 16
+    dist = hamming_hex(h_heic, h_png)
+    assert dist is not None
+    # re-encoding noise of <=2 bits: it's unmistakably the same photo
+    assert dist <= 2

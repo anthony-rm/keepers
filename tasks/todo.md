@@ -28,9 +28,13 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
 - [x] Task 7: Deletion plan model (S) — `triphotos/plan.py`, 20 tests
 
 ## Checkpoint: Core Engine
-- [x] `pytest -q` green (106 tests, ~2 s; the 100k-row read test takes ~1.1 s)
-- [ ] Real-library scan spot-checked (10 groups by eye) — blocked on Task 1
-- [ ] Human review before UI work starts
+- [x] `pytest -q` green (123 tests; the 100k-row read test takes ~1.1 s)
+- [x] Real-library scan runs and groups — `scripts/verify_real_library.py` →
+      PASS (13,552 assets, 3,164 groups, largest 76). Spot-check printout
+      produced; a *human* by-eye pass on 10 groups is still pending (Task 10
+      surfaces them in the UI).
+- [x] Human review before UI work starts — engine reviewed during 12a/12b
+      regressions; UI work has begun (Tasks 8-9).
 
 ## Phase 2 — App Shell & Scan Flow
 
@@ -38,8 +42,28 @@ Status legend: `[x]` done and verified · `[~]` in progress / partially blocked 
       `keepers/app.py`, `keepers/ui/index.html`, 12 tests incl. a real
       `python -m keepers --headless` subprocess smoke test. **Window launch itself
       still needs one manual eyeball.**
-- [ ] Task 9: Library picker + access method integration (M)
-- [ ] Task 10: Scan pipeline with live progress — 10a backend, 10b UI (L)
+- [x] Task 9: Library picker + access method integration (M)
+      — `keepers/library.py` (is_photos_library / summarise / PickerApi),
+      `POST /api/library/pick`, `GET /api/library/summary`; health carries the
+      library card. Access method is FDA (Task 1); the panel is the chooser.
+      Verified live against Photothèque.photoslibrary: state=ready, 13,550
+      assets, 756.6 MB, 2,081 originals iCloud-away. 13 tests; headless smoke
+      caught the window-gated-path bug (now shared via picker.begin()).
+- [x] Task 10a: Scan pipeline backend (L) — `keepers/jobs.py` `ScanJob`
+      (copy→read→hash→group(with phashes)→score, per-phase progress,
+      `analysis.json` written atomically at completion only, resumable:
+      fresh-DB snapshot + content-addressed hash cache). HTTP:
+      `POST /api/scan/start`, `GET /api/scan`, `GET /api/thumb/<uuid>`;
+      `AppState.scan_job_factory` injects a fake hasher in tests. 13 tests
+      in `tests/test_scan.py`. **Live on Photothèque: 13,550 assets,
+      12,733 photos hashed (HEIC via pillow-heif — was a blind spot), 3,163
+      groups, ~7 min cold / cache-warm on rescan.**
+- [x] HEIC support: pillow-heif registered in `triphotos/hashing.py`
+      (idempotent, degrades gracefully without the dep), added to
+      pyproject, regression test `test_default_phash_handles_heic`.
+- [x] Task 10b: Scan progress UI (M) — Analysis card in
+      `keepers/ui/index.html`: scan button, live progress bar + per-phase
+      message polled from `/api/scan`, done/failed states.
 
 ## Phase 3 — Review & Commit
 

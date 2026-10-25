@@ -61,15 +61,31 @@
     <div id="summary" style="margin-top:12px"></div>
     <p id="library-error" class="err" style="margin:10px 0 0; display:none"></p>
   </div>
+  <div class="card">
+    <h2>Analysis</h2>
+    <div class="row">
+      <button id="scan" onclick="scan()" disabled>Scan library</button>
+      <span id="scan-status" class="badge">waiting for a library</span>
+    </div>
+    <div id="scanbar" style="margin-top:12px; display:none">
+      <div style="height:8px; border-radius:999px; background:rgba(128,128,128,.2); overflow:hidden">
+        <div id="scanfill" style="height:100%; width:0%; background:#0a84ff; transition:width .4s"></div>
+      </div>
+      <p id="scanmessage" style="margin:8px 0 0; font-size:12px; opacity:.7">…</p>
+    </div>
+    <p id="scan-error" class="err" style="margin:10px 0 0; display:none"></p>
+  </div>
 </main>
 
 <footer>Nothing is ever written to your Photos library. Deletions go through Photos itself, into Recently Deleted.</footer>
 
 <script>
+let HAVE_LIBRARY = false;
 async function refresh() {
   try {
     const r = await fetch('/api/health', {cache: 'no-store'});
     const h = await r.json();
+    HAVE_LIBRARY = false;
     document.getElementById('state').textContent = h.status === 'ok' ? 'ready' : h.status;
     document.getElementById('version').textContent = h.app + ' ' + h.version;
     document.getElementById('pid').textContent = h.pid;
@@ -92,6 +108,7 @@ async function refresh() {
     } else if (h.library_path) {
       lib.textContent = basename(h.library_path);
       pick.disabled = false;
+      HAVE_LIBRARY = true;
       const s = h.library_summary;
       if (s) {
         summary.innerHTML =
@@ -113,6 +130,48 @@ async function refresh() {
   } catch (e) {
     document.getElementById('state').textContent = 'offline';
   }
+  refreshScan();
+}
+async function refreshScan() {
+  const btn = document.getElementById('scan');
+  const badge = document.getElementById('scan-status');
+  const bar = document.getElementById('scanbar');
+  const fill = document.getElementById('scanfill');
+  const msg = document.getElementById('scanmessage');
+  const err = document.getElementById('scan-error');
+  try {
+    const r = await fetch('/api/scan', {cache: 'no-store'});
+    const s = await r.json();
+    err.style.display = 'none';
+    if (s.running) {
+      btn.disabled = true;
+      badge.textContent = s.phase;
+      bar.style.display = 'block';
+      fill.style.width = s.percent + '%';
+      msg.textContent = s.message;
+    } else if (s.phase === 'done') {
+      btn.disabled = false;
+      badge.textContent = 'scan complete';
+      bar.style.display = 'block';
+      fill.style.width = '100%';
+      const c = s.counts || {};
+      msg.textContent = (c.assets ? c.assets.toLocaleString() + ' assets, ' : '') +
+        (c.hashed ? c.hashed.toLocaleString() + ' hashes, ' : '') +
+        (c.groups ? c.groups.toLocaleString() + ' groups' : '');
+    } else if (s.phase === 'failed') {
+      btn.disabled = false;
+      badge.textContent = 'scan failed';
+      bar.style.display = 'none';
+      err.textContent = s.message; err.style.display = 'block';
+    } else {
+      btn.disabled = !HAVE_LIBRARY;
+      badge.textContent = HAVE_LIBRARY ? 'ready to scan' : 'waiting for a library';
+      bar.style.display = 'none';
+    }
+    if (s.errors && s.errors.length && s.phase === 'failed') {
+      err.textContent = s.errors[s.errors.length - 1]; err.style.display = 'block';
+    }
+  } catch (e) { /* offline handled by refresh() */ }
 }
 function basename(p) { return p.split('/').pop(); }
 
@@ -120,6 +179,11 @@ async function pick() {
   try {
     await pywebview.api.pick_library('');
   } catch (e) { console.error(e); }
+}
+async function scan() {
+  document.getElementById('scan').disabled = true;
+  try { await fetch('/api/scan/start', {method: 'POST'}); } catch (e) { console.error(e); }
+  refreshScan();
 }
 refresh(); setInterval(refresh, 2000);
 </script>

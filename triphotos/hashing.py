@@ -30,12 +30,37 @@ DERIVATIVE_DIRS = ("resources/derivatives", "resources/renders")
 #: thumbnail variants Photos caches next to the full-size derivative
 THUMB_SUFFIXES = ("_1_105_c.jpeg", "_1_100_o.jpeg", "_1_201_a.jpeg", "_1_101_o.jpeg")
 
+_heif_registered = False
+
+
+def _ensure_heif() -> None:
+    """Teach PIL to open HEIC/HEIF — iPhone photos are HEIC by default.
+
+    pillow-heif registers a Pillow plugin; the call is idempotent.  Missing
+    dependency degrades gracefully: the decode failure surfaces as a
+    :attr:`HashResult.error`, never a silent skip.
+    """
+    global _heif_registered
+    if _heif_registered:
+        return
+    try:
+        import pillow_heif
+    except ImportError:
+        return
+    pillow_heif.register_heif_opener()
+    # AVIF support was split out in pillow-heif 1.6+; older versions lack it
+    avif = getattr(pillow_heif, "register_avif_opener", None)
+    if avif:
+        avif()
+    _heif_registered = True
+
 
 def _default_phash(path: Path) -> str:
     """8x8 perceptual hash of an image file, as a hex string."""
     import imagehash
     from PIL import Image
 
+    _ensure_heif()
     with Image.open(path) as img:
         img = img.convert("RGB")
         return str(imagehash.phash(img))
