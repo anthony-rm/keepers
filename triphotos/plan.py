@@ -260,3 +260,12 @@ def build_plan(groups: Iterable,
 def _has_group_override(overrides: Dict[str, Set[str]], members: Sequence[str],
                         code: str) -> bool:
     return any(code in overrides.get(u, set()) for u in members)
+
+
+def _all_groups_overridden(overrides: Dict[str, Set[str]], groups: Iterable,
+                           code: str) -> bool:
+    """Every group in the plan carries the override — a deliberate full delete."""
+    for group in groups:
+        if not _has_group_override(overrides, group.asset_uuids, code):
+            return False
+    return True

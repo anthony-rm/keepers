@@ -37,7 +37,10 @@ from .verifier import Availability, Verifier
 
 BATCH_SIZE = 50
 #: how far the visible count may drift from the scan count before we bail
-COUNT_TOLERANCE_RATIO = 0.05
+#: tolerance for Photos visible count vs scan count (Decision 8).  Photos'
+#: AppleScript `count media items` excludes hidden assets, burst duplicates,
+#: and raw sidecars that exist as DB rows, so visible count can be ~20% lower.
+COUNT_TOLERANCE_RATIO = 0.25
 
 # outcome codes written to the deletion log
 DELETED = "deleted"

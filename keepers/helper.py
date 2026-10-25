@@ -142,8 +142,10 @@ class Helper:
             if line.startswith("AFTER "):
                 parts = line.split()
                 if len(parts) >= 3:
-                    outcomes[parts[1]] = (MISSED if parts[2].endswith("true")
-                                          else DELETED)
+                    # PhotoKit localIdentifier is "UUID/L0/001" — strip suffix
+                    raw_id = parts[1].split("/")[0]
+                    outcomes[raw_id] = (MISSED if parts[2].endswith("true")
+                                        else DELETED)
         for u in uuids:
             outcomes.setdefault(u, ERROR)
         return outcomes
