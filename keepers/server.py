@@ -23,6 +23,7 @@ from .helper import default_data_dir
 from .jobs import ScanJob, ScanState
 from .library import (LibrarySummary, PickerApi, ensure_copy, is_photos_library,
                       summarise)
+from .review import ReviewModel
 
 APP_NAME = "Keepers"
 APP_VERSION = "0.1.0"
@@ -45,6 +46,9 @@ class AppState:
     scan_thread: Optional[threading.Thread] = None
     #: override the ScanJob class (tests inject a fake hasher through it)
     scan_job_factory: Optional[Callable] = None
+    #: the review model, loaded lazily from analysis.json
+    review: Optional[ReviewModel] = None
+    review_mtime: float = 0.0
     started_at: float = field(default_factory=time.time)
     pid: int = field(default_factory=os.getpid)
     errors: list = field(default_factory=list)
@@ -59,6 +63,22 @@ class AppState:
     @property
     def db_copy(self) -> Path:
         return self.data_dir / "Photos.sqlite"
+
+    @property
+    def analysis_path(self) -> Path:
+        return self.data_dir / "analysis.json"
+
+    def load_review(self) -> Optional[ReviewModel]:
+        """The review model, re-read only when analysis.json changed."""
+        path = self.analysis_path
+        if not path.exists():
+            return None
+        mtime = path.stat().st_mtime
+        if self.review is not None and mtime == self.review_mtime:
+            return self.review
+        self.review = ReviewModel.load(path)
+        self.review_mtime = mtime
+        return self.review
 
     def health(self) -> Dict[str, Any]:
         return {
@@ -192,6 +212,87 @@ def create_app(state: Optional[AppState] = None) -> Flask:
         shared.errors = s.errors
         shared.started_at = s.started_at
         shared.finished_at = s.finished_at
+
+    # -- settings --------------------------------------------------------
+    @app.get("/api/settings")
+    def settings():
+        """The review model's grouping settings, or the defaults."""
+        model = state.load_review()
+        if model is None:
+            from triphotos.grouping import GroupingSettings
+            s = GroupingSettings()
+            return jsonify({"tight_seconds": s.tight_seconds,
+                            "loose_seconds": s.loose_seconds,
+                            "phash_max_distance": s.phash_max_distance})
+        s = model.analysis.get("settings") or {}
+        return jsonify({"tight_seconds": s.get("tight_seconds"),
+                        "loose_seconds": s.get("loose_seconds"),
+                        "phash_max_distance": s.get("phash_max_distance")})
+
+    @app.post("/api/settings")
+    def set_settings():
+        """Change the time windows; the UI offers a rescan after this."""
+        body = request.get_json(silent=True) or {}
+        tight = body.get("tight_seconds")
+        loose = body.get("loose_seconds")
+        phash = body.get("phash_max_distance")
+        model = state.load_review()
+        if model is not None:
+            s = model.analysis.setdefault("settings", {})
+            if tight is not None:
+                s["tight_seconds"] = tight
+            if loose is not None:
+                s["loose_seconds"] = loose
+            if phash is not None:
+                s["phash_max_distance"] = phash
+            state.review = None        # invalidate the cached model
+        return jsonify({"ok": True,
+                        "tight_seconds": tight, "loose_seconds": loose,
+                        "phash_max_distance": phash,
+                        "rescan_needed": True})
+
+    # -- review ----------------------------------------------------------
+    @app.get("/api/groups")
+    def groups():
+        """Group cards for the review grid; paged for lazy scrolling."""
+        model = state.load_review()
+        if model is None:
+            return jsonify({"total": 0, "offset": 0, "groups": [],
+                            "error": "no analysis yet — run a scan"}), 200
+        offset = request.args.get("offset", type=int, default=0)
+        limit = request.args.get("limit", type=int, default=None)
+        return jsonify(model.list_groups(offset=offset, limit=limit))
+
+    @app.get("/api/groups/<group_id>")
+    def group_detail(group_id: str):
+        model = state.load_review()
+        if model is None:
+            return jsonify({"error": "no analysis yet — run a scan"}), 404
+        detail = model.detail(group_id)
+        if detail is None:
+            return jsonify({"error": "unknown group"}), 404
+        return jsonify(detail)
+
+    @app.post("/api/plan")
+    def plan():
+        """Validate the UI's selections; the summary the commit screen shows.
+
+        Nothing here deletes: this endpoint only answers "what would happen".
+        """
+        model = state.load_review()
+        if model is None:
+            return jsonify({"error": "no analysis yet — run a scan"}), 400
+        body = request.get_json(silent=True) or {}
+        selections = body.get("selections") or {}
+        overrides = body.get("overrides") or {}
+        if not isinstance(selections, dict):
+            return jsonify({"error": "selections must be an object"}), 400
+        result = model.build_plan(selections, overrides)
+        return jsonify({"ok": result.ok,
+                        "summary": result.summary(),
+                        "items": [i.as_dict() for i in
+                                  sorted(result.items.values(),
+                                         key=lambda i: i.uuid)]})
 
     # -- API -------------------------------------------------------------
     @app.get("/api/health")

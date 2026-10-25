@@ -75,6 +75,34 @@
     </div>
     <p id="scan-error" class="err" style="margin:10px 0 0; display:none"></p>
   </div>
+  <div id="review" style="display:none">
+    <div class="card">
+      <h2>Review</h2>
+      <div class="row">
+        <button id="next-group" onclick="nextGroup()">Next group (n)</button>
+        <button id="select-all" onclick="selectAllSuggested()">Select all suggested (a)</button>
+        <button id="undo" onclick="undoLast()">Undo (u)</button>
+        <span id="plan-summary" class="badge"></span>
+      </div>
+      <div id="grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; margin-top:12px"></div>
+    </div>
+    <div id="detail" style="display:none">
+      <div class="card">
+        <h2 id="detail-title"></h2>
+        <div id="detail-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px"></div>
+        <p id="detail-help" style="margin:10px 0 0; font-size:12px; opacity:.7">Click a thumbnail to toggle it; protected items need an explicit override toggle.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="row">
+        <label>Tight window <input id="tight" type="number" step="1" value="10" style="width:70px"></label>
+        <label>Loose window <input id="loose" type="number" step="1" value="60" style="width:70px"></label>
+        <label>phash distance <input id="phash" type="number" step="1" value="10" style="width:70px"></label>
+        <button id="apply-settings" onclick="applySettings()">Apply & rescan</button>
+      </div>
+    </div>
+  </div>
 </main>
 
 <footer>Nothing is ever written to your Photos library. Deletions go through Photos itself, into Recently Deleted.</footer>
@@ -127,10 +155,19 @@ async function refresh() {
       lib.textContent = 'No library selected yet.';
       pick.disabled = false;
     }
+    refreshSettings();
   } catch (e) {
     document.getElementById('state').textContent = 'offline';
   }
   refreshScan();
+}
+async function refreshSettings() {
+  try {
+    const s = await (await fetch('/api/settings', {cache: 'no-store'})).json();
+    document.getElementById('tight').value = s.tight_seconds;
+    document.getElementById('loose').value = s.loose_seconds;
+    document.getElementById('phash').value = s.phash_max_distance;
+  } catch (e) { /* offline */ }
 }
 async function refreshScan() {
   const btn = document.getElementById('scan');
@@ -163,6 +200,16 @@ async function refreshScan() {
       badge.textContent = 'scan failed';
       bar.style.display = 'none';
       err.textContent = s.message; err.style.display = 'block';
+    } else if (s.phase === 'done') {
+      btn.disabled = false;
+      badge.textContent = 'scan complete';
+      bar.style.display = 'block';
+      fill.style.width = '100%';
+      const c = s.counts || {};
+      msg.textContent = (c.assets ? c.assets.toLocaleString() + ' assets, ' : '') +
+        (c.hashed ? c.hashed.toLocaleString() + ' hashes, ' : '') +
+        (c.groups ? c.groups.toLocaleString() + ' groups' : '');
+      refreshReview();
     } else {
       btn.disabled = !HAVE_LIBRARY;
       badge.textContent = HAVE_LIBRARY ? 'ready to scan' : 'waiting for a library';
@@ -185,6 +232,161 @@ async function scan() {
   try { await fetch('/api/scan/start', {method: 'POST'}); } catch (e) { console.error(e); }
   refreshScan();
 }
+refresh(); setInterval(refresh, 2000);
+
+async function refreshReview() {
+  const section = document.getElementById('review');
+  if (!HAVE_LIBRARY) { section.style.display = 'none'; return; }
+  try {
+    const r = await fetch('/api/groups?offset=0&limit=1', {cache: 'no-store'});
+    const data = await r.json();
+    if (data.total === 0) { section.style.display = 'none'; return; }
+    REVIEW = {total: data.total, offset: 0, limit: 50};
+    section.style.display = 'block';
+    loadGrid(0);
+    refreshPlanSummary();
+  } catch (e) { /* offline */ }
+}
+
+async function loadGrid(offset) {
+  REVIEW.offset = offset;
+  const data = await (await fetch(`/api/groups?offset=${offset}&limit=50`)).json();
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (const g of data.groups) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.cursor = 'pointer';
+    card.style.padding = '10px';
+    card.style.border = '1px solid rgba(128,128,128,.25)';
+    card.style.borderRadius = '12px';
+    card.innerHTML =
+      '<div style="font-size:12px;opacity:.6">' + escapeHtml(g.group_id) + '</div>' +
+      '<div style="height:100px;background:#ddd;margin:8px 0;overflow:hidden;display:flex;align-items:center;justify-content:center">' +
+        (g.cover_uuid ? `<img src="/api/thumb/${g.cover_uuid}" style="max-width:100%;max-height:100px;object-fit:contain" loading="lazy">` : 'no thumb') +
+      '</div>' +
+      '<div style="font-size:12px"><b>' + g.size + '</b> · ' +
+        (g.confidence === 'high' ? '<span class="ok">' : '') + g.confidence +
+        (g.confidence === 'high' ? '</span>' : '') + '</div>' +
+      '<div style="font-size:11px;opacity:.7">' + escapeHtml(g.time || '') +
+        (g.place ? ' · ' + escapeHtml(g.place) : '') + '</div>';
+    card.onclick = () => openDetail(g.group_id);
+    grid.appendChild(card);
+  }
+}
+
+async function openDetail(groupId) {
+  DETAIL_GROUP = groupId;
+  const d = document.getElementById('detail');
+  d.style.display = 'block';
+  d.scrollIntoView({behavior: 'smooth'});
+  document.getElementById('detail-title').textContent = groupId;
+  const detail = await (await fetch(`/api/groups/${groupId}`)).json();
+  const grid = document.getElementById('detail-grid');
+  grid.innerHTML = '';
+  for (const a of detail.assets) {
+    const cell = document.createElement('div');
+    cell.className = 'card';
+    cell.style.padding = '8px';
+    cell.style.cursor = 'pointer';
+    cell.style.border = a.suggested === 'delete' ? '2px solid #0a84ff' : '';
+    const thumb = a.thumb
+      ? `<img src="/api/thumb/${a.uuid}" style="max-width:100%;max-height:140px;object-fit:contain" loading="lazy">`
+      : '<div style="height:140px;display:flex;align-items:center;justify-content:center;opacity:.5">no thumb</div>';
+    const lock = a.protected ? '🔒 ' : '';
+    cell.innerHTML =
+      '<div style="font-size:11px;opacity:.7">' + lock + escapeHtml(a.filename || a.uuid.slice(0,8)) + '</div>' +
+      thumb +
+      '<div style="font-size:11px;margin-top:6px">' +
+        (a.suggested === 'delete' ? '<span class="ok">keep</span>' : '<span class="warn">delete</span>') +
+        (a.protected ? ' <span class="warn">protected</span>' : '') +
+      '</div>';
+    cell.onclick = () => toggleAsset(a.uuid, cell);
+    cell.dataset.uuid = a.uuid;
+    grid.appendChild(cell);
+  }
+  document.getElementById('detail-help').textContent =
+    detail.assets.length + ' assets · click a thumbnail to toggle it';
+}
+
+function toggleAsset(uuid, cell) {
+  const current = SELECTED[uuid] || (cell.dataset.suggested || 'keep');
+  const next = current === 'keep' ? 'delete' : 'keep';
+  SELECTED[uuid] = next;
+  cell.style.border = next === 'delete' ? '2px solid #0a84ff' : '';
+  const label = cell.querySelector('div:last-child');
+  if (label) label.innerHTML =
+    (next === 'delete' ? '<span class="ok">keep</span>' : '<span class="warn">delete</span>') +
+    (cell.dataset.protected ? ' <span class="warn">protected</span>' : '');
+  refreshPlanSummary();
+}
+
+async function refreshPlanSummary() {
+  if (!REVIEW) return;
+  const badge = document.getElementById('plan-summary');
+  try {
+    const res = await fetch('/api/plan', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({selections: SELECTED}),
+    });
+    const p = await res.json();
+    const s = p.summary;
+    badge.textContent = s.delete_count + ' to delete · ' + s.keep_count + ' kept';
+    if (!p.ok) badge.textContent += ' · ' + s.violations.length + ' blocked';
+  } catch (e) { badge.textContent = ''; }
+}
+
+async function selectAllSuggested() {
+  const data = await (await fetch(`/api/groups?offset=${REVIEW.offset}&limit=50`)).json();
+  for (const g of data.groups) {
+    const detail = await (await fetch(`/api/groups/${g.group_id}`)).json();
+    for (const a of detail.assets) {
+      if (a.suggested === 'delete' && !a.protected) SELECTED[a.uuid] = 'delete';
+    }
+  }
+  refreshPlanSummary();
+}
+
+function undoLast() {
+  const key = UNDO_STACK.pop();
+  if (key) { delete SELECTED[key]; refreshPlanSummary(); }
+}
+
+async function applySettings() {
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({
+      tight_seconds: parseInt(document.getElementById('tight').value, 10),
+      loose_seconds: parseInt(document.getElementById('loose').value, 10),
+      phash_max_distance: parseInt(document.getElementById('phash').value, 10),
+    }),
+  });
+  if (confirm('Settings changed — rescan the library to re-group?')) {
+    document.getElementById('scan').disabled = true;
+    await fetch('/api/scan/start', {method: 'POST'});
+    refreshScan();
+  }
+}
+
+function nextGroup() {
+  if (!REVIEW) return;
+  const next = REVIEW.offset + 1;
+  if (next < REVIEW.total) loadGrid(next);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'n') nextGroup();
+  if (e.key === 'a') selectAllSuggested();
+  if (e.key === 'u') undoLast();
+});
+
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>
