@@ -29,7 +29,7 @@ func emit(_ line: String) {
         handle.write(Data((line + "\n").utf8))
         try? handle.close()
     } else {
-        try? (line + "\n").write(to: logURL)
+        try? (line + "\n").data(using: .utf8)?.write(to: logURL)
     }
 }
 
@@ -43,6 +43,15 @@ guard !ids.isEmpty else { emit("no identifiers"); exit(3) }
 
 let opts = PHFetchOptions()
 opts.includeHiddenAssets = true
+
+/// The JSON line the Python side parses.  The field names must match
+/// `keepers/live_state.py` (`isEdited` -> `edited`, `exists`).
+struct Result: Codable {
+    let uuid: String
+    let favorite: Bool
+    let isEdited: Bool
+    let exists: Bool
+}
 
 func fetch(_ id: String) -> PHAsset? {
     PHAsset.fetchAssets(withLocalIdentifiers: [id], options: opts).firstObject
