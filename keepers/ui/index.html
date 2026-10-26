@@ -733,6 +733,11 @@ async function refresh() {
       if (h.library_error) {
         err.textContent = h.library_error; err.style.display = 'block';
       }
+      // Auto-start the scan once the DB copy finishes if there is no analysis yet
+      if (!ANALYSIS_PRESENT && !SCAN_RUNNING && !SCAN_AUTO_STARTED && h.library_state === 'ready') {
+        SCAN_AUTO_STARTED = true;
+        scan();
+      }
     } else {
       setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
@@ -841,6 +846,7 @@ function basename(p) { return p.split('/').pop(); }
 
 async function pick() {
   try {
+    SCAN_AUTO_STARTED = false;
     startPoll();   // a library copy is about to begin — keep polling
     await pywebview.api.pick_library('');
   } catch (e) { console.error(e); }
@@ -860,6 +866,7 @@ async function scan() {
 // The gate is explicit (a dedicated endpoint) so the poll cannot survive a
 // server restart or a state change that the UI never learned about.
 let POLL = null;   // no recurring refresh at rest
+let SCAN_AUTO_STARTED = false;   // the scan starts itself once the copy finishes
 function stopPoll() { if (POLL) { clearInterval(POLL); POLL = null; } }
 async function startPoll() {
   stopPoll();
