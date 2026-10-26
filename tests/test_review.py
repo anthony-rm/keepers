@@ -241,6 +241,23 @@ def test_plan_endpoint_rejects_a_bad_body(client):
     assert c.post("/api/plan", json={"selections": [1, 2]}).status_code == 400
 
 
+def test_plan_endpoint_reverts_full_group_deletion_without_blocking(client):
+    """delete_all_in_group reverts the group to keep; the plan stays
+    executable so other groups' valid deletions are not blocked."""
+    c, _ = client
+    body = c.post("/api/plan",
+                  json={"selections": {"KEEP1": "delete", "DEL1": "delete"}}).get_json()
+    assert body["ok"] is True
+    codes = {v["code"] for v in body["summary"]["violations"]}
+    assert "delete_all_in_group" in codes
+    # the full group is reverted to keep — nothing survives for deletion
+    assert body["summary"]["delete_count"] == 0
+    assert body["summary"]["keep_count"] == 4
+    actions = {i["uuid"]: i["action"] for i in body["items"]}
+    assert actions["KEEP1"] == "keep"
+    assert actions["DEL1"] == "keep"
+
+
 # ---------------------------------------------------------------------------#
 # review persistence (Task 14 — verified groups + confidence ordering)
 # ---------------------------------------------------------------------------#
