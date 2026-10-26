@@ -69,7 +69,8 @@
     border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--bg) 86%, #fff);
     backdrop-filter: saturate(1.2) blur(10px);
-    position: sticky; top: 0; z-index: 30;
+    position: relative;   /* the ⋮ dropdown anchors here, not the viewport */
+    top: 0; z-index: 30;
   }
   .brand {
     display: flex; align-items: baseline; gap: 9px; margin-right: auto;
@@ -1446,6 +1447,45 @@ function openKeeperInfo() {
 }
 function closeKeeperInfo() {
   document.getElementById('keeper-modal').classList.remove('open');
+}
+
+// -- top-bar menu -------------------------------------------------------
+// The ⋮ button in the top right opens this dropdown.  It is the only place
+// the settings and the close-library action live, so the review view stays
+// free of chrome.
+function toggleMenu() {
+  const menu = document.getElementById('menu');
+  const btn = document.getElementById('menu-btn');
+  if (!menu || !btn) return;
+  const open = !menu.hasAttribute('hidden');
+  if (open) { menu.setAttribute('hidden', ''); btn.setAttribute('aria-expanded', 'false'); }
+  else { menu.removeAttribute('hidden'); btn.setAttribute('aria-expanded', 'true'); }
+}
+function closeMenu() {
+  const menu = document.getElementById('menu');
+  const btn = document.getElementById('menu-btn');
+  if (menu) menu.setAttribute('hidden', '');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+async function closeLibrary() {
+  closeMenu();
+  if (!confirm('Close this library? The cached choice, the DB copy, the analysis and the saved review decisions will all be cleared — nothing is deleted from your Photos library.')) return;
+  try {
+    await fetch('/api/library', {method: 'DELETE'});
+  } catch (e) { /* offline */ }
+  SELECTIONS = {}; OVERRIDES = {}; SUGGESTED = {}; UNDO_STACK = [];
+  VERIFIED = new Set(); REVIEW = null; REVIEW_LOADED = false;
+  ANALYSIS_PRESENT = false;
+  document.getElementById('settings-card').style.display = 'none';
+  refresh();
+}
+function openSettings() {
+  closeMenu();
+  const card = document.getElementById('settings-card');
+  if (card) card.style.display = 'block';
+  toggleSettings();
+  const c = document.getElementById('settings-card');
+  if (c) c.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 
 // The full-scale viewer is closed by Esc or its corner button (see the
