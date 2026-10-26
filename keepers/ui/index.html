@@ -94,6 +94,29 @@
   .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .7; }
   .pill.ok { color: var(--keep); }
   .pill.warn { color: var(--del); }
+  .pill.close { color: var(--danger); }
+
+  /* ---------- top bar actions ---------- */
+  .topbar-actions { display: flex; align-items: center; gap: 8px; }
+  .topbar-actions .pill { cursor: pointer; }
+  .topbar-actions .pill:hover { background: var(--surface-2); border-color: var(--fg-faint); }
+  .menu-btn { font: inherit; padding: 4px 10px; font-size: 12px; }
+  .menu-btn[aria-expanded=\"true\"] { background: var(--accent-bg); color: var(--accent); }
+
+  /* ---------- dropdown menu ---------- */
+  .dropdown {
+    position: absolute; top: 100%; right: 28px; z-index: 50;
+    background: var(--surface); border: 1px solid var(--line-strong);
+    border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+    min-width: 180px; padding: 6px 4px; animation: rise .15s var(--ease);
+  }
+  .dropdown[hidden] { display: none; }
+  .dropdown button { width: 100%; justify-content: flex-start; padding: 8px 12px;
+    font-size: 13.5px; border: none; background: transparent; color: var(--fg); }
+  .dropdown button:hover { background: var(--surface-2); }
+  .dropdown .sep { height: 1px; background: var(--line); margin: 4px 0; }
+  .dropdown .close-lib { color: var(--danger); }
+  .dropdown .close-lib:hover { background: var(--danger-bg); }
 
   /* ---------- layout ---------- */
   main {
@@ -316,11 +339,62 @@
     border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, #fff); }
 
   /* ---------- working view: space the three cards apart ---------- */
-  #working-view { display: flex; flex-direction: column; gap: var(--s5); }
+  #working-view { display: flex; flex-direction: column; gap: var(--s6); }
 
   /* ---------- settings menu (hidden behind a toggle) ---------- */
   .settings-menu { overflow: hidden; }
   .settings-menu[hidden] { display: none; }
+
+  /* ---------- fullscreen review mode ---------- */
+  .review-mode { position: fixed; inset: 0; z-index: 150; background: #0a0806;
+    display: none; flex-direction: column; }
+  .review-mode.open { display: flex; }
+  .review-mode .rm-bar {
+    display: flex; align-items: center; gap: 16px; padding: 12px 24px;
+    background: rgba(0,0,0,.55); backdrop-filter: blur(8px); color: #fff;
+  }
+  .review-mode .rm-bar .rm-title { font: 600 16px var(--serif); }
+  .review-mode .rm-bar .rm-pos { font-family: var(--mono); font-size: 13px; opacity: .85; }
+  .review-mode .rm-bar .rm-spacer { flex: 1; }
+  .review-mode .rm-bar .rm-keep, .review-mode .rm-bar .rm-del {
+    font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; padding: 4px 12px; border-radius: 999px;
+    background: rgba(255,255,255,.14); }
+  .review-mode .rm-bar .rm-keep { color: #7fe0a0; }
+  .review-mode .rm-bar .rm-del { color: #ffbd7a; }
+  .review-mode .rm-stage { flex: 1; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; }
+  .review-mode .rm-stage img { max-width: 96vw; max-height: 92vh; object-fit: contain;
+    border-radius: 6px; box-shadow: var(--shadow-lg); }
+  .review-mode .rm-nav {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    width: 9%; max-width: 52px; height: 60px; border: none; cursor: pointer;
+    background: rgba(255,255,255,.12); color: #fff; font-size: 26px;
+    border-radius: 12px; backdrop-filter: blur(4px); transition: background .15s var(--ease);
+    display: flex; align-items: center; justify-content: center; }
+  .review-mode .rm-nav:hover { background: rgba(255,255,255,.24); }
+  .review-mode .rm-nav:disabled { opacity: .25; cursor: default; }
+  .review-mode .rm-nav.rm-left { left: 8px; }
+  .review-mode .rm-nav.rm-right { right: 8px; }
+  .review-mode .rm-hint {
+    position: absolute; left: 0; right: 0; bottom: 14px; text-align: center;
+    color: rgba(255,255,255,.55); font: 12px var(--mono); pointer-events: none;
+  }
+  .review-mode .rm-hint kbd { display: inline-block; padding: 1px 6px; margin: 0 2px;
+    border: 1px solid rgba(255,255,255,.3); border-radius: 5px;
+    background: rgba(255,255,255,.1); font-family: var(--mono); font-size: 11px; }
+  .review-mode .rm-empty { color: rgba(255,255,255,.5); font: 600 20px var(--serif); }
+  .review-mode .rm-outro {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; background: #0a0806;
+    text-align: center; }
+  .review-mode .rm-outro h3 { font: 600 26px var(--serif); color: #fff; margin: 0; }
+  .review-mode .rm-outro p { color: rgba(255,255,255,.7); margin: 0; max-width: 44ch; }
+  .review-mode .rm-outro button { margin-top: 6px; }
+  .review-mode .rm-flash { position: absolute; inset: 0; pointer-events: none;
+    border-radius: 6px; opacity: 0; transition: opacity .18s var(--ease); }
+  .review-mode .rm-flash.keep { box-shadow: inset 0 0 0 6px var(--keep); opacity: .9; }
+  .review-mode .rm-flash.del { box-shadow: inset 0 0 0 6px var(--del); opacity: .9; }
 
   /* ---------- fullscreen photo viewer ---------- */
   .viewer-overlay {
@@ -373,7 +447,17 @@
     <h1>Keepers</h1>
     <span class="tagline">Find the one worth keeping.</span>
   </div>
-  <span class="pill" id="state"><span class="dot"></span>connecting…</span>
+  <div class="topbar-actions">
+    <span class="pill" id="state"><span class="dot"></span>connecting…</span>
+    <button id="menu-btn" class="menu-btn" aria-label="Menu" aria-expanded="false"
+            onclick="toggleMenu()" title="Menu">⋮</button>
+  </div>
+  <div class="dropdown" id="menu" hidden>
+    <button onclick="pick()">Change library…</button>
+    <button onclick="closeLibrary()">Close library</button>
+    <div class="sep"></div>
+    <button onclick="openSettings()">Grouping sensitivity</button>
+  </div>
 </header>
 
 <main>
@@ -434,10 +518,12 @@
         <p class="section-label" style="margin:0">Review queue</p>
         <span class="hint" id="review-pos">0</span><span class="hint faint">of</span><span class="hint" id="review-total">0</span>
         <span style="flex:1"></span>
+        <button id="keeper-info" class="ghost" onclick="openKeeperInfo()" title="How the keeper is chosen">Keeper rules</button>
+        <button id="unselect-all" class="ghost" onclick="unselAll()" disabled title="Unselect every image in this group">Unselect</button>
         <button id="prev-group" class="ghost" onclick="prevGroup()">← Prev</button>
         <button id="mark-reviewed" class="primary" onclick="markReviewed()">Mark reviewed & next →</button>
         <button id="next-group" class="ghost" onclick="nextGroup()">Next →</button>
-        <button id="undo" class="ghost" onclick="undoLast()">Undo <span class="kbd">U</span></button>
+        <button id="review-mode" class="ghost" onclick="enterReviewMode()" title="Fullscreen review mode (Space / Enter / arrows)">⤢ Review</button>
       </div>
 
       <div id="review-notice" style="display:none"></div>
@@ -446,13 +532,13 @@
         <div class="card" style="text-align:center; padding:36px">
           <div style="font-size:40px; margin-bottom:10px" aria-hidden="true">✓</div>
           <h3 style="font:600 19px var(--serif); margin:0 0 6px">All groups reviewed</h3>
-          <p class="muted" style="margin:0 auto; max-width:44ch">You've reviewed all <b class="done-count">0</b> candidate groups. Review your choices in the summary above, then commit when you're ready.</p>
+          <p class="muted" style="margin:0 auto; max-width:44ch">You've reviewed all <b class="done-count">0</b> candidate groups. Check the summary above, then commit.</p>
           <div class="row" style="justify-content:center; margin-top:18px">
             <button onclick="restartReview()">Review again from the start</button>
           </div>
         </div>
       </div>
-      <p class="faint" style="font-size:12px; margin:10px 2px 0" id="review-hint">Click a thumbnail to toggle keep / delete · click the eye to view it at full scale.</p>
+      <p class="faint" style="font-size:12px; margin:10px 2px 0" id="review-hint">Click a thumbnail to toggle keep / delete · click Unselect to clear the group · ⤢ Review opens fullscreen.</p>
     </div>
 
     <div id="empty-state" style="display:none">
@@ -466,38 +552,60 @@
       </div>
     </div>
 
-    <div class="card" style="margin-top:10px">
-      <p class="section-label" style="margin:0">
-        <button id="settings-toggle" class="ghost" onclick="toggleSettings()"
-          style="padding:0 0 6px 0; font:inherit; color:inherit; text-align:left; width:100%; display:flex; align-items:center; gap:7px">
-          ▸ Grouping sensitivity
-        </button>
-      </p>
-      <div class="settings-menu" id="settings-menu">
-        <div class="row" style="gap:18px; margin-top:12px">
-          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-            Tight window (s)
-            <input id="tight" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
-          </label>
-          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-            Loose window (s)
-            <input id="loose" type="number" step="1" value="60" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
-          </label>
-          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-            Similarity threshold
-            <input id="phash" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
-          </label>
-          <div style="align-self:flex-end">
-            <button id="apply-settings" onclick="applySettings()">Apply &amp; rescan</button>
+    <div id="settings-card" class="card" style="margin-top:10px; display:none">
+          <p class="section-label" style="margin:0">
+            <button id="settings-toggle" class="ghost" onclick="toggleSettings()"
+              style="padding:0 0 6px 0; font:inherit; color:inherit; text-align:left; width:100%; display:flex; align-items:center; gap:7px">
+              ▾ Grouping sensitivity
+            </button>
+          </p>
+          <div class="settings-menu" id="settings-menu">
+            <div class="row" style="gap:18px; margin-top:12px">
+              <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+                Tight window (s)
+                <input id="tight" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+              </label>
+              <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+                Loose window (s)
+                <input id="loose" type="number" step="1" value="60" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+              </label>
+              <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+                Similarity threshold
+                <input id="phash" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+              </label>
+              <div style="align-self:flex-end">
+                <button id="apply-settings" onclick="applySettings()">Apply & rescan</button>
+              </div>
+            </div>
+            <p class="faint" style="font-size:12px; margin:12px 0 0">Tight window groups shots taken within it as one burst. Loose window chains slower sequences. Similarity threshold is how alike photos must look (perceptual hash) to count as the same shot.</p>
           </div>
         </div>
-        <p class="faint" style="font-size:12px; margin:12px 0 0">Tight window groups shots taken within it as one burst. Loose window chains slower sequences. Similarity threshold is how alike photos must look (perceptual hash) to count as the same shot.</p>
-      </div>
-    </div>
 
   </div>
 
 </main>
+
+<!-- Fullscreen review mode: the whole group, one image at a time, with
+     Space to toggle keep/delete and Enter to mark reviewed & next.  Lives
+     outside the working view so it can't be hidden by a mode switch. -->
+<div class="review-mode" id="review-mode" role="dialog" aria-modal="true" aria-label="Fullscreen review">
+  <div class="rm-bar">
+    <span class="rm-title" id="rm-title"></span>
+    <span class="rm-pos" id="rm-pos"></span>
+    <span class="rm-spacer"></span>
+    <span class="rm-keep" id="rm-keep">KEEP</span>
+    <span class="rm-del" id="rm-del" style="display:none">DELETE</span>
+    <button class="menu-btn" onclick="closeReviewMode()" title="Exit review mode (Esc)">✕</button>
+  </div>
+  <div class="rm-stage" id="rm-stage">
+    <img id="rm-img" alt="" loading="eager" style="display:none">
+    <div class="rm-empty" id="rm-empty" style="display:none">No preview available</div>
+    <button class="rm-nav rm-left" id="rm-prev" onclick="rmPrev()" aria-label="Previous image">‹</button>
+    <button class="rm-nav rm-right" id="rm-next" onclick="rmNext()" aria-label="Next image">›</button>
+    <div class="rm-hint" id="rm-hint"><kbd>Space</kbd> toggle · <kbd>Enter</kbd> next · <kbd>←</kbd> <kbd>→</kbd> navigate</div>
+    <div class="rm-flash" id="rm-flash"></div>
+  </div>
+</div>
 
 <!-- Full-scale photo viewer: click the eye on any thumbnail to open it, and
      close it with Esc or the corner button.  Lives outside the working view
@@ -508,6 +616,8 @@
   <div class="viewer-meta" id="viewer-meta"></div>
 </div>
 
+<!-- Commit modal: confirm → run → report. Nothing is deleted without an
+     explicit Commit click. Lives outside the working view so it can't be hidden. -->
 <!-- Commit modal: confirm → run → report. Nothing is deleted without an
      explicit Commit click. Lives outside the working view so it can't be hidden. -->
 <div class="overlay" id="commit-modal" role="dialog" aria-modal="true" aria-labelledby="commit-title">
@@ -525,16 +635,33 @@
   </div>
 </div>
 
+<!-- Keeper rules: how the engine picks the one to keep, and what the bronze
+     "keeper" ribbon actually means.  Lives outside the working view. -->
+<div class="overlay" id="keeper-modal" role="dialog" aria-modal="true" aria-labelledby="keeper-title">
+  <div class="modal">
+    <div class="mhead">
+      <div class="brand-mark" style="width:18px;height:18px;border-radius:6px" aria-hidden="true"></div>
+      <h2 id="keeper-title">How the keeper is chosen</h2>
+    </div>
+    <div class="mbody" id="keeper-body"></div>
+    <div class="mfoot">
+      <button onclick="closeKeeperInfo()">Close</button>
+    </div>
+  </div>
+</div>
+
 <footer>Keepers moves the superseded copies to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
 
 <script>
 let HAVE_LIBRARY = false;
+let ANALYSIS_PRESENT = false;
 let SCAN_RUNNING = false;
 async function refresh() {
   try {
     const r = await fetch('/api/health', {cache: 'no-store'});
     const h = await r.json();
     HAVE_LIBRARY = false;
+    ANALYSIS_PRESENT = !!h.analysis_present;
     const stateEl = document.getElementById('state');
     stateEl.textContent = h.status === 'ok' ? 'ready' : h.status;
     stateEl.className = 'pill' + (h.status === 'ok' ? ' ok' : '');
@@ -686,7 +813,21 @@ async function refreshReview() {
   const empty = document.getElementById('empty-state');
   const done = document.getElementById('review-done');
   const working = document.getElementById('working-view');
+  const settingsCard = document.getElementById('settings-card');
   if (SCAN_RUNNING) return;   // a rescan is about to replace the analysis
+  // The settings card is part of the working view, not the review view — it
+  // only appears when the reviewer opens it from the menu.
+  if (settingsCard) settingsCard.style.display = 'none';
+  if (!ANALYSIS_PRESENT) {
+    // No analysis yet — hide the review view; it appears the moment a scan
+    // finishes (or a prior session's analysis is restored on restart).
+    section.style.display = 'none';
+    empty.style.display = 'none';
+    if (done) done.style.display = 'none';
+    if (working) working.style.display = 'none';
+    REVIEW_LOADED = false;
+    return;
+  }
   try {
     // One lightweight call: {total: unverified queue length, all_total, groups:[card]}
     const r = await fetch('/api/groups?offset=0&limit=1', {cache: 'no-store'});
@@ -823,9 +964,14 @@ function confChip(conf) {
 }
 
 // Render one group inline into #review-group (the review-queue view).
+// Deliberately minimal: the photo, its keep/delete state, and any protection
+// badge.  Filenames, dimensions, file sizes and uuids are not shown — they
+// carry no decision value and only add noise.
+let CURRENT_ASSETS = [];   // the assets of the group currently rendered
 async function renderGroup(groupId) {
   const detail = await (await fetch(`/api/groups/${groupId}`)).json();
   CURRENT_GROUP = groupId;
+  CURRENT_ASSETS = detail.assets || [];
   const wrap = document.getElementById('review-group');
   wrap.innerHTML = '';
 
@@ -843,38 +989,38 @@ async function renderGroup(groupId) {
   wrap.appendChild(card);
 
   const grid = card.querySelector('#detail-grid');
+  let i = 0;
   for (const a of detail.assets) {
+    i += 1;
     SUGGESTED[a.uuid] = a.suggested;
     const cell = document.createElement('div');
     cell.className = 'cell';
     cell.setAttribute('role', 'button');
     cell.setAttribute('tabindex', '0');
     cell.setAttribute('aria-label',
-      (a.filename || a.uuid.slice(0, 8)) +
-      (a.width && a.height ? ', ' + a.width + ' by ' + a.height : '') +
+      'Photo ' + i + ' of ' + detail.assets.length +
       (a.protected ? ', protected: ' + a.protected : '') +
-      ', suggested ' + a.suggested + '. Toggle keep or delete.');
+      ', currently ' + (SELECTIONS[a.uuid] || a.suggested) + '. Toggle keep or delete.');
     const thumb = a.thumb
-      ? `<img src="/api/thumb/${a.uuid}" alt="Photo ${escapeHtml(a.filename || a.uuid.slice(0, 8))}" loading="lazy">`
+      ? `<img src="/api/thumb/${a.uuid}" alt="Photo ${i}" loading="lazy">`
       : '<span class="no-preview">preview unavailable</span>';
     const isKeeper = a.suggested === 'keep' && !a.protected;
     const keeperRibbon = isKeeper ? '<span class="keeper-ribbon">keeper</span>' : '';
     const viewBtn = a.thumb
       ? '<button class="cell-view" data-view="1" title="View at full scale" aria-label="View at full scale">⤢</button>'
       : '';
-    const protChip = a.protected
-      ? `<span class="chip protect" style="cursor:pointer" role="button" tabindex="0" data-override="1" title="protected: ${escapeHtml(a.protected)} — click to allow deletion">` +
-        protLabel(a) + '</span>'
-      : '';
-    const reason = a.reason ? '<div class="why">' + escapeHtml(a.reason) + '</div>' : '';
-    const factors = (a.scores && Object.keys(a.scores).length)
-      ? '<div class="factors">' + factorText(a.scores) + '</div>' : '';
-    const dims = (a.width && a.height) ? '<span class="dims">' + a.width + '×' + a.height + '</span>' : '';
+    // The protection badge: favorites get their own pink chip (the glitch was
+    // a favorite rendering through the generic indigo "protected" chip).
+    let protChip = '';
+    if (a.protected) {
+      const cls = a.protected === 'favorite' ? 'chip fav' : 'chip protect';
+      protChip = `<span class="${cls} prot-chip" role="button" tabindex="0" data-override="1" ` +
+        `title="${escapeHtml(a.protected)} — click to ${OVERRIDES[a.uuid] && OVERRIDES[a.uuid].length ? 're-protect' : 'allow deletion'}">` +
+        protLabel(a) + '</span>';
+    }
     cell.innerHTML =
-      '<div class="cell-thumb">' + keeperRibbon + protChip + viewBtn + thumb + '</div>' +
+      '<div class="cell-thumb">' + keeperRibbon + viewBtn + protChip + thumb + '</div>' +
       '<div class="cell-body">' +
-        '<div class="fname">' + escapeHtml(a.filename || a.uuid.slice(0, 8)) + dims + '</div>' +
-        reason + factors +
         '<div class="verdict"><span class="tag keep">keep</span></div>' +
       '</div>';
     const label = cell.querySelector('.verdict .tag');
@@ -895,7 +1041,7 @@ async function renderGroup(groupId) {
     if (viewEl) {
       viewEl.addEventListener('click', (e) => {
         e.stopPropagation();
-        openViewer(a.uuid, a.filename || a.uuid.slice(0, 8), a.width, a.height);
+        openViewer(a.uuid);
       });
       viewEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); viewEl.click(); }
@@ -911,7 +1057,7 @@ async function renderGroup(groupId) {
         if (!OVERRIDES[a.uuid].length) delete OVERRIDES[a.uuid];
         schedulePersistReview();
         refreshPlanSummary();
-        renderGroup(groupId);   // re-render so the chip label and reason refresh
+        renderGroup(groupId);   // re-render so the chip label refreshes
       });
       overrideEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); e.target.click(); }
@@ -919,6 +1065,7 @@ async function renderGroup(groupId) {
     }
     grid.appendChild(cell);
   }
+  updateUnselectButton();
 }
 
 function protLabel(a) {
@@ -926,18 +1073,23 @@ function protLabel(a) {
   const allowed = OVERRIDES[a.uuid] && OVERRIDES[a.uuid].length;
   const icon = base === 'favorite' ? '★' : base === 'video' ? '▶' : base === 'hidden' ? '◐' : '✎';
   const nm = base === 'favorite' ? 'favorite' : base === 'video' ? 'video' : base === 'hidden' ? 'hidden' : 'edited';
-  return icon + ' ' + nm + (allowed ? ' — allowed' : ' — protected');
+  return icon + ' ' + nm + (allowed ? ' · allowed' : ' · protected');
 }
 
-function factorText(scores) {
-  // compact, human-readable ranking factors; skip falsy/zero entries
-  const parts = [];
-  const label = {'quality': 'quality', 'resolution': 'resolution', 'file_size': 'file size',
-                 'edits': 'edits', 'burst': 'burst', 'favorite': 'favorite'};
-  for (const [k, v] of Object.entries(scores)) {
-    if (v) parts.push((label[k] || k) + ': ' + v);
-  }
-  return parts.join(' · ');
+// Clear every choice made in the current group, snapping each image back to
+// the engine's suggestion.  This is the "unselect" the reviewer asked for.
+function unselAll() {
+  for (const a of CURRENT_ASSETS) delete SELECTIONS[a.uuid];
+  schedulePersistReview();
+  refreshPlanSummary();
+  if (CURRENT_GROUP) renderGroup(CURRENT_GROUP);
+}
+
+function updateUnselectButton() {
+  const btn = document.getElementById('unselect-all');
+  if (!btn) return;
+  const any = CURRENT_ASSETS.some(a => SELECTIONS[a.uuid] !== undefined);
+  btn.disabled = !any;
 }
 
 function toggleAsset(uuid, cell, paint) {
@@ -1205,6 +1357,38 @@ function closeCommit() {
   refreshPlanSummary();
 }
 
+// -- keeper rules -------------------------------------------------------
+// The bronze "keeper" ribbon is the engine's *suggestion*, not a verdict.
+// It is advisory only (Decision 5): the user decides, and the plan model
+// re-validates every choice at commit time.  This modal explains the ranking
+// so the reviewer can judge whether the suggestion is worth trusting.
+function openKeeperInfo() {
+  const modal = document.getElementById('keeper-modal');
+  const body = document.getElementById('keeper-body');
+  body.innerHTML =
+    '<div class="big">The bronze <b>keeper</b> ribbon marks the one image in each group the engine thinks is worth keeping. It is a <b>suggestion</b>, not a decision — click any thumbnail to override it, and nothing is deleted until you commit.</div>' +
+    '<p class="muted" style="font-size:13px; margin:14px 0 0">The ranking is deliberately simple and lexicographic, so the guarantees hold exactly:</p>' +
+    '<dl style="margin:10px 0 0">' +
+      '<dt>1. Favorited</dt><dd>Always outranks everything else in its group and can never be superseded.</dd>' +
+      '<dt>2. Not hidden</dt><dd>Hidden photos are protected and never proposed for deletion.</dd>' +
+      '<dt>3. Not a screenshot</dt><dd>Screenshots lose on the other axes when those tie.</dd>' +
+      '<dt>4. Resolution</dt><dd>More pixels beats a sharper but smaller image.</dd>' +
+      '<dt>5. Sharpness</dt><dd>Variance of the Laplacian on a fixed 256×256 copy, so a 48 MP image does not automatically win.</dd>' +
+      '<dt>6. File size</dt><dd>The last tie-breaker.</dd>' +
+    '</dl>' +
+    '<p class="muted" style="font-size:13px; margin:14px 0 0">What the ribbon is <i>not</i></p>' +
+    '<ul class="muted" style="font-size:13px; margin:6px 0 0; padding-left:20px">' +
+      '<li>It is not a quality score — only one image per group gets it, and the rest are proposed for deletion.</li>' +
+      '<li>It is not a deletion order — every rejected copy lands in Recently Deleted only when you commit.</li>' +
+      '<li>It does not apply to protected items: favorites, edited, hidden and videos are never proposed for deletion and never displace a photo.</li>' +
+    '</ul>' +
+    '<p class="faint" style="font-size:12px; margin:14px 0 0">The suggestion is recomputed only when you rescan. If the keeper keeps picking the wrong image, widen the time windows or lower the similarity threshold in the settings menu and rescan.</p>';
+  modal.classList.add('open');
+}
+function closeKeeperInfo() {
+  document.getElementById('keeper-modal').classList.remove('open');
+}
+
 // The full-scale viewer is closed by Esc or its corner button (see the
 // keydown handler and the viewer markup); no detail panel remains.
 
@@ -1248,19 +1432,115 @@ function prevGroup() {
   loadGroup(REVIEW.offset - 1);
 }
 
+// -- fullscreen review mode ---------------------------------------------
+// The whole group, one image at a time.  Space toggles keep/delete on the
+// current image, Enter marks the group reviewed and advances.  Left/right
+// move through the group so two near-identical shots can be compared.
+let REVIEW_MODE = false;
+let REVIEW_QUEUE = [];     // [{uuid, suggested}] for the current group
+let REVIEW_POS = 0;
+
+function enterReviewMode() {
+  if (!CURRENT_GROUP || !CURRENT_ASSETS.length) return;
+  REVIEW_MODE = true;
+  REVIEW_QUEUE = CURRENT_ASSETS.map(a => ({uuid: a.uuid, suggested: a.suggested}));
+  REVIEW_POS = 0;
+  document.getElementById('review-mode').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  renderReviewImage();
+}
+function closeReviewMode() {
+  REVIEW_MODE = false;
+  document.getElementById('review-mode').classList.remove('open');
+  document.body.style.overflow = '';
+}
+function renderReviewImage() {
+  const img = document.getElementById('rm-img');
+  const empty = document.getElementById('rm-empty');
+  const title = document.getElementById('rm-title');
+  const pos = document.getElementById('rm-pos');
+  const keep = document.getElementById('rm-keep');
+  const del = document.getElementById('rm-del');
+  const prev = document.getElementById('rm-prev');
+  const next = document.getElementById('rm-next');
+  const flash = document.getElementById('rm-flash');
+  const cur = REVIEW_QUEUE[REVIEW_POS];
+  if (!cur || !CURRENT_ASSETS[REVIEW_POS].thumb) {
+    img.style.display = 'none';
+    empty.style.display = 'block';
+    empty.textContent = 'No preview available';
+  } else {
+    img.src = '/api/thumb/' + encodeURIComponent(cur.uuid);
+    img.style.display = 'block';
+    empty.style.display = 'none';
+    img.onerror = () => { img.style.display = 'none'; empty.style.display = 'block'; empty.textContent = 'Preview unavailable'; };
+  }
+  title.textContent = (CURRENT_GROUP || '').slice(0, 12) + ' · ' + (REVIEW_POS + 1) + ' of ' + REVIEW_QUEUE.length;
+  pos.textContent = '';
+  const choice = SELECTIONS[cur.uuid] || cur.suggested;
+  keep.style.display = choice === 'keep' ? '' : 'none';
+  del.style.display = choice === 'delete' ? '' : 'none';
+  prev.disabled = REVIEW_POS <= 0;
+  next.disabled = REVIEW_POS >= REVIEW_QUEUE.length - 1;
+  flash.className = 'rm-flash';
+  void flash.offsetWidth;   // restart the animation
+}
+function rmToggle() {
+  if (!REVIEW_MODE || !REVIEW_QUEUE.length) return;
+  const cur = REVIEW_QUEUE[REVIEW_POS].uuid;
+  const current = SELECTIONS[cur] || REVIEW_QUEUE[REVIEW_POS].suggested || 'keep';
+  SELECTIONS[cur] = current === 'keep' ? 'delete' : 'keep';
+  schedulePersistReview();
+  refreshPlanSummary();
+  renderReviewImage();
+  flashReview(current === 'keep' ? 'del' : 'keep');
+}
+function flashReview(kind) {
+  const flash = document.getElementById('rm-flash');
+  flash.className = 'rm-flash ' + kind;
+  setTimeout(() => { flash.className = 'rm-flash'; }, 220);
+}
+function rmNext() {
+  if (REVIEW_POS < REVIEW_QUEUE.length - 1) { REVIEW_POS += 1; renderReviewImage(); }
+}
+function rmPrev() {
+  if (REVIEW_POS > 0) { REVIEW_POS -= 1; renderReviewImage(); }
+}
+async function rmEnter() {
+  // mark reviewed & next — same as the toolbar button, but from full screen
+  if (!REVIEW_MODE) return;
+  REVIEW_MODE = false;
+  document.getElementById('review-mode').classList.remove('open');
+  document.body.style.overflow = '';
+  await markReviewed();
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (REVIEW_MODE) {
+    if (e.key === 'Escape') { e.preventDefault(); closeReviewMode(); return; }
+    if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); rmToggle(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); rmEnter(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'j') { e.preventDefault(); rmPrev(); return; }
+    if (e.key === 'ArrowRight' || e.key === 'k') { e.preventDefault(); rmNext(); return; }
+    return;
+  }
+  if (document.getElementById('viewer').classList.contains('open')) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); viewerPrev(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); viewerNext(); return; }
+  }
   if (e.key === 'n') nextGroup();
   if (e.key === 'p') prevGroup();
   if (e.key === 'r' || e.key === 'R') markReviewed();   // mark reviewed & next
-  if (e.key === 'u') undoLast();
+  if (e.key === 'u') unselAll();                        // clear the group's choices
   if (e.key === 'Escape') {
     if (document.getElementById('viewer').classList.contains('open')) closeViewer();
     else if (!COMMIT_IN_FLIGHT) closeCommit();
+    else closeMenu();
   }
 });
 

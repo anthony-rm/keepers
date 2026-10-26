@@ -70,10 +70,65 @@ class AppState:
             self.data_dir.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
+        self._restore_library()
+
+    def _restore_library(self) -> None:
+        """Re-adopt the library chosen in a previous session, if still valid."""
+        try:
+            data = json.loads(self.library_file.read_text())
+        except (OSError, ValueError):
+            return
+        raw = (data or {}).get("path")
+        if not raw:
+            return
+        from .library import is_photos_library
+        path = Path(raw)
+        try:
+            if is_photos_library(path):
+                self.library_path = path
+                self.library_state = "ready"
+        except OSError:
+            return
+
+    def remember_library(self, path: Path) -> None:
+        """Persist the choice so a restart keeps it (cleared by close)."""
+        try:
+            self.library_file.write_text(json.dumps({"path": str(path)}))
+        except OSError:
+            pass
+
+    def forget_library(self) -> None:
+        """Drop the cached choice and everything derived from it.
+
+        Deletes the DB copy, the analysis and the saved review decisions so a
+        fresh pick starts clean — this is the 'close the library' action.
+        """
+        self.library_path = None
+        self.library_summary = None
+        self.library_error = None
+        self.library_state = "none"
+        self.scan = ScanState()
+        self.review = None
+        self.review_mtime = 0.0
+        self.commit_state = "none"
+        self.commit_report = None
+        for name in ("library.json", "analysis.json", "review.json",
+                     "Photos.sqlite", "Photos.sqlite-wal", "Photos.sqlite-shm"):
+            p = self.data_dir / name
+            try:
+                if p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
 
     @property
     def db_copy(self) -> Path:
         return self.data_dir / "Photos.sqlite"
+
+    @property
+    def library_file(self) -> Path:
+        """The remembered library choice, so a restart keeps it."""
+        return self.data_dir / "library.json"
 
     @property
     def analysis_path(self) -> Path:
@@ -110,6 +165,8 @@ class AppState:
             "library_summary": self.library_summary.as_dict()
             if self.library_summary else None,
             "library_error": self.library_error,
+            "analysis_present": self.analysis_path.exists(),
+            "analysis_path": str(self.analysis_path),
             "db_copy_present": self.db_copy.exists(),
             "scan": self.scan.as_dict(),
             "errors": list(self.errors),
@@ -163,6 +220,25 @@ def create_app(state: Optional[AppState] = None) -> Flask:
             "summary": state.library_summary.as_dict()
             if state.library_summary else None,
             "error": state.library_error,
+        })
+
+    @app.delete("/api/library")
+    def close_library():
+        """Forget the chosen library and everything derived from it.
+
+        Drops the cached choice, the DB copy, the analysis and the saved review
+        decisions so the next launch shows the onboarding screen.  Nothing is
+        deleted from the user's Photos library — only Keepers' own data dir.
+        """
+        state.forget_library()
+        return jsonify({"ok": True})
+
+    @app.get("/api/analysis")
+    def analysis_status():
+        """Whether an analysis exists right now — the UI's review gate."""
+        return jsonify({
+            "present": state.analysis_path.is_file(),
+            "library_path": str(state.library_path) if state.library_path else None,
         })
 
     # -- scan -------------------------------------------------------------
