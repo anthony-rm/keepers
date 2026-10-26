@@ -276,6 +276,18 @@ def create_app(state: Optional[AppState] = None) -> Flask:
     def scan_status():
         return jsonify(state.scan.as_dict())
 
+    @app.get("/api/scan/running")
+    def scan_running():
+        """Whether anything is currently in flight — the UI's poll gate.
+
+        The poll interval must never be running at rest: it starts when a
+        scan or library copy begins and stops the moment it ends.  This
+        endpoint is the single source of truth for that decision.
+        """
+        return jsonify({
+            "running": state.scan.running or state.library_state == "picking",
+        })
+
     @app.get("/api/thumb/<path:uuid>")
     def thumb(uuid: str):
         """Stream one asset's image file for the review UI (lazy loading).

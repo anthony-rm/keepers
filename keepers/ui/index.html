@@ -705,8 +705,6 @@ async function refresh() {
     const err = document.getElementById('library-error');
     const setup = document.getElementById('setup-view');
     const working = document.getElementById('working-view');
-    const scanView = document.getElementById('scan-view');
-    const reviewView = document.getElementById('review-view');
     summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
 
     if (h.library_state === 'picking') {
@@ -716,7 +714,6 @@ async function refresh() {
       status.textContent = 'copying the database (~10 s)';
       if (pickAgain) pickAgain.disabled = true;
       setup.style.display = 'none'; working.style.display = 'block';
-      scanView.style.display = 'block'; reviewView.style.display = 'none';
     } else if (h.library_path) {
       lib.textContent = basename(h.library_path);
       HAVE_LIBRARY = true;
@@ -736,19 +733,19 @@ async function refresh() {
       if (h.library_error) {
         err.textContent = h.library_error; err.style.display = 'block';
       }
-      // A library is always scanned immediately — the scan page shows while
-      // it runs and hands off to the review page when it is done.
-      scanView.style.display = 'block'; reviewView.style.display = 'none';
     } else {
       setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
     }
     refreshSettings();
+    // refreshScan() and refreshReview() own the scan-view / review-view
+    // visibility, so they get the health object — otherwise the two functions
+    // would each guess and the page would flicker off then on per tick.
+    refreshScan(h);
+    refreshReview(h);
   } catch (e) {
     document.getElementById('state').textContent = 'offline';
   }
-  refreshScan();
-  refreshReview();
 }
 async function refreshSettings() {
   try {
@@ -758,7 +755,7 @@ async function refreshSettings() {
     document.getElementById('phash').value = s.phash_max_distance;
   } catch (e) { /* offline */ }
 }
-async function refreshScan() {
+async function refreshScan(h) {
   const view = document.getElementById('scan-view');
   const done = document.getElementById('scan-done');
   const spinner = document.getElementById('scan-spinner');
@@ -776,6 +773,7 @@ async function refreshScan() {
     SCAN_RUNNING = s.running;
     err.style.display = 'none'; err.textContent = '';
     if (s.running) {
+      // The scan itself is in flight — this function owns the scan page now.
       view.style.display = 'block';
       if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = 'inline-block';
@@ -799,7 +797,7 @@ async function refreshScan() {
           (c.assets ? ' · ' + c.assets.toLocaleString() + ' assets' : '') + '.';
         if (enterBtn) enterBtn.disabled = false;
       }
-      refreshReview();
+      refreshReview(h);
       stopPoll();   // nothing left to poll — the review grid is loaded
     } else if (s.phase === 'failed') {
       view.style.display = 'block';
@@ -810,11 +808,17 @@ async function refreshScan() {
       if (done) done.style.display = 'none';
       stopPoll();   // scan is over — nothing left to poll
     } else {
-      // idle: the scan page is not shown — the review page is, or the
-      // onboarding screen is.  (A library is always scanned immediately.)
-      view.style.display = 'none';
+      // The scan is idle.  Visibility depends on whether the DB copy is still
+      // in flight, which only the health object knows — so look it up here
+      // rather than guessing, and never hide the page mid-copy.
+      const copying = h && h.library_state === 'picking';
+      view.style.display = copying ? 'block' : 'none';
       if (done) done.style.display = 'none';
-      if (meta) meta.textContent = '';
+      if (spinner) spinner.style.display = copying ? 'inline-block' : 'none';
+      if (copying) {
+        title.textContent = 'Copying the database';
+        msg.textContent = 'copying the database (~10 s)';
+      }
     }
     if (s.errors && s.errors.length && s.phase === 'failed') {
       err.textContent = s.errors[s.errors.length - 1]; err.style.display = 'block';
@@ -852,11 +856,22 @@ async function scan() {
 }
 // Poll only while a scan or library copy is in flight.  The interval is
 // never running at rest: boot does a single refresh, and a recurring poll
-// starts only when a scan/copy begins and stops once the review grid is
-// rendered or the scan ends.
+// starts only when a scan/copy begins and stops the moment it ends.
+// The gate is explicit (a dedicated endpoint) so the poll cannot survive a
+// server restart or a state change that the UI never learned about.
 let POLL = null;   // no recurring refresh at rest
 function stopPoll() { if (POLL) { clearInterval(POLL); POLL = null; } }
-function startPoll() { stopPoll(); POLL = setInterval(refresh, 2000); }
+async function startPoll() {
+  stopPoll();
+  // one-shot check before starting the loop: nothing to do, stay quiet
+  try {
+    const r = await fetch('/api/scan/running', {cache: 'no-store'});
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data.running) return;
+  } catch (e) { return; }
+  POLL = setInterval(refresh, 2000);
+}
 refresh();         // one-shot initial render — no recurring interval
 
 // -- review state ----------------------------------------------------
@@ -877,7 +892,7 @@ const OVERRIDE_CODE = {favorite: 'protect', edited: 'protect', hidden: 'protect'
 
 // Review visibility is analysis-driven, not scan-phase-driven: a restarted
 // session lands on the review view whenever an analysis exists (AD2).
-async function refreshReview() {
+async function refreshReview(h) {
   const section = document.getElementById('review');
   const empty = document.getElementById('empty-state');
   const done = document.getElementById('review-done');
