@@ -275,11 +275,6 @@
   .cell .cell-thumb img { max-width: 100%; max-height: 150px; object-fit: contain; display: block; }
   .cell .cell-thumb .no-preview { color: rgba(255,255,255,.4); font-size: 11px; }
   .cell .cell-body { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
-  .cell .fname { font-size: 11.5px; color: var(--fg-muted); word-break: break-all;
-    display: flex; align-items: center; gap: 6px; }
-  .cell .dims { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); }
-  .cell .why { font-size: 11px; color: var(--fg-muted); line-height: 1.4; }
-  .cell .factors { font-size: 10.5px; color: var(--fg-faint); }
   .cell .verdict { margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 8px;
     border-top: 1px solid var(--line); }
   .cell .verdict .tag { font-family: var(--mono); font-size: 10px; font-weight: 700;
@@ -337,6 +332,31 @@
 
   footer { margin-top: auto; padding: 16px 28px; font-size: 12px; color: var(--fg-faint);
     border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, #fff); }
+
+  /* ---------- hopper: the scan page ---------- */
+  /* The app is three menus, not one stacked page: pick a library, then a
+     scan page with a clear loading animation, then the fullscreen review. */
+  #scan-view { display: none; }
+  #review-view { display: none; }
+  .scan-page { max-width: 560px; margin: 8vh auto; text-align: center; }
+  .scan-page .card { padding: 44px 36px; }
+  .scan-spinner {
+    width: 54px; height: 54px; margin: 0 auto 22px; border-radius: 50%;
+    border: 4px solid var(--line-strong);
+    border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .scan-page h3 { font: 600 22px/1.2 var(--serif); margin: 0 0 6px; }
+  .scan-page .scan-msg { color: var(--fg-muted); font-size: 14.5px; margin: 0 0 18px; min-height: 1.4em; }
+  .scan-page .bar { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .scan-page .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #b9824a); border-radius: 999px; transition: width .4s var(--ease); }
+  .scan-page .scan-meta { display: block; margin: 14px auto 0; color: var(--fg-faint); font-size: 12.5px; }
+  .scan-page .scan-err { color: var(--danger); font-size: 13px; margin: 14px auto 0; display: none; }
+  .scan-done-card { text-align: center; }
+  .scan-done-card .check { font-size: 44px; margin-bottom: 10px; }
+  .scan-done-card h3 { font: 600 20px var(--serif); margin: 0 0 6px; }
+  .scan-done-card p { color: var(--fg-muted); margin: 0 auto; max-width: 42ch; font-size: 14px; }
 
   /* ---------- working view: space the three cards apart ---------- */
   #working-view { display: flex; flex-direction: column; gap: var(--s6); }
@@ -477,6 +497,30 @@
   <!-- ============ the working views ============ -->
   <div id="working-view" style="display:none">
 
+    <!-- ============ Menu 2: the scan page ============ -->
+    <!-- A library is picked, so the scan runs immediately — a separate page
+         with a clear loading animation, not a button buried in a stack. -->
+    <div id="scan-view" class="scan-page">
+      <div class="card">
+        <div class="scan-spinner" id="scan-spinner" aria-hidden="true"></div>
+        <h3 id="scan-title">Scanning your library</h3>
+        <p class="scan-msg" id="scan-message">Copying the database…</p>
+        <div class="bar"><div id="scanfill"></div></div>
+        <span class="scan-meta" id="scan-meta"></span>
+        <p class="scan-err" id="scan-error"></p>
+      </div>
+      <div class="card scan-done-card" id="scan-done" style="display:none; margin-top:18px">
+        <div class="check" aria-hidden="true">✓</div>
+        <h3 id="scan-done-title">Scan complete</h3>
+        <p class="muted" id="scan-done-msg"></p>
+        <div class="row" style="justify-content:center; margin-top:18px">
+          <button class="primary" id="scan-enter-review" onclick="enterReviewFromScan()">Enter review</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ Menu 3: the review page ============ -->
+    <div id="review-view">
     <div class="card">
       <p class="section-label">Library</p>
       <div class="row">
@@ -487,20 +531,6 @@
         <button id="pick-again" class="ghost" onclick="pick()">Change…</button>
       </div>
       <div id="summary" style="margin-top:14px"></div>
-    </div>
-
-    <div class="card">
-      <p class="section-label">Analysis</p>
-      <div class="row">
-        <button id="scan" onclick="scan()" disabled>Scan library</button>
-        <span class="phase-tag" id="scan-status">waiting for a library</span>
-        <span class="muted" style="font-size:12.5px" id="scan-meta"></span>
-      </div>
-      <div id="scanbar" style="margin-top:14px; display:none">
-        <div class="bar"><div id="scanfill"></div></div>
-        <p class="msg" id="scanmessage">…</p>
-      </div>
-      <p class="err" id="scan-error" style="margin:10px 0 0; display:none"></p>
     </div>
 
     <div id="review">
@@ -581,7 +611,9 @@
           </div>
         </div>
 
-  </div>
+      </div>   <!-- /#review-view -->
+
+    </div>   <!-- /#working-view -->
 
 </main>
 
@@ -672,14 +704,18 @@ async function refresh() {
     const err = document.getElementById('library-error');
     const setup = document.getElementById('setup-view');
     const working = document.getElementById('working-view');
+    const scanView = document.getElementById('scan-view');
+    const reviewView = document.getElementById('review-view');
     summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
 
     if (h.library_state === 'picking') {
+      // the copy is in flight — show the scan page with a spinner
       lib.textContent = h.library_path ? basename(h.library_path) + ' — copying…' : 'picking…';
       status.style.display = 'inline';
       status.textContent = 'copying the database (~10 s)';
       if (pickAgain) pickAgain.disabled = true;
       setup.style.display = 'none'; working.style.display = 'block';
+      scanView.style.display = 'block'; reviewView.style.display = 'none';
     } else if (h.library_path) {
       lib.textContent = basename(h.library_path);
       HAVE_LIBRARY = true;
@@ -699,6 +735,9 @@ async function refresh() {
       if (h.library_error) {
         err.textContent = h.library_error; err.style.display = 'block';
       }
+      // A library is always scanned immediately — the scan page shows while
+      // it runs and hands off to the review page when it is done.
+      scanView.style.display = 'block'; reviewView.style.display = 'none';
     } else {
       setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
@@ -719,53 +758,79 @@ async function refreshSettings() {
   } catch (e) { /* offline */ }
 }
 async function refreshScan() {
-  const btn = document.getElementById('scan');
-  const badge = document.getElementById('scan-status');
-  const bar = document.getElementById('scanbar');
+  const view = document.getElementById('scan-view');
+  const done = document.getElementById('scan-done');
+  const spinner = document.getElementById('scan-spinner');
+  const title = document.getElementById('scan-title');
+  const msg = document.getElementById('scan-message');
   const fill = document.getElementById('scanfill');
-  const msg = document.getElementById('scanmessage');
   const meta = document.getElementById('scan-meta');
   const err = document.getElementById('scan-error');
+  const doneTitle = document.getElementById('scan-done-title');
+  const doneMsg = document.getElementById('scan-done-msg');
+  const enterBtn = document.getElementById('scan-enter-review');
   try {
     const r = await fetch('/api/scan', {cache: 'no-store'});
     const s = await r.json();
     SCAN_RUNNING = s.running;
-    err.style.display = 'none';
+    err.style.display = 'none'; err.textContent = '';
     if (s.running) {
-      btn.disabled = true;
-      badge.textContent = s.phase;
-      bar.style.display = 'block';
+      view.style.display = 'block';
+      if (done) done.style.display = 'none';
+      if (spinner) spinner.style.display = 'inline-block';
+      title.textContent = phaseTitle(s.phase);
+      msg.textContent = s.message || 'Working…';
       fill.style.width = s.percent + '%';
-      msg.textContent = s.message;
       if (meta) meta.textContent = '';
+      if (enterBtn) enterBtn.disabled = true;
     } else if (s.phase === 'done') {
-      btn.disabled = false;
-      badge.textContent = 'scan complete';
-      bar.style.display = 'block';
+      view.style.display = 'block';
+      if (spinner) spinner.style.display = 'none';
+      title.textContent = 'Scanning';
+      msg.textContent = 'Finishing up…';
       fill.style.width = '100%';
       const c = s.counts || {};
-      msg.textContent = 'Scan complete — ' +
-        (c.assets ? c.assets.toLocaleString() + ' assets' : '') +
-        (c.groups ? ', ' + c.groups.toLocaleString() + ' candidate groups' : '');
       if (meta) meta.textContent = c.hashed ? c.hashed.toLocaleString() + ' hashes computed' : '';
+      if (done) {
+        done.style.display = 'block';
+        doneTitle.textContent = 'Scan complete';
+        doneMsg.textContent = (c.groups ? c.groups.toLocaleString() + ' candidate groups' : 'No groups') +
+          (c.assets ? ' · ' + c.assets.toLocaleString() + ' assets' : '') + '.';
+        if (enterBtn) enterBtn.disabled = false;
+      }
       refreshReview();
       stopPoll();   // nothing left to poll — the review grid is loaded
     } else if (s.phase === 'failed') {
-      btn.disabled = false;
-      badge.textContent = 'scan failed';
-      bar.style.display = 'none';
+      view.style.display = 'block';
+      if (spinner) spinner.style.display = 'none';
+      title.textContent = 'Scan failed';
+      msg.textContent = '';
       err.textContent = s.message; err.style.display = 'block';
+      if (done) done.style.display = 'none';
       stopPoll();   // scan is over — nothing left to poll
     } else {
-      btn.disabled = !HAVE_LIBRARY;
-      badge.textContent = HAVE_LIBRARY ? 'ready to scan' : 'waiting for a library';
-      bar.style.display = 'none';
+      // idle: the scan page is not shown — the review page is, or the
+      // onboarding screen is.  (A library is always scanned immediately.)
+      view.style.display = 'none';
+      if (done) done.style.display = 'none';
       if (meta) meta.textContent = '';
     }
     if (s.errors && s.errors.length && s.phase === 'failed') {
       err.textContent = s.errors[s.errors.length - 1]; err.style.display = 'block';
     }
   } catch (e) { /* offline handled by refresh() */ }
+}
+function phaseTitle(phase) {
+  return {copy: 'Copying the database', read: 'Reading assets',
+          group: 'Grouping near-duplicates', hash: 'Computing hashes',
+          score: 'Ranking the keepers'}[phase] || 'Working…';
+}
+function enterReviewFromScan() {
+  // the scan finished on this page — switch to the review page
+  document.getElementById('scan-view').style.display = 'none';
+  document.getElementById('scan-done').style.display = 'none';
+  document.getElementById('review-view').style.display = 'block';
+  refreshReview();
 }
 function basename(p) { return p.split('/').pop(); }
 
@@ -776,7 +841,10 @@ async function pick() {
   } catch (e) { console.error(e); }
 }
 async function scan() {
-  document.getElementById('scan').disabled = true;
+  // Kept for the "Apply & rescan" path and for headless use; the normal
+  // pick-to-review flow starts the scan automatically in pick().
+  document.getElementById('scan-view').style.display = 'block';
+  document.getElementById('review-view').style.display = 'none';
   try { await fetch('/api/scan/start', {method: 'POST'}); } catch (e) { console.error(e); }
   startPoll();   // a scan is about to begin — keep polling
   refreshScan();
@@ -813,18 +881,18 @@ async function refreshReview() {
   const empty = document.getElementById('empty-state');
   const done = document.getElementById('review-done');
   const working = document.getElementById('working-view');
+  const reviewView = document.getElementById('review-view');
   const settingsCard = document.getElementById('settings-card');
   if (SCAN_RUNNING) return;   // a rescan is about to replace the analysis
   // The settings card is part of the working view, not the review view — it
   // only appears when the reviewer opens it from the menu.
   if (settingsCard) settingsCard.style.display = 'none';
   if (!ANALYSIS_PRESENT) {
-    // No analysis yet — hide the review view; it appears the moment a scan
-    // finishes (or a prior session's analysis is restored on restart).
+    // No analysis yet — the scan page is showing; nothing to review.
     section.style.display = 'none';
     empty.style.display = 'none';
     if (done) done.style.display = 'none';
-    if (working) working.style.display = 'none';
+    if (reviewView) reviewView.style.display = 'none';
     REVIEW_LOADED = false;
     return;
   }
@@ -838,12 +906,13 @@ async function refreshReview() {
       section.style.display = 'none';
       empty.style.display = 'block';
       if (done) done.style.display = 'none';
+      if (reviewView) reviewView.style.display = 'block';
       REVIEW_LOADED = false;
       return;
     }
     empty.style.display = 'none';
     section.style.display = 'block';
-    if (working) { working.style.display = 'block'; }   // a library is always present when groups exist
+    if (reviewView) reviewView.style.display = 'block';
     REVIEW = {offset: 0, queue: queue, all: all};
     // every group reviewed this session — show the done card, hide the queue
     if (queue === 0) {
@@ -1147,16 +1216,6 @@ async function refreshPlanSummary() {
 function updateCommitButton(disabled) {
   const btn = document.getElementById('commit');
   if (btn) btn.disabled = !!disabled;
-}
-
-function undoLast() {
-  const key = UNDO_STACK.pop();
-  if (key) {
-    SELECTIONS[key] = SUGGESTED[key] || 'keep';
-    schedulePersistReview();
-    refreshPlanSummary();
-    if (CURRENT_GROUP) renderGroup(CURRENT_GROUP);   // repaint the open group
-  }
 }
 
 // Mark the group on screen reviewed, persist, and advance to the next

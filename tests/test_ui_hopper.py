@@ -1,0 +1,80 @@
+"""The served HTML must carry the hopper's three menus.
+
+The UI is now three menus, not one stacked page: pick a library, then a scan
+page with a clear loading animation, then the review page.  These tests pin
+the markup so a later edit can't silently collapse the structure back into a
+single stacked view.
+"""
+
+from __future__ import annotations
+
+from keepers.server import AppState, create_app
+
+
+def _html() -> str:
+    state = AppState()
+    return create_app(state).test_client().get("/").get_data(as_text=True)
+
+
+def test_three_menus_are_present():
+    html = _html()
+    assert 'id="setup-view"' in html
+    assert 'id="scan-view"' in html
+    assert 'id="review-view"' in html
+    assert 'id="working-view"' in html
+
+
+def test_scan_page_has_a_loading_animation():
+    html = _html()
+    assert 'class="scan-spinner"' in html
+    assert 'id="scan-message"' in html
+    assert 'id="scanfill"' in html
+    assert 'id="scan-done"' in html
+    assert 'id="scan-enter-review"' in html
+
+
+def test_review_page_does_not_show_the_scan_button():
+    html = _html()
+    assert 'id="scan"' not in html          # the manual Scan button is gone
+    assert 'id="scanbar"' not in html
+    assert 'id="scan-status"' not in html
+
+
+def test_topbar_menu_carry_the_actions():
+    html = _html()
+    assert 'id="menu"' in html
+    assert 'closeLibrary()' in html
+    assert 'openSettings()' in html
+    assert 'openKeeperInfo()' in html
+
+
+def test_unselect_button_and_review_mode_are_present():
+    html = _html()
+    assert 'id="unselect-all"' in html
+    assert 'id="review-mode"' in html
+    assert 'enterReviewMode()' in html
+
+
+def test_undo_button_and_ready_button_are_gone():
+    html = _html()
+    assert 'id="undo"' not in html
+    assert 'Undo' not in html
+    assert 'when you\'re ready' not in html
+    assert 'when you are ready' not in html
+    # the U key no longer does undo — it clears the group's choices
+    assert 'unselAll()' in html
+
+
+def test_detail_cells_carry_no_filename_or_metadata():
+    html = _html()
+    assert 'a.filename' not in html       # the filename is no longer rendered
+    assert 'a.uuid.slice(0, 8)' not in html
+    assert 'a.width' not in html
+    assert 'factorText' not in html       # the scoring factors are gone
+    assert 'a.scores' not in html
+    assert 'cell .fname' not in html      # the filename CSS is gone too
+
+
+def test_favorites_get_their_own_chip():
+    html = _html()
+    assert "a.protected === 'favorite' ? 'chip fav'" in html
