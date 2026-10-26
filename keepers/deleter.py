@@ -286,7 +286,7 @@ class Committer:
             report.aborted_reason = ABORT_NOT_CONFIRMED
             report.abort_detail = "commit requires an explicit confirmation"
             return finish(report)
-        if plan.violations:
+        if not plan.ok:
             report.aborted_reason = ABORT_PLAN_INVALID
             report.abort_detail = (
                 "plan has unresolved violations: "

@@ -99,8 +99,13 @@ def test_plan_refuses_entire_group_deletion_without_override():
     assets = {"A1": _mock_asset("A1"), "A2": _mock_asset("A2")}
     groups = [MockGroup("g1", ["A1", "A2"])]
     plan = build_plan(groups, assets, {"A1": DELETE, "A2": DELETE})
-    assert not plan.ok
+    # the group is reverted to keep; the violation is reported but no longer
+    # blocks other groups' valid deletions (the user's complaint)
     assert any(v.code == V_DELETE_ALL for v in plan.violations)
+    assert plan.ok
+    assert plan.delete_uuids == []
+    assert plan.items["A1"].action == KEEP
+    assert plan.items["A2"].action == KEEP
 
 
 def test_plan_allows_entire_group_deletion_with_group_override():

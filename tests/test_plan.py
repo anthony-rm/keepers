@@ -69,16 +69,50 @@ def test_unselected_group_members_are_kept(scene):
     assert plan.items["a"].reason == "not selected"
 
 
-def test_delete_all_is_rejected_and_reverted():
+def test_delete_all_is_reverted_but_does_not_block_other_deletions():
+    # The whole group is selected for delete -> reverted to KEEP.  The plan
+    # stays executable so other valid deletions across the library still run.
     assets = [photo("a"), photo("b", 2), photo("c", 4)]
     by_uuid = {a.uuid: a for a in assets}
     plan = build_plan([make_group(["a", "b", "c"])], by_uuid,
                       {"a": DELETE, "b": DELETE, "c": DELETE})
-    assert not plan.ok
     assert codes(plan) == [V_DELETE_ALL]
+    # the violation is reported but does not block execution (the group was
+    # reverted to KEEP, so it is safe; nothing is actually deleted)
+    assert plan.ok
     assert plan.delete_uuids == []
     assert all(i.action == KEEP for i in plan.items.values())
     assert plan.items["a"].reason == "reverted: full-group deletion blocked"
+
+
+def test_delete_all_does_not_block_valid_deletions_in_other_groups():
+    """The user's report: a full-group slip in one group must not block
+    deleting superseded photos in other groups."""
+    assets = [photo("a", 0, width=4032, height=3024, file_size=3_000_000),
+              photo("b", 2, width=3000, height=2000, file_size=2_000_000),
+              photo("c", 4, width=2000, height=1500, file_size=1_000_000),
+              photo("x", 6, width=4032, height=3024, file_size=3_000_000),
+              photo("y", 8, width=3000, height=2000, file_size=2_000_000),
+              photo("z", 10, width=2000, height=1500, file_size=1_000_000)]
+    by_uuid = {a.uuid: a for a in assets}
+    groups = [make_group(["a", "b", "c"], "g1"),
+              make_group(["x", "y", "z"], "g2")]
+    # g1: delete a, b, c (full group slip) -> reverted to keep
+    # g2: delete x and y, keep z (valid partial deletion)
+    plan = build_plan(groups, by_uuid,
+                      {"a": DELETE, "b": DELETE, "c": DELETE,
+                       "x": DELETE, "y": DELETE, "z": KEEP})
+    assert plan.ok
+    assert sorted(plan.delete_uuids) == ["x", "y"]      # the valid ones survive
+    # the full-group slip is reverted and reported
+    assert any(v.code == V_DELETE_ALL for v in plan.violations)
+    assert plan.items["a"].action == KEEP
+    assert plan.items["b"].action == KEEP
+    assert plan.items["c"].action == KEEP
+    # the valid deletions are still planned
+    assert plan.items["x"].action == DELETE
+    assert plan.items["y"].action == DELETE
+    assert plan.items["z"].action == KEEP
 
 
 def test_delete_all_of_a_group_with_a_favorite_reports_the_favorite_first(scene):

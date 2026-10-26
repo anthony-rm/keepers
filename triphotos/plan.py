@@ -85,10 +85,30 @@ class DeletionPlan:
     overrides: Dict[str, Set[str]] = field(default_factory=dict)
     settings: Dict[str, object] = field(default_factory=dict)
 
+    #: violations that make the plan unexecutable.  They are *not* auto-resolved
+    #: by build_plan's revert, so the user must act (uncheck the item, add an
+    #: override, or fix the selection) before the plan can run:
+    #:  - structural errors (unknown/misgrouped assets, bad actions),
+    #:  - deliberate protected-item deletions (favorite / edited / hidden /
+    #:    video) chosen without an override.
+    #: ``V_DELETE_ALL`` is deliberately NOT here: a whole-group selection is
+    #: reverted to KEEP by build_plan, so the group is safe and the *other*
+    #: groups' valid deletions must still execute — a full-group slip in one
+    #: group must never block deleting superseded photos in the rest.
+    BLOCKING_VIOLATIONS = frozenset({
+        V_UNKNOWN_UUID, V_NOT_IN_GROUP, V_BAD_OVERRIDE, V_LAST_KEEPER,
+        V_PROTECTED_FAVORITE, V_PROTECTED_EDITED, V_PROTECTED_HIDDEN,
+        V_DELETE_VIDEO,
+    })
+
     # -- queries ---------------------------------------------------------
     @property
     def ok(self) -> bool:
-        return not self.violations
+        # A plan is executable when no structural error blocks it.  Reverted
+        # items (favorites, edited, hidden, videos, full-group reverts) have
+        # already been set to KEEP, so they will not be deleted and do not
+        # invalidate the plan.  Emptiness is the callers' job to check.
+        return not any(v.code in self.BLOCKING_VIOLATIONS for v in self.violations)
 
     @property
     def delete_uuids(self) -> List[str]:
