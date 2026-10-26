@@ -484,3 +484,24 @@ def test_helper_delete_parses_after_lines(tmp_path, monkeypatch):
 def test_helper_delete_unreported_uuid_is_error(tmp_path, monkeypatch):
     monkeypatch.setattr(Helper, "_run", lambda self, mode, uuids: "")
     assert Helper(tmp_path).delete(["Z"]) == {"Z": "error"}
+
+
+# ---------------------------------------------------------------------------#
+# commit progress callback (UX plan Task 6)
+# ---------------------------------------------------------------------------#
+
+
+def test_commit_progress_cb_is_called_per_batch(tmp_path):
+    states = {f"U{i}": LiveState(f"U{i}", exists=True) for i in range(1, 7)}
+    bridge = FakeBridge(visible=6)
+    seen = []
+    c = Committer(bridge, FakeVerifier(states), data_dir=tmp_path,
+                  batch_size=2,
+                  progress_cb=lambda done, total, deleted: seen.append((done, total, deleted)))
+    plan = plan_for("A", *[f"U{i}" for i in range(1, 7)])
+    r = c.commit(plan, library=lib_path(tmp_path), scan_count=6, confirmed=True)
+    assert r.ok and r.deleted == [f"U{i}" for i in range(1, 7)]
+    # 6 deletes in batches of 2 -> 3 progress calls
+    assert len(seen) == 3
+    assert seen[0] == (1, 3, 2)
+    assert seen[-1] == (3, 3, 6)

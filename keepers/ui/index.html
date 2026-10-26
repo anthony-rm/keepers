@@ -2,164 +2,586 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Keepers</title>
 <style>
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light;
+    /* palette */
+    --bg: #f4f2ee;                 /* warm gallery canvas */
+    --surface: #ffffff;
+    --surface-2: #fbfaf7;
+    --fg: #211d17;                 /* warm near-black */
+    --fg-muted: #857e71;
+    --fg-faint: #b3ac9e;
+    --line: #e5e0d5;
+    --line-strong: #d8d1c2;
+
+    --keep: #2f8a54;               /* calm green — safe */
+    --keep-bg: #e8f4ec;
+    --del: #b97a1e;                /* amber — engine suggests this is the loser */
+    --del-bg: #fbf0dd;
+    --protect: #5b4bc9;            /* indigo — handle with care */
+    --protect-bg: #eeeafb;
+    --video: #1f7a8c;              /* teal — never ranked, kept by default */
+    --video-bg: #e3f2f5;
+    --danger: #cf3a2d;             /* a single deliberate moment of red */
+    --danger-bg: #fbeae8;
+    --accent: #8a5a24;             /* bronze — the keeper of the group */
+    --accent-bg: #f6eee0;
+
+    --sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --serif: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 28px; --s7: 40px;
+    --r-sm: 10px; --r-md: 14px; --r-lg: 20px;
+    --shadow-sm: 0 1px 2px rgba(33,29,23,.06), 0 1px 3px rgba(33,29,23,.05);
+    --shadow-md: 0 4px 16px rgba(33,29,23,.08), 0 2px 6px rgba(33,29,23,.05);
+    --shadow-lg: 0 18px 48px rgba(33,29,23,.18), 0 6px 16px rgba(33,29,23,.10);
+    --ease: cubic-bezier(.4,0,.2,1);
+  }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    background: #f6f6f7; color: #1c1c1e; display: flex; min-height: 100vh; flex-direction: column;
+    margin: 0;
+    font: 15px/1.55 var(--sans);
+    background: var(--bg);
+    color: var(--fg);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #f2f2f7; } }
+  ::selection { background: #e6dcc8; }
+
+  /* keyboard focus: never rely on the browser's default outline alone */
+  [tabindex="0"]:focus-visible, button:focus-visible, a:focus-visible,
+  .cell:focus-visible, .chip:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px;
+  }
+
+  /* ---------- top bar ---------- */
   header {
-    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
-    border-bottom: 1px solid rgba(128,128,128,.25);
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 86%, #fff);
+    backdrop-filter: saturate(1.2) blur(10px);
+    position: sticky; top: 0; z-index: 30;
   }
-  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px;
-           background: rgba(128,128,128,.18); }
-  main { padding: 24px; display: grid; gap: 16px; max-width: 760px; }
-  .card { border: 1px solid rgba(128,128,128,.25); border-radius: 12px; padding: 16px 18px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
-             margin: 0 0 10px; opacity: .6; font-weight: 600; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
-  dt { opacity: .6; }
-  dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
-  .ok { color: #1a7f37; } .warn { color: #b54708; } .err { color: #cf222e; }
-  button { font: inherit; padding: 8px 16px; border-radius: 8px; cursor: pointer;
-           border: 1px solid rgba(128,128,128,.4); background: rgba(128,128,128,.12); }
-  button:disabled { opacity: .5; cursor: default; }
+  .brand {
+    display: flex; align-items: baseline; gap: 9px; margin-right: auto;
+  }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: linear-gradient(135deg, #6a5bcf 0%, #8a5a24 100%);
+    align-self: center; flex: 0 0 auto;
+    box-shadow: var(--shadow-sm);
+  }
+  .brand h1 {
+    font: 600 17px/1 var(--serif); margin: 0; letter-spacing: .1px; color: var(--fg);
+  }
+  .brand .tagline { font-size: 12px; color: var(--fg-muted); font-weight: 400; }
+  .pill {
+    font-size: 11.5px; font-weight: 600; letter-spacing: .03em;
+    padding: 4px 11px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--line-strong);
+    color: var(--fg-muted);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .7; }
+  .pill.ok { color: var(--keep); }
+  .pill.warn { color: var(--del); }
+
+  /* ---------- layout ---------- */
+  main {
+    flex: 1; width: 100%; max-width: 1180px; margin: 0 auto;
+    padding: var(--s6) 28px var(--s7);
+    display: flex; flex-direction: column; gap: var(--s4);
+  }
+  .section-label {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: .09em; text-transform: uppercase; color: var(--fg-muted);
+    margin: 0 0 10px;
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r-md); padding: var(--s5);
+    box-shadow: var(--shadow-sm);
+  }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 7px 20px; margin: 0; }
+  dt { color: var(--fg-muted); font-size: 13px; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-word; font-size: 13.5px; }
+  .muted { color: var(--fg-muted); }
+  .faint { color: var(--fg-faint); }
+
+  /* ---------- onboarding / empty ---------- */
+  .hero {
+    text-align: center; max-width: 560px; margin: 6vh auto 0;
+    display: flex; flex-direction: column; gap: 10px; align-items: center;
+  }
+  .hero .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .hero h2 { font: 600 30px/1.15 var(--serif); margin: 0; letter-spacing: -.2px; }
+  .hero p { margin: 0; color: var(--fg-muted); font-size: 15px; max-width: 46ch; }
+  .hero .primary { margin-top: 8px; }
+
+  /* ---------- buttons ---------- */
+  button { font: 500 14px var(--sans); cursor: pointer; border-radius: 9px;
+    border: 1px solid var(--line-strong); background: var(--surface);
+    color: var(--fg); padding: 9px 16px; transition: all .15s var(--ease);
+    display: inline-flex; align-items: center; gap: 7px; }
+  button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--fg-faint); }
+  button:active:not(:disabled) { transform: translateY(.5px); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent;
+    box-shadow: var(--shadow-sm); }
+  button.primary:hover:not(:disabled) { background: #7a4e1e; }
+  button.danger { background: var(--danger); color: #fff; border-color: transparent; }
+  button.danger:hover:not(:disabled) { background: #b32f23; }
+  button.ghost { background: transparent; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  footer { margin-top: auto; padding: 12px 20px; font-size: 12px; opacity: .55;
-           border-top: 1px solid rgba(128,128,128,.25); }
+  .row.right { justify-content: flex-end; }
+
+  /* ---------- status / summary rows ---------- */
+  .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 10px; }
+  .stat {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm);
+    padding: 13px 16px; box-shadow: var(--shadow-sm);
+  }
+  .stat .label { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--fg-muted); }
+  .stat .value { font: 600 22px/1.1 var(--serif); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .stat .sub { font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
+
+  /* ---------- progress ---------- */
+  .bar { height: 6px; border-radius: 999px; background: var(--line);
+    overflow: hidden; }
+  .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, #7a4e1e, #b97a1e);
+    transition: width .4s var(--ease); border-radius: 999px; }
+  .msg { font-size: 13px; color: var(--fg-muted); margin-top: 8px; }
+  .phase-tag { font-family: var(--mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: .07em; padding: 2px 9px; border-radius: 999px; background: var(--accent-bg);
+    color: var(--accent); font-weight: 600; }
+
+  /* ---------- review toolbar ---------- */
+  .toolbar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+  .kbd { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 5px;
+    border: 1px solid var(--line-strong); color: var(--fg-faint); background: var(--surface-2); }
+  .toolbar .hint { font-size: 12px; color: var(--fg-muted); }
+
+  /* ---------- plan summary ---------- */
+  .planbar {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+    padding: 12px 18px; box-shadow: var(--shadow-sm);
+  }
+  .planbar .tally { display: flex; gap: 18px; margin-right: auto; }
+  .planbar .tally .n { font-size: 13px; color: var(--fg-muted); }
+  .planbar .tally .n b { font: 700 17px/1 var(--serif); color: var(--fg); margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .planbar .tally .n.del b { color: var(--del); }
+  .planbar .tally .n.keep b { color: var(--keep); }
+  .planbar .tally .n.block b { color: var(--danger); }
+
+  /* ---------- group grid ---------- */
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px,1fr));
+    gap: 14px; margin-top: 6px; }
+  .card.group {
+    padding: 0; overflow: hidden; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface);
+    border-radius: var(--r-md); box-shadow: var(--shadow-sm);
+    transition: transform .18s var(--ease), box-shadow .18s var(--ease), border-color .18s var(--ease);
+    display: flex; flex-direction: column;
+  }
+  .card.group:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--line-strong); }
+  .cover {
+    height: 150px; background: #1d1a15; overflow: hidden; position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover .no-preview { color: rgba(255,255,255,.45); font-size: 12px; }
+  .cover .badges { position: absolute; top: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; gap: 6px; pointer-events: none; }
+  .conf-badge { font-family: var(--mono); font-size: 10px; font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px;
+    background: rgba(0,0,0,.55); color: #fff; backdrop-filter: blur(4px); }
+  .conf-badge.high { color: #a7e6bd; }
+  .conf-badge.low { color: #ffd9a0; }
+  .size-badge { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .05em;
+    padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff;
+    backdrop-filter: blur(4px); }
+  .gmeta { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 3px; }
+  .gtime { font-weight: 600; font-size: 13.5px; letter-spacing: .01em; }
+  .gplace { font-size: 12px; color: var(--fg-muted); }
+  .gflags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+
+  /* ---------- chips ---------- */
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px;
+    border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+    border: 1px solid transparent; cursor: default; }
+  .chip.protect { background: var(--protect-bg); color: var(--protect); }
+  .chip.video { background: var(--video-bg); color: var(--video); }
+  .chip.fav { background: #f8eef6; color: #a13d91; }
+  .chip.allow { background: var(--del-bg); color: var(--del); border-color: var(--del); cursor: pointer; }
+  .chip.keep { background: var(--keep-bg); color: var(--keep); }
+  .chip.del { background: var(--del-bg); color: var(--del); }
+  .chip.ghostchip { background: var(--surface-2); color: var(--fg-muted); border-color: var(--line-strong); }
+
+  /* ---------- detail view ---------- */
+  #detail { animation: rise .28s var(--ease); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; flex-wrap: wrap; }
+  .detail-head h3 { font: 600 19px/1.2 var(--serif); margin: 0; letter-spacing: -.1px; }
+  .detail-head .sub { color: var(--fg-muted); font-size: 13px; }
+  .close-x { margin-left: auto; padding: 6px 10px; font-size: 13px; }
+  #detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 12px; margin-top: 10px; }
+  .cell {
+    border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+    overflow: hidden; cursor: pointer; padding: 0;
+    display: flex; flex-direction: column; transition: all .16s var(--ease);
+    box-shadow: var(--shadow-sm);
+  }
+  .cell:hover { box-shadow: var(--shadow-md); }
+  .cell .cell-thumb { height: 150px; background: #1d1a15; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; position: relative; }
+  .cell .cell-thumb img { max-width: 100%; max-height: 150px; object-fit: contain; display: block; }
+  .cell .cell-thumb .no-preview { color: rgba(255,255,255,.4); font-size: 11px; }
+  .cell .cell-body { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .cell .fname { font-size: 11.5px; color: var(--fg-muted); word-break: break-all;
+    display: flex; align-items: center; gap: 6px; }
+  .cell .dims { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); }
+  .cell .why { font-size: 11px; color: var(--fg-muted); line-height: 1.4; }
+  .cell .factors { font-size: 10.5px; color: var(--fg-faint); }
+  .cell .verdict { margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 8px;
+    border-top: 1px solid var(--line); }
+  .cell .verdict .tag { font-family: var(--mono); font-size: 10px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; }
+  .cell .verdict .tag.keep { background: var(--keep-bg); color: var(--keep); }
+  .cell .verdict .tag.del { background: var(--del-bg); color: var(--del); }
+  .cell.keep { border-color: var(--keep); box-shadow: 0 0 0 1px var(--keep) inset, var(--shadow-sm); }
+  .cell.delete { border-color: var(--del); background: color-mix(in srgb, var(--del-bg) 22%, #fff); }
+  .cell .keeper-ribbon {
+    position: absolute; top: 8px; left: 8px; font-family: var(--mono); font-size: 9.5px;
+    font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+    background: var(--accent); color: #fff; padding: 2px 7px; border-radius: 5px; z-index: 2;
+  }
+  .cell .prot-chip { position: absolute; bottom: 8px; left: 8px; z-index: 2; }
+  .cell .cell-view {
+    position: absolute; top: 8px; right: 8px; z-index: 2;
+    padding: 5px 9px; font-size: 13px; line-height: 1;
+    background: rgba(0,0,0,.55); color: #fff; border-color: transparent;
+    border-radius: 7px; backdrop-filter: blur(4px);
+  }
+  .cell .cell-view:hover { background: rgba(0,0,0,.75); }
+
+  /* ---------- commit modal ---------- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(28,24,17,.46); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  }
+  .overlay.open { display: flex; animation: fade .2s var(--ease); }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .modal {
+    background: var(--surface); border-radius: var(--r-lg); max-width: 600px; width: 100%;
+    max-height: 86vh; overflow: auto; box-shadow: var(--shadow-lg); animation: rise .25s var(--ease);
+  }
+  .modal .mhead { padding: 22px 26px 14px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; }
+  .modal .mhead h2 { font: 600 19px/1.2 var(--serif); margin: 0; letter-spacing: -.1px; }
+  .modal .mbody { padding: 20px 26px; display: flex; flex-direction: column; gap: 14px; }
+  .modal .mfoot { padding: 14px 26px 22px; display: flex; justify-content: flex-end; gap: 10px;
+    border-top: 1px solid var(--line); }
+  .callout { border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 13px 15px; }
+  .callout.gate { background: var(--danger-bg); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+  .callout.gate p { margin: 0 0 9px; }
+  .gate-input { width: 100%; padding: 10px 12px; font: 500 14px var(--sans);
+    border: 1px solid var(--line-strong); border-radius: 8px; margin-top: 8px; background: var(--surface); }
+  .gate-input:focus-visible { outline: 2px solid var(--danger); outline-offset: 1px; }
+  .modal .big { font: 600 15px/1.5 var(--serif); }
+  .modal .big b { font-weight: 700; }
+  .modal .big .del-num { color: var(--danger); }
+
+  /* ---------- notice ---------- */
+  .notice { padding: 11px 16px; border-radius: var(--r-sm); font-size: 13px; margin-top: 6px;
+    background: var(--surface); border: 1px solid var(--line); }
+  .notice.warn { background: var(--del-bg); border-color: var(--del); color: #8a5c12; }
+  .notice.ok { background: var(--keep-bg); border-color: var(--keep); color: var(--keep); }
+
+  footer { margin-top: auto; padding: 16px 28px; font-size: 12px; color: var(--fg-faint);
+    border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 88%, #fff); }
+
+  /* ---------- working view: space the three cards apart ---------- */
+  #working-view { display: flex; flex-direction: column; gap: var(--s5); }
+
+  /* ---------- settings menu (hidden behind a toggle) ---------- */
+  .settings-menu { overflow: hidden; }
+  .settings-menu[hidden] { display: none; }
+
+  /* ---------- fullscreen photo viewer ---------- */
+  .viewer-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(12,10,8,.92); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center;
+  }
+  .viewer-overlay.open { display: flex; animation: fade .18s var(--ease); }
+  .viewer-overlay img { max-width: 96vw; max-height: 96vh; object-fit: contain;
+    border-radius: 6px; box-shadow: var(--shadow-lg); }
+  .viewer-overlay .viewer-meta {
+    position: absolute; left: 0; right: 0; bottom: 18px; text-align: center;
+    color: rgba(255,255,255,.72); font: 13px var(--mono); pointer-events: none;
+  }
+  .viewer-overlay .viewer-close {
+    position: absolute; top: 16px; right: 18px;
+    background: rgba(255,255,255,.12); color: #fff; border-color: transparent;
+  }
+  .viewer-overlay .viewer-close:hover { background: rgba(255,255,255,.22); }
+
+  .err { color: var(--danger); }
+  .warn-text { color: var(--del); }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1814; --surface: #221e19; --surface-2: #2a2520;
+      --fg: #eee9df; --fg-muted: #a49b8b; --fg-faint: #6f675b;
+      --line: #322c25; --line-strong: #453c32;
+      --keep: #67d096; --keep-bg: #16301f;
+      --del: #e3a13f; --del-bg: #3a2c16;
+      --protect: #a99bff; --protect-bg: #241f3f;
+      --video: #57c3d8; --video-bg: #12313a;
+      --danger: #ff6b5e; --danger-bg: #3a1c18;
+      --accent: #d9a25e; --accent-bg: #362915;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
+      --shadow-md: 0 6px 20px rgba(0,0,0,.5);
+      --shadow-lg: 0 20px 52px rgba(0,0,0,.6);
+    }
+    ::selection { background: #4a3a20; }
+    header, footer { background: color-mix(in srgb, var(--bg) 86%, #000); }
+    .cover, .cell .cell-thumb { background: #0e0c0a; }
+  }
 </style>
 </head>
 <body>
+
 <header>
-  <h1>Keepers</h1>
-  <span class="badge" id="state">connecting…</span>
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <h1>Keepers</h1>
+    <span class="tagline">Find the one worth keeping.</span>
+  </div>
+  <span class="pill" id="state"><span class="dot"></span>connecting…</span>
 </header>
 
 <main>
-  <div class="card">
-    <h2>Shell</h2>
-    <dl>
-      <dt>Version</dt><dd id="version">—</dd>
-      <dt>Process</dt><dd id="pid">—</dd>
-      <dt>Session data</dt><dd id="data-dir">—</dd>
-      <dt>Database copy</dt><dd id="db-copy">—</dd>
-    </dl>
+
+  <!-- ============ onboarding: choose a library ============ -->
+  <div id="setup-view">
+    <div class="hero">
+      <div class="kicker">Photo triage</div>
+      <h2>Every near-duplicate, one decision.</h2>
+      <p>Keepers scans your Photos library, groups bursts of near-identical shots, and proposes which copies to keep. Your library is never touched — everything happens on a copy, and nothing is deleted until you say so.</p>
+      <button class="primary" id="pick" onclick="pick()">Choose photo library…</button>
+      <span class="pill" id="pick-status" style="display:none">copying the database (~10 s)</span>
+    </div>
+    <p class="err" id="library-error" style="display:none; text-align:center"></p>
   </div>
 
-  <div class="card">
-    <h2>Library</h2>
-    <div class="row">
-      <p id="library" style="margin:0">No library selected yet.</p>
-      <button id="pick" onclick="pick()">Choose photo library…</button>
-      <span id="pick-status" class="badge" style="display:none"></span>
-    </div>
-    <div id="summary" style="margin-top:12px"></div>
-    <p id="library-error" class="err" style="margin:10px 0 0; display:none"></p>
-  </div>
-  <div class="card">
-    <h2>Analysis</h2>
-    <div class="row">
-      <button id="scan" onclick="scan()" disabled>Scan library</button>
-      <span id="scan-status" class="badge">waiting for a library</span>
-    </div>
-    <div id="scanbar" style="margin-top:12px; display:none">
-      <div style="height:8px; border-radius:999px; background:rgba(128,128,128,.2); overflow:hidden">
-        <div id="scanfill" style="height:100%; width:0%; background:#0a84ff; transition:width .4s"></div>
-      </div>
-      <p id="scanmessage" style="margin:8px 0 0; font-size:12px; opacity:.7">…</p>
-    </div>
-    <p id="scan-error" class="err" style="margin:10px 0 0; display:none"></p>
-  </div>
-  <div id="review" style="display:none">
+  <!-- ============ the working views ============ -->
+  <div id="working-view" style="display:none">
+
     <div class="card">
-      <h2>Review</h2>
+      <p class="section-label">Library</p>
       <div class="row">
-        <button id="next-group" onclick="nextGroup()">Next group (n)</button>
-        <button id="select-all" onclick="selectAllSuggested()">Select all suggested (a)</button>
-        <button id="undo" onclick="undoLast()">Undo (u)</button>
-        <span id="plan-summary" class="badge"></span>
+        <div style="margin-right:auto">
+          <div style="font:600 16px var(--serif)" id="library">No library selected yet.</div>
+          <div class="muted" style="font-size:12.5px;margin-top:2px">Originals are read only — deletions go to Recently Deleted, recoverable for 30 days.</div>
+        </div>
+        <button id="pick-again" class="ghost" onclick="pick()">Change…</button>
       </div>
-      <div id="grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; margin-top:12px"></div>
+      <div id="summary" style="margin-top:14px"></div>
     </div>
-    <div id="detail" style="display:none">
-      <div class="card">
-        <h2 id="detail-title"></h2>
-        <div id="detail-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px"></div>
-        <p id="detail-help" style="margin:10px 0 0; font-size:12px; opacity:.7">Click a thumbnail to toggle it; protected items need an explicit override toggle.</p>
-      </div>
-    </div>
+
     <div class="card">
-      <h2>Settings</h2>
+      <p class="section-label">Analysis</p>
       <div class="row">
-        <label>Tight window <input id="tight" type="number" step="1" value="10" style="width:70px"></label>
-        <label>Loose window <input id="loose" type="number" step="1" value="60" style="width:70px"></label>
-        <label>phash distance <input id="phash" type="number" step="1" value="10" style="width:70px"></label>
-        <button id="apply-settings" onclick="applySettings()">Apply & rescan</button>
+        <button id="scan" onclick="scan()" disabled>Scan library</button>
+        <span class="phase-tag" id="scan-status">waiting for a library</span>
+        <span class="muted" style="font-size:12.5px" id="scan-meta"></span>
+      </div>
+      <div id="scanbar" style="margin-top:14px; display:none">
+        <div class="bar"><div id="scanfill"></div></div>
+        <p class="msg" id="scanmessage">…</p>
+      </div>
+      <p class="err" id="scan-error" style="margin:10px 0 0; display:none"></p>
+    </div>
+
+    <div id="review">
+      <div class="planbar">
+        <div class="tally">
+          <span class="n del"><b id="plan-delete">0</b>to delete</span>
+          <span class="n keep"><b id="plan-keep">0</b>kept</span>
+          <span class="n" id="plan-block-wrap" style="display:none"><b id="plan-block" class="err">0</b>blocked</span>
+          <span class="n"><b id="plan-bytes">—</b><span class="faint" style="font-size:12px">recoverable</span></span>
+        </div>
+        <button id="commit" class="primary" onclick="openCommit()" disabled>Review &amp; commit…</button>
+      </div>
+
+      <div class="toolbar" style="margin-top:22px">
+        <p class="section-label" style="margin:0">Review queue</p>
+        <span class="hint" id="review-pos">0</span><span class="hint faint">of</span><span class="hint" id="review-total">0</span>
+        <span style="flex:1"></span>
+        <button id="prev-group" class="ghost" onclick="prevGroup()">← Prev</button>
+        <button id="mark-reviewed" class="primary" onclick="markReviewed()">Mark reviewed & next →</button>
+        <button id="next-group" class="ghost" onclick="nextGroup()">Next →</button>
+        <button id="undo" class="ghost" onclick="undoLast()">Undo <span class="kbd">U</span></button>
+      </div>
+
+      <div id="review-notice" style="display:none"></div>
+      <div id="review-group"></div>
+      <div id="review-done" style="display:none">
+        <div class="card" style="text-align:center; padding:36px">
+          <div style="font-size:40px; margin-bottom:10px" aria-hidden="true">✓</div>
+          <h3 style="font:600 19px var(--serif); margin:0 0 6px">All groups reviewed</h3>
+          <p class="muted" style="margin:0 auto; max-width:44ch">You've reviewed all <b class="done-count">0</b> candidate groups. Review your choices in the summary above, then commit when you're ready.</p>
+          <div class="row" style="justify-content:center; margin-top:18px">
+            <button onclick="restartReview()">Review again from the start</button>
+          </div>
+        </div>
+      </div>
+      <p class="faint" style="font-size:12px; margin:10px 2px 0" id="review-hint">Click a thumbnail to toggle keep / delete · click the eye to view it at full scale.</p>
+    </div>
+
+    <div id="empty-state" style="display:none">
+      <div class="card" style="text-align:center; padding:36px">
+        <div style="font-size:40px; margin-bottom:10px" aria-hidden="true">✦</div>
+        <h3 style="font:600 19px var(--serif); margin:0 0 6px">No near-duplicates found</h3>
+        <p class="muted" style="margin:0 auto; max-width:42ch">Your library looks clean — no group of near-identical shots was found with the current settings.</p>
+        <div class="row" style="justify-content:center; margin-top:18px">
+          <button class="primary" id="widen-settings" onclick="widenSettings()">Scan again with wider windows</button>
+        </div>
       </div>
     </div>
+
+    <div class="card" style="margin-top:10px">
+      <p class="section-label" style="margin:0">
+        <button id="settings-toggle" class="ghost" onclick="toggleSettings()"
+          style="padding:0 0 6px 0; font:inherit; color:inherit; text-align:left; width:100%; display:flex; align-items:center; gap:7px">
+          ▸ Grouping sensitivity
+        </button>
+      </p>
+      <div class="settings-menu" id="settings-menu">
+        <div class="row" style="gap:18px; margin-top:12px">
+          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+            Tight window (s)
+            <input id="tight" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+          </label>
+          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+            Loose window (s)
+            <input id="loose" type="number" step="1" value="60" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+          </label>
+          <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
+            Similarity threshold
+            <input id="phash" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
+          </label>
+          <div style="align-self:flex-end">
+            <button id="apply-settings" onclick="applySettings()">Apply &amp; rescan</button>
+          </div>
+        </div>
+        <p class="faint" style="font-size:12px; margin:12px 0 0">Tight window groups shots taken within it as one burst. Loose window chains slower sequences. Similarity threshold is how alike photos must look (perceptual hash) to count as the same shot.</p>
+      </div>
+    </div>
+
   </div>
+
 </main>
 
-<footer>Nothing is ever written to your Photos library. Deletions go through Photos itself, into Recently Deleted.</footer>
+<!-- Full-scale photo viewer: click the eye on any thumbnail to open it, and
+     close it with Esc or the corner button.  Lives outside the working view
+     so it can't be hidden by the review mode switching. -->
+<div class="viewer-overlay" id="viewer" role="dialog" aria-modal="true" aria-label="Full-scale photo viewer">
+  <button class="viewer-close ghost" onclick="closeViewer()">Close <span class="kbd">Esc</span></button>
+  <img id="viewer-img" alt="" loading="eager">
+  <div class="viewer-meta" id="viewer-meta"></div>
+</div>
+
+<!-- Commit modal: confirm → run → report. Nothing is deleted without an
+     explicit Commit click. Lives outside the working view so it can't be hidden. -->
+<div class="overlay" id="commit-modal" role="dialog" aria-modal="true" aria-labelledby="commit-title">
+  <div class="modal">
+    <div class="mhead">
+      <div class="brand-mark" style="width:18px;height:18px;border-radius:6px" aria-hidden="true"></div>
+      <h2 id="commit-title">Confirm deletion</h2>
+    </div>
+    <div class="mbody" id="commit-body"></div>
+    <div class="mfoot">
+      <button onclick="closeCommit()">Cancel</button>
+      <button id="commit-dry" onclick="runCommit('dry_run')">Dry run</button>
+      <button id="commit-run" class="danger" onclick="runCommit('run')">Commit</button>
+    </div>
+  </div>
+</div>
+
+<footer>Keepers moves the superseded copies to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
 
 <script>
 let HAVE_LIBRARY = false;
+let SCAN_RUNNING = false;
 async function refresh() {
   try {
     const r = await fetch('/api/health', {cache: 'no-store'});
     const h = await r.json();
     HAVE_LIBRARY = false;
-    document.getElementById('state').textContent = h.status === 'ok' ? 'ready' : h.status;
-    document.getElementById('version').textContent = h.app + ' ' + h.version;
-    document.getElementById('pid').textContent = h.pid;
-    document.getElementById('data-dir').textContent = h.data_dir +
-      (h.data_dir_writable ? ' (writable)' : ' (not writable)');
-    document.getElementById('db-copy').textContent =
-      h.db_copy_present ? 'present' : 'not copied yet';
-
+    const stateEl = document.getElementById('state');
+    stateEl.textContent = h.status === 'ok' ? 'ready' : h.status;
+    stateEl.className = 'pill' + (h.status === 'ok' ? ' ok' : '');
     const lib = document.getElementById('library');
-    const pick = document.getElementById('pick');
+    const pickAgain = document.getElementById('pick-again');
     const status = document.getElementById('pick-status');
     const summary = document.getElementById('summary');
     const err = document.getElementById('library-error');
+    const setup = document.getElementById('setup-view');
+    const working = document.getElementById('working-view');
     summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
 
     if (h.library_state === 'picking') {
       lib.textContent = h.library_path ? basename(h.library_path) + ' — copying…' : 'picking…';
-      pick.disabled = true; status.style.display = 'inline';
+      status.style.display = 'inline';
       status.textContent = 'copying the database (~10 s)';
+      if (pickAgain) pickAgain.disabled = true;
+      setup.style.display = 'none'; working.style.display = 'block';
     } else if (h.library_path) {
       lib.textContent = basename(h.library_path);
-      pick.disabled = false;
       HAVE_LIBRARY = true;
+      setup.style.display = 'none'; working.style.display = 'block';
+      if (pickAgain) pickAgain.disabled = false;
       const s = h.library_summary;
       if (s) {
         summary.innerHTML =
-          '<dl>' +
-          '<dt>Assets</dt><dd>' + s.asset_count.toLocaleString() + '</dd>' +
-          '<dt>Database</dt><dd>' + s.db_size_mb + ' MB</dd>' +
-          '<dt>Originals on disk</dt><dd>' + s.originals_on_disk.toLocaleString() +
-          (s.iCloud_optimized ? ' <span class="warn">(iCloud-optimised)</span>' : '') + '</dd>' +
-          '<dt>Table</dt><dd>' + (s.schema_table || 'unknown') + '</dd>' +
-          '</dl>';
+          '<div class="stat-strip">' +
+          '<div class="stat"><div class="label">Assets</div><div class="value">' + s.asset_count.toLocaleString() + '</div></div>' +
+          '<div class="stat"><div class="label">Database</div><div class="value">' + s.db_size_mb + '</div><div class="sub">MB copy</div></div>' +
+          '<div class="stat"><div class="label">Originals on disk</div><div class="value">' + s.originals_on_disk.toLocaleString() +
+          (s.iCloud_optimized ? ' <span class="warn-text" style="font-size:12px">(iCloud-optimised)</span>' : '') + '</div></div>' +
+          '</div>' +
+          '<p class="faint" style="font-size:12px; margin:12px 0 0; word-break:break-all">' + escapeHtml(h.library_path || '—') + '</p>';
       }
       if (h.library_error) {
         err.textContent = h.library_error; err.style.display = 'block';
       }
     } else {
+      setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
-      pick.disabled = false;
     }
     refreshSettings();
   } catch (e) {
     document.getElementById('state').textContent = 'offline';
   }
   refreshScan();
+  refreshReview();
 }
 async function refreshSettings() {
   try {
@@ -175,10 +597,12 @@ async function refreshScan() {
   const bar = document.getElementById('scanbar');
   const fill = document.getElementById('scanfill');
   const msg = document.getElementById('scanmessage');
+  const meta = document.getElementById('scan-meta');
   const err = document.getElementById('scan-error');
   try {
     const r = await fetch('/api/scan', {cache: 'no-store'});
     const s = await r.json();
+    SCAN_RUNNING = s.running;
     err.style.display = 'none';
     if (s.running) {
       btn.disabled = true;
@@ -186,34 +610,30 @@ async function refreshScan() {
       bar.style.display = 'block';
       fill.style.width = s.percent + '%';
       msg.textContent = s.message;
+      if (meta) meta.textContent = '';
     } else if (s.phase === 'done') {
       btn.disabled = false;
       badge.textContent = 'scan complete';
       bar.style.display = 'block';
       fill.style.width = '100%';
       const c = s.counts || {};
-      msg.textContent = (c.assets ? c.assets.toLocaleString() + ' assets, ' : '') +
-        (c.hashed ? c.hashed.toLocaleString() + ' hashes, ' : '') +
-        (c.groups ? c.groups.toLocaleString() + ' groups' : '');
+      msg.textContent = 'Scan complete — ' +
+        (c.assets ? c.assets.toLocaleString() + ' assets' : '') +
+        (c.groups ? ', ' + c.groups.toLocaleString() + ' candidate groups' : '');
+      if (meta) meta.textContent = c.hashed ? c.hashed.toLocaleString() + ' hashes computed' : '';
+      refreshReview();
+      stopPoll();   // nothing left to poll — the review grid is loaded
     } else if (s.phase === 'failed') {
       btn.disabled = false;
       badge.textContent = 'scan failed';
       bar.style.display = 'none';
       err.textContent = s.message; err.style.display = 'block';
-    } else if (s.phase === 'done') {
-      btn.disabled = false;
-      badge.textContent = 'scan complete';
-      bar.style.display = 'block';
-      fill.style.width = '100%';
-      const c = s.counts || {};
-      msg.textContent = (c.assets ? c.assets.toLocaleString() + ' assets, ' : '') +
-        (c.hashed ? c.hashed.toLocaleString() + ' hashes, ' : '') +
-        (c.groups ? c.groups.toLocaleString() + ' groups' : '');
-      refreshReview();
+      stopPoll();   // scan is over — nothing left to poll
     } else {
       btn.disabled = !HAVE_LIBRARY;
       badge.textContent = HAVE_LIBRARY ? 'ready to scan' : 'waiting for a library';
       bar.style.display = 'none';
+      if (meta) meta.textContent = '';
     }
     if (s.errors && s.errors.length && s.phase === 'failed') {
       err.textContent = s.errors[s.errors.length - 1]; err.style.display = 'block';
@@ -224,137 +644,579 @@ function basename(p) { return p.split('/').pop(); }
 
 async function pick() {
   try {
+    startPoll();   // a library copy is about to begin — keep polling
     await pywebview.api.pick_library('');
   } catch (e) { console.error(e); }
 }
 async function scan() {
   document.getElementById('scan').disabled = true;
   try { await fetch('/api/scan/start', {method: 'POST'}); } catch (e) { console.error(e); }
+  startPoll();   // a scan is about to begin — keep polling
   refreshScan();
 }
-refresh(); setInterval(refresh, 2000);
+// Poll only while a scan or library copy is in flight.  The interval is
+// never running at rest: boot does a single refresh, and a recurring poll
+// starts only when a scan/copy begins and stops once the review grid is
+// rendered or the scan ends.
+let POLL = null;   // no recurring refresh at rest
+function stopPoll() { if (POLL) { clearInterval(POLL); POLL = null; } }
+function startPoll() { stopPoll(); POLL = setInterval(refresh, 2000); }
+refresh();         // one-shot initial render — no recurring interval
 
+// -- review state ----------------------------------------------------
+// The review queue shows one group at a time.  The server excludes
+// verified groups from /api/groups; VERIFIED mirrors that here for local
+// bookkeeping (progress, "review again").
+let REVIEW = null;          // {offset, queue, all}
+let REVIEW_LOADED = false;  // true once the first group is rendered; polling stops
+let SELECTIONS = {};        // uuid -> 'keep' | 'delete' (user's current choice)
+let OVERRIDES = {};         // uuid -> [override codes] (explicit unlocks)
+let SUGGESTED = {};         // uuid -> 'keep' | 'delete' (engine's suggestion)
+let UNDO_STACK = [];
+let CURRENT_GROUP = null;   // group_id currently rendered
+let VERIFIED = new Set();   // group_ids the user marked reviewed in this session
+let COMMIT_IN_FLIGHT = false; // a commit request is mid-flight
+// protection code -> the override the plan model requires to delete it
+const OVERRIDE_CODE = {favorite: 'protect', edited: 'protect', hidden: 'protect', video: 'video'};
+
+// Review visibility is analysis-driven, not scan-phase-driven: a restarted
+// session lands on the review view whenever an analysis exists (AD2).
 async function refreshReview() {
   const section = document.getElementById('review');
-  if (!HAVE_LIBRARY) { section.style.display = 'none'; return; }
+  const empty = document.getElementById('empty-state');
+  const done = document.getElementById('review-done');
+  const working = document.getElementById('working-view');
+  if (SCAN_RUNNING) return;   // a rescan is about to replace the analysis
   try {
+    // One lightweight call: {total: unverified queue length, all_total, groups:[card]}
     const r = await fetch('/api/groups?offset=0&limit=1', {cache: 'no-store'});
     const data = await r.json();
-    if (data.total === 0) { section.style.display = 'none'; return; }
-    REVIEW = {total: data.total, offset: 0, limit: 50};
+    const all = data.all_total || 0;
+    const queue = data.total || 0;
+    if (!all) {
+      section.style.display = 'none';
+      empty.style.display = 'block';
+      if (done) done.style.display = 'none';
+      REVIEW_LOADED = false;
+      return;
+    }
+    empty.style.display = 'none';
     section.style.display = 'block';
-    loadGrid(0);
+    if (working) { working.style.display = 'block'; }   // a library is always present when groups exist
+    REVIEW = {offset: 0, queue: queue, all: all};
+    // every group reviewed this session — show the done card, hide the queue
+    if (queue === 0) {
+      if (done) done.style.display = 'block';
+      if (done) {
+        done.querySelector('.done-count').textContent = String(all);
+      }
+      document.getElementById('review-group').innerHTML = '';
+      updateReviewProgress();
+      refreshPlanSummary();
+      return;
+    }
+    if (done) done.style.display = 'none';
+    if (REVIEW_LOADED) { updateReviewProgress(); return; }   // already rendered
+    REVIEW_LOADED = true;
+    await restoreReviewState();
+    await loadGroup(0);
     refreshPlanSummary();
   } catch (e) { /* offline */ }
 }
 
-async function loadGrid(offset) {
-  REVIEW.offset = offset;
-  const data = await (await fetch(`/api/groups?offset=${offset}&limit=50`)).json();
-  const grid = document.getElementById('grid');
-  grid.innerHTML = '';
-  for (const g of data.groups) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.style.cursor = 'pointer';
-    card.style.padding = '10px';
-    card.style.border = '1px solid rgba(128,128,128,.25)';
-    card.style.borderRadius = '12px';
-    card.innerHTML =
-      '<div style="font-size:12px;opacity:.6">' + escapeHtml(g.group_id) + '</div>' +
-      '<div style="height:100px;background:#ddd;margin:8px 0;overflow:hidden;display:flex;align-items:center;justify-content:center">' +
-        (g.cover_uuid ? `<img src="/api/thumb/${g.cover_uuid}" style="max-width:100%;max-height:100px;object-fit:contain" loading="lazy">` : 'no thumb') +
-      '</div>' +
-      '<div style="font-size:12px"><b>' + g.size + '</b> · ' +
-        (g.confidence === 'high' ? '<span class="ok">' : '') + g.confidence +
-        (g.confidence === 'high' ? '</span>' : '') + '</div>' +
-      '<div style="font-size:11px;opacity:.7">' + escapeHtml(g.time || '') +
-        (g.place ? ' · ' + escapeHtml(g.place) : '') + '</div>';
-    card.onclick = () => openDetail(g.group_id);
-    grid.appendChild(card);
-  }
+// Task 7: a purposeful empty state instead of a dead void.
+async function widenSettings() {
+  const tight = document.getElementById('tight');
+  const loose = document.getElementById('loose');
+  tight.value = Math.max(10, parseInt(tight.value, 10) * 2);
+  loose.value = Math.max(60, parseInt(loose.value, 10) * 2);
+  await applySettings();
 }
 
-async function openDetail(groupId) {
-  DETAIL_GROUP = groupId;
-  const d = document.getElementById('detail');
-  d.style.display = 'block';
-  d.scrollIntoView({behavior: 'smooth'});
-  document.getElementById('detail-title').textContent = groupId;
+// Saved decisions live server-side (review.json) keyed to the analysis.
+// A stale snapshot is surfaced, never applied silently.
+async function restoreReviewState() {
+  try {
+    const r = await (await fetch('/api/review', {cache: 'no-store'})).json();
+    if (!r.stored) return;
+    if (r.stale) {
+      showReviewNotice('Saved review decisions found, but the analysis changed ' +
+        'since they were made — review the groups again.', true);
+      return;
+    }
+    SELECTIONS = r.selections || {};
+    OVERRIDES = r.overrides || {};
+    VERIFIED = new Set(r.verified || []);
+    const n = Object.keys(SELECTIONS).length;
+    if (n) showReviewNotice('Resumed your previous review — ' + n +
+      ' saved decision' + (n === 1 ? '' : 's') + ' applied.', false);
+  } catch (e) { /* offline */ }
+}
+
+function showReviewNotice(text, warn) {
+  const el = document.getElementById('review-notice');
+  el.textContent = text;
+  el.className = warn ? 'notice warn' : 'notice ok';
+  el.style.display = 'block';
+}
+
+// Debounced ~500 ms: every selection/override change snapshots the review.
+let PERSIST_TIMER = null;
+function schedulePersistReview() {
+  if (PERSIST_TIMER) clearTimeout(PERSIST_TIMER);
+  PERSIST_TIMER = setTimeout(persistReview, 500);
+}
+async function persistReview() {
+  PERSIST_TIMER = null;
+  if (!REVIEW) return;
+  try {
+    await fetch('/api/review', {
+      method: 'PUT',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({selections: SELECTIONS, overrides: OVERRIDES,
+                            verified: [...VERIFIED]}),
+    });
+  } catch (e) { /* offline — the next change retries */ }
+}
+
+// Load one group by its position in the (verified-excluded, confidence-sorted)
+// queue and render it into #review-group.
+async function loadGroup(offset) {
+  if (!REVIEW) return;
+  REVIEW.offset = Math.max(0, Math.min(offset, Math.max(0, REVIEW.queue - 1)));
+  const data = await (await fetch(`/api/groups?offset=${REVIEW.offset}&limit=1`)).json();
+  // the queue may have shifted (a rescan); refresh the counts
+  if (data.all_total != null) { REVIEW.all = data.all_total; REVIEW.queue = data.total; }
+  if (REVIEW.queue === 0) { await refreshReview(); return; }
+  const g = data.groups[0];
+  if (!g) { REVIEW.offset = 0; await loadGroup(0); return; }
+  await renderGroup(g.group_id);
+  updateReviewProgress();
+  updateCommitButton();
+}
+
+// Progress line: "reviewed N of M".
+function updateReviewProgress() {
+  const pos = document.getElementById('review-pos');
+  const total = document.getElementById('review-total');
+  if (!REVIEW) return;
+  const reviewed = Math.max(0, REVIEW.all - REVIEW.queue);
+  if (pos) pos.textContent = String(reviewed);
+  if (total) total.textContent = String(REVIEW.all);
+  const prev = document.getElementById('prev-group');
+  const next = document.getElementById('next-group');
+  if (prev) prev.disabled = REVIEW.offset <= 0;
+  if (next) next.disabled = REVIEW.offset >= REVIEW.queue - 1;
+}
+
+// One confidence label per group — High / Medium / Low.  (The old card also
+// drew a separate "probable match" chip that said the same thing; it is gone.)
+function confChip(conf) {
+  const c = (conf || '').toLowerCase();
+  const style = c === 'high'
+    ? 'background:var(--keep-bg); color:var(--keep)'
+    : c === 'low'
+      ? 'background:var(--surface-2); color:var(--fg-muted); border:1px solid var(--line-strong)'
+      : 'background:var(--del-bg); color:var(--del)';
+  const label = c.charAt(0).toUpperCase() + c.slice(1);
+  return '<span class="chip" style="' + style + '">' + label + ' match</span>';
+}
+
+// Render one group inline into #review-group (the review-queue view).
+async function renderGroup(groupId) {
   const detail = await (await fetch(`/api/groups/${groupId}`)).json();
-  const grid = document.getElementById('detail-grid');
-  grid.innerHTML = '';
+  CURRENT_GROUP = groupId;
+  const wrap = document.getElementById('review-group');
+  wrap.innerHTML = '';
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  const place = detail.place ? ' · ' + escapeHtml(detail.place) : '';
+  card.innerHTML =
+    '<div class="detail-head">' +
+      confChip(detail.confidence) +
+      '<h3>' + detail.size + ' photo' + (detail.size === 1 ? '' : 's') + '</h3>' +
+      '<span class="muted sub">' + escapeHtml(detail.time || 'Undated') + place + '</span>' +
+      (VERIFIED.has(groupId) ? '<span class="chip keep">✓ reviewed</span>' : '') +
+    '</div>' +
+    '<div id="detail-grid"></div>';
+  wrap.appendChild(card);
+
+  const grid = card.querySelector('#detail-grid');
   for (const a of detail.assets) {
+    SUGGESTED[a.uuid] = a.suggested;
     const cell = document.createElement('div');
-    cell.className = 'card';
-    cell.style.padding = '8px';
-    cell.style.cursor = 'pointer';
-    cell.style.border = a.suggested === 'delete' ? '2px solid #0a84ff' : '';
+    cell.className = 'cell';
+    cell.setAttribute('role', 'button');
+    cell.setAttribute('tabindex', '0');
+    cell.setAttribute('aria-label',
+      (a.filename || a.uuid.slice(0, 8)) +
+      (a.width && a.height ? ', ' + a.width + ' by ' + a.height : '') +
+      (a.protected ? ', protected: ' + a.protected : '') +
+      ', suggested ' + a.suggested + '. Toggle keep or delete.');
     const thumb = a.thumb
-      ? `<img src="/api/thumb/${a.uuid}" style="max-width:100%;max-height:140px;object-fit:contain" loading="lazy">`
-      : '<div style="height:140px;display:flex;align-items:center;justify-content:center;opacity:.5">no thumb</div>';
-    const lock = a.protected ? '🔒 ' : '';
+      ? `<img src="/api/thumb/${a.uuid}" alt="Photo ${escapeHtml(a.filename || a.uuid.slice(0, 8))}" loading="lazy">`
+      : '<span class="no-preview">preview unavailable</span>';
+    const isKeeper = a.suggested === 'keep' && !a.protected;
+    const keeperRibbon = isKeeper ? '<span class="keeper-ribbon">keeper</span>' : '';
+    const viewBtn = a.thumb
+      ? '<button class="cell-view" data-view="1" title="View at full scale" aria-label="View at full scale">⤢</button>'
+      : '';
+    const protChip = a.protected
+      ? `<span class="chip protect" style="cursor:pointer" role="button" tabindex="0" data-override="1" title="protected: ${escapeHtml(a.protected)} — click to allow deletion">` +
+        protLabel(a) + '</span>'
+      : '';
+    const reason = a.reason ? '<div class="why">' + escapeHtml(a.reason) + '</div>' : '';
+    const factors = (a.scores && Object.keys(a.scores).length)
+      ? '<div class="factors">' + factorText(a.scores) + '</div>' : '';
+    const dims = (a.width && a.height) ? '<span class="dims">' + a.width + '×' + a.height + '</span>' : '';
     cell.innerHTML =
-      '<div style="font-size:11px;opacity:.7">' + lock + escapeHtml(a.filename || a.uuid.slice(0,8)) + '</div>' +
-      thumb +
-      '<div style="font-size:11px;margin-top:6px">' +
-        (a.suggested === 'delete' ? '<span class="ok">keep</span>' : '<span class="warn">delete</span>') +
-        (a.protected ? ' <span class="warn">protected</span>' : '') +
+      '<div class="cell-thumb">' + keeperRibbon + protChip + viewBtn + thumb + '</div>' +
+      '<div class="cell-body">' +
+        '<div class="fname">' + escapeHtml(a.filename || a.uuid.slice(0, 8)) + dims + '</div>' +
+        reason + factors +
+        '<div class="verdict"><span class="tag keep">keep</span></div>' +
       '</div>';
-    cell.onclick = () => toggleAsset(a.uuid, cell);
-    cell.dataset.uuid = a.uuid;
+    const label = cell.querySelector('.verdict .tag');
+    const paint = () => {
+      const cur = SELECTIONS[a.uuid] || a.suggested;
+      cell.classList.toggle('delete', cur === 'delete');
+      cell.classList.toggle('keep', cur === 'keep');
+      label.className = 'tag ' + (cur === 'delete' ? 'del' : 'keep');
+      label.textContent = cur === 'delete' ? 'delete' : 'keep';
+    };
+    paint();
+    cell.onclick = () => toggleAsset(a.uuid, cell, paint);
+    cell.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAsset(a.uuid, cell, paint); }
+    };
+    // the eye opens the full-scale viewer without toggling the choice
+    const viewEl = cell.querySelector('[data-view]');
+    if (viewEl) {
+      viewEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openViewer(a.uuid, a.filename || a.uuid.slice(0, 8), a.width, a.height);
+      });
+      viewEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); viewEl.click(); }
+      });
+    }
+    const overrideEl = cell.querySelector('[data-override]');
+    if (overrideEl) {
+      overrideEl.addEventListener('click', (e) => {
+        // explicit override toggle for a protected item — stop the row toggle
+        e.stopPropagation();
+        const code = OVERRIDE_CODE[a.protected] || 'protect';
+        OVERRIDES[a.uuid] = OVERRIDES[a.uuid] && OVERRIDES[a.uuid].length ? [] : [code];
+        if (!OVERRIDES[a.uuid].length) delete OVERRIDES[a.uuid];
+        schedulePersistReview();
+        refreshPlanSummary();
+        renderGroup(groupId);   // re-render so the chip label and reason refresh
+      });
+      overrideEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); e.target.click(); }
+      });
+    }
     grid.appendChild(cell);
   }
-  document.getElementById('detail-help').textContent =
-    detail.assets.length + ' assets · click a thumbnail to toggle it';
 }
 
-function toggleAsset(uuid, cell) {
-  const current = SELECTED[uuid] || (cell.dataset.suggested || 'keep');
+function protLabel(a) {
+  const base = a.protected;
+  const allowed = OVERRIDES[a.uuid] && OVERRIDES[a.uuid].length;
+  const icon = base === 'favorite' ? '★' : base === 'video' ? '▶' : base === 'hidden' ? '◐' : '✎';
+  const nm = base === 'favorite' ? 'favorite' : base === 'video' ? 'video' : base === 'hidden' ? 'hidden' : 'edited';
+  return icon + ' ' + nm + (allowed ? ' — allowed' : ' — protected');
+}
+
+function factorText(scores) {
+  // compact, human-readable ranking factors; skip falsy/zero entries
+  const parts = [];
+  const label = {'quality': 'quality', 'resolution': 'resolution', 'file_size': 'file size',
+                 'edits': 'edits', 'burst': 'burst', 'favorite': 'favorite'};
+  for (const [k, v] of Object.entries(scores)) {
+    if (v) parts.push((label[k] || k) + ': ' + v);
+  }
+  return parts.join(' · ');
+}
+
+function toggleAsset(uuid, cell, paint) {
+  const current = SELECTIONS[uuid] || SUGGESTED[uuid] || 'keep';
   const next = current === 'keep' ? 'delete' : 'keep';
-  SELECTED[uuid] = next;
-  cell.style.border = next === 'delete' ? '2px solid #0a84ff' : '';
-  const label = cell.querySelector('div:last-child');
-  if (label) label.innerHTML =
-    (next === 'delete' ? '<span class="ok">keep</span>' : '<span class="warn">delete</span>') +
-    (cell.dataset.protected ? ' <span class="warn">protected</span>' : '');
+  SELECTIONS[uuid] = next;
+  UNDO_STACK.push(uuid);
+  paint();
+  schedulePersistReview();
   refreshPlanSummary();
 }
 
 async function refreshPlanSummary() {
   if (!REVIEW) return;
-  const badge = document.getElementById('plan-summary');
+  const delEl = document.getElementById('plan-delete');
+  const keepEl = document.getElementById('plan-keep');
+  const blockEl = document.getElementById('plan-block');
+  const blockWrap = document.getElementById('plan-block-wrap');
+  const bytesEl = document.getElementById('plan-bytes');
+  const commitBtn = document.getElementById('commit');
   try {
     const res = await fetch('/api/plan', {
       method: 'POST',
       headers: {'content-type': 'application/json'},
-      body: JSON.stringify({selections: SELECTED}),
+      body: JSON.stringify({selections: SELECTIONS, overrides: OVERRIDES}),
     });
     const p = await res.json();
     const s = p.summary;
-    badge.textContent = s.delete_count + ' to delete · ' + s.keep_count + ' kept';
-    if (!p.ok) badge.textContent += ' · ' + s.violations.length + ' blocked';
-  } catch (e) { badge.textContent = ''; }
+    delEl.textContent = s.delete_count;
+    keepEl.textContent = s.keep_count;
+    // The recoverable figure comes from each item's file size.  When a
+    // deletion is selected but its size is unknown (an iCloud-only asset the
+    // DB never recorded), estimated_bytes is 0 — show an em dash rather than
+    // the misleading "0 KB".
+    if (s.delete_count > 0 && !s.estimated_bytes) bytesEl.textContent = '—';
+    else bytesEl.textContent = fmtBytes(s.estimated_bytes);
+    if (!p.ok || (s.violations && s.violations.length)) {
+      blockWrap.style.display = 'inline';
+      blockEl.textContent = s.violations.length;
+    } else {
+      blockWrap.style.display = 'none';
+    }
+    updateCommitButton(!p.ok || s.delete_count === 0);
+    if (commitBtn && s.delete_count > 0 && p.ok) {
+      commitBtn.textContent = 'Review & commit · ' + s.delete_count + ' photo' + (s.delete_count === 1 ? '' : 's');
+    } else if (commitBtn) {
+      commitBtn.textContent = 'Review & commit…';
+    }
+  } catch (e) {
+    delEl.textContent = '—'; keepEl.textContent = '—'; bytesEl.textContent = '—';
+    blockWrap.style.display = 'none';
+  }
 }
 
-async function selectAllSuggested() {
-  const data = await (await fetch(`/api/groups?offset=${REVIEW.offset}&limit=50`)).json();
-  for (const g of data.groups) {
-    const detail = await (await fetch(`/api/groups/${g.group_id}`)).json();
-    for (const a of detail.assets) {
-      if (a.suggested === 'delete' && !a.protected) SELECTED[a.uuid] = 'delete';
-    }
-  }
-  refreshPlanSummary();
+function updateCommitButton(disabled) {
+  const btn = document.getElementById('commit');
+  if (btn) btn.disabled = !!disabled;
 }
 
 function undoLast() {
   const key = UNDO_STACK.pop();
-  if (key) { delete SELECTED[key]; refreshPlanSummary(); }
+  if (key) {
+    SELECTIONS[key] = SUGGESTED[key] || 'keep';
+    schedulePersistReview();
+    refreshPlanSummary();
+    if (CURRENT_GROUP) renderGroup(CURRENT_GROUP);   // repaint the open group
+  }
+}
+
+// Mark the group on screen reviewed, persist, and advance to the next
+// unreviewed one.  Verified groups drop out of the queue server-side, so
+// re-loading the same offset shows the next group; when the queue empties
+// the review-again card appears.
+async function markReviewed() {
+  if (!CURRENT_GROUP || !REVIEW) return;
+  const wasVerified = VERIFIED.has(CURRENT_GROUP);
+  VERIFIED.add(CURRENT_GROUP);
+  // reflect the reviewed chip immediately, then persist + advance
+  try {
+    await fetch('/api/review', {
+      method: 'PUT',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({selections: SELECTIONS, overrides: OVERRIDES,
+                            verified: [...VERIFIED]}),
+    });
+  } catch (e) { /* offline — the queue is behind; retry with the next change */ }
+  if (!wasVerified) REVIEW.queue = Math.max(0, REVIEW.queue - 1);
+  if (REVIEW.queue === 0) {
+    REVIEW_LOADED = false;
+    await refreshReview();
+    return;
+  }
+  await loadGroup(REVIEW.offset);
+  const el = document.getElementById('review-group');
+  if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+// Settings are hidden behind a collapsible menu.
+function toggleSettings() {
+  const menu = document.getElementById('settings-menu');
+  const btn = document.getElementById('settings-toggle');
+  if (!menu || !btn) return;
+  const open = menu.hasAttribute('hidden');
+  if (open) { menu.removeAttribute('hidden'); btn.textContent = '▾ Grouping sensitivity'; }
+  else { menu.setAttribute('hidden', ''); btn.textContent = '▸ Grouping sensitivity'; }
+}
+
+// -- full-scale viewer -------------------------------------------------
+function openViewer(uuid, name, width, height) {
+  const overlay = document.getElementById('viewer');
+  const img = document.getElementById('viewer-img');
+  const meta = document.getElementById('viewer-meta');
+  img.src = '/api/thumb/' + encodeURIComponent(uuid);
+  const dims = (width && height) ? ' · ' + width + '×' + height : '';
+  meta.textContent = (name || '') + dims;
+  img.onerror = () => { meta.textContent = 'preview unavailable'; };
+  overlay.classList.add('open');
+}
+function closeViewer() {
+  const overlay = document.getElementById('viewer');
+  overlay.classList.remove('open');
+  document.getElementById('viewer-img').src = '';   // release the image
+}
+
+// Reset the verified set so the whole queue is reviewable again.
+async function restartReview() {
+  VERIFIED = new Set();
+  try {
+    await fetch('/api/review', {
+      method: 'PUT',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({selections: SELECTIONS, overrides: OVERRIDES, verified: []}),
+    });
+  } catch (e) { /* offline */ }
+  REVIEW_LOADED = false;
+  await refreshReview();
+}
+
+// -- commit ------------------------------------------------------------
+async function openCommit() {
+  const modal = document.getElementById('commit-modal');
+  const body = document.getElementById('commit-body');
+  document.getElementById('commit-title').textContent = 'Confirm deletion';
+  body.innerHTML = '<p class="muted">Checking the plan…</p>';
+  modal.classList.add('open');
+  try {
+    const res = await fetch('/api/commit', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({action: 'confirm', selections: SELECTIONS, overrides: OVERRIDES}),
+    });
+    const c = await res.json();
+    if (c.error) { body.innerHTML = '<p class="err">' + escapeHtml(c.error) + '</p>'; return; }
+    const s = c.summary;
+    const verifier = c.verifier || {};
+    const verLine = verifier.ok
+      ? '<div class="callout" style="border-color:var(--keep)"><span style="color:var(--keep)">✓</span> <b>Live re-check available.</b> Favorites, edited and hidden items will be re-verified at commit time.</div>'
+      : '<div class="callout gate">' +
+        '<p><span class="err">✗</span> <b>Delete without re-checking favorites and edited photos — this is recorded.</b></p>' +
+        '<p class="muted" style="font-size:13px">' + escapeHtml(verifier.detail || verifier.reason || '') + '</p>' +
+        '<label style="font-size:13px; display:flex; align-items:flex-start; gap:9px; margin-top:4px"><input type="checkbox" id="reduced-protection" data-gate="1" style="margin-top:3px"> ' +
+        'I understand Keepers will not re-check favorites, edited, or hidden items at commit time.</label>' +
+        '<label style="font-size:13px; display:block; margin-top:8px">To proceed, type <b>i understand</b>: ' +
+        '<input type="text" id="reduced-gate-type" class="gate-input" autocomplete="off"></label>' +
+        '<p class="faint" style="font-size:12px; margin:10px 0 0">This action is recorded in the deletion log at ' +
+        '<code>' + escapeHtml(c.log_path || 'your Keepers data directory (deletion-log.json)') + '</code>.</p>' +
+        '</div>';
+    body.innerHTML =
+      '<div class="big">' +
+        'Move <b class="del-num">' + s.delete_count + '</b> photo' + (s.delete_count === 1 ? '' : 's') +
+        ' to Recently Deleted' +
+        (s.estimated_bytes ? ' (about <b>' + fmtBytes(s.estimated_bytes) + '</b>)' : '') +
+        ' — keep <b>' + s.keep_count + '</b>.</div>' +
+      (s.groups_affected ? '<p class="muted" style="font-size:13px;margin:0">' + s.groups_affected + ' group' + (s.groups_affected === 1 ? '' : 's') + ' affected · library ' + escapeHtml(c.library || '') + '</p>' : '') +
+      (s.violations && s.violations.length ? '<p class="err" style="margin:0;font-size:13px">' + s.violations.length +
+          ' blocked — ' + escapeHtml(s.violations.map(v => v.code).join(', ')) + '</p>' : '') +
+      '<p class="faint" style="font-size:12px;margin:0">Items land in <b>Recently Deleted</b> (30-day recovery). Nothing is removed from your library until you press Commit.</p>' +
+      verLine;
+  } catch (e) { body.innerHTML = '<p class="err">commit confirm failed: ' + escapeHtml(String(e)) + '</p>'; }
+}
+
+async function runCommit(action) {
+  const body = document.getElementById('commit-body');
+  const reducedEl = document.getElementById('reduced-protection');
+  const reduced = reducedEl && reducedEl.checked;
+  if (action === 'run') {
+    const gate = document.getElementById('reduced-gate-type');
+    if (gate && reduced) {
+      // Task 8: an explicit typed acknowledgement is required on top of the
+      // checkbox, because this is a consequences-gated action.
+      if (gate.value.trim().toLowerCase() !== 'i understand') {
+        body.insertAdjacentHTML('beforeend',
+          '<p class="err" style="margin-top:8px">Type "i understand" to confirm you are bypassing the re-check.</p>');
+        return;
+      }
+    }
+    const ok = confirm('Move the selected photos to Recently Deleted? This is reversible for 30 days.');
+    if (!ok) return;
+  }
+  body.innerHTML = '<p class="warn-text">' + (action === 'dry_run' ? 'Dry run (nothing deleted)…' : 'Committing… this can take a while.') + '</p>';
+  const dry = document.getElementById('commit-dry'), run = document.getElementById('commit-run');
+  dry.disabled = true; run.disabled = true;
+  COMMIT_IN_FLIGHT = true;
+  try {
+    const perItem = {};
+    for (const [u, codes] of Object.entries(OVERRIDES)) perItem[u] = codes;
+    const res = await fetch('/api/commit', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({action, confirmed: true, selections: SELECTIONS, overrides: OVERRIDES,
+                            per_item_overrides: perItem, reduced_protection: reduced}),
+    });
+    const r = await res.json();
+    renderCommitReport(r);
+  } catch (e) {
+    body.innerHTML = '<p class="err">commit failed: ' + escapeHtml(String(e)) + '</p>';
+  } finally {
+    dry.disabled = false; run.disabled = false;
+    COMMIT_IN_FLIGHT = false;
+  }
+}
+
+function renderCommitReport(r) {
+  const body = document.getElementById('commit-body');
+  const title = document.getElementById('commit-title');
+  if (r.error) { title.textContent = 'Commit failed'; body.innerHTML = '<p class="err">' + escapeHtml(r.error) + '</p>'; return; }
+  if (r.aborted_reason) {
+    title.textContent = 'Commit aborted';
+    body.innerHTML = '<p class="err"><b>' + escapeHtml(r.aborted_reason) + '</b></p><p>' + escapeHtml(r.abort_detail || '') + '</p>';
+    return;
+  }
+  // live progress mid-flight (UX Task 6)
+  if (r.progress) {
+    const p = r.progress;
+    title.textContent = 'Committing… ' + p.done + ' of ' + p.total + ' batches';
+    body.innerHTML = '<p class="warn-text">' + p.done + ' of ' + p.total + ' batches complete · ' +
+      p.deleted + ' moved to Recently Deleted so far…</p>';
+    if (p.done < p.total) { COMMIT_IN_FLIGHT = true; return; }
+  }
+  COMMIT_IN_FLIGHT = false;
+  title.textContent = (r.deleted_count || 0) + ' photos moved to Recently Deleted';
+  const byOut = {};
+  for (const o of (r.outcomes || [])) byOut[o.outcome] = (byOut[o.outcome] || 0) + 1;
+  const rows = Object.entries(byOut).map(([k, v]) =>
+    '<div class="stat" style="box-shadow:none;background:var(--surface-2)"><div class="label">' + escapeHtml(k) + '</div><div class="value">' + v + '</div></div>').join('');
+  const skipped = (r.outcomes || []).filter(o => o.outcome.startsWith('skipped') || o.outcome === 'dry_run').slice(0, 20);
+  const skipList = skipped.length ? '<p class="faint" style="font-size:12px;margin:0">Per-item: ' +
+    skipped.map(o => escapeHtml(o.uuid.slice(0,8)) + ' → ' + escapeHtml(o.outcome) + (o.detail ? ' (' + escapeHtml(o.detail) + ')' : '')).join(' · ') +
+    (skipped.length === 20 ? ' …' : '') + '</p>' : '';
+  body.innerHTML = '<div class="stat-strip">' + rows + '</div>' +
+    (r.estimated_bytes ? '<p class="muted" style="margin:6px 0 0;font-size:13px">Space freed: <b>' + fmtBytes(r.estimated_bytes) + '</b></p>' : '') +
+    (r.reduced_protection ? '<p class="err" style="margin:6px 0 0;font-size:13px">Reduced protection was used — logged.</p>' : '') +
+    (skipList ? '<div style="margin-top:8px">' + skipList + '</div>' : '');
+  document.getElementById('commit-run').disabled = true;
+}
+
+function closeCommit() {
+  // Task 6: never dismiss the modal while a commit is mid-flight.
+  if (COMMIT_IN_FLIGHT) {
+    document.getElementById('commit-body').innerHTML =
+      '<p class="warn-text">Still committing — it cannot be cancelled mid-flight. This will update as batches complete.</p>';
+    return;
+  }
+  document.getElementById('commit-modal').classList.remove('open');
+  refreshPlanSummary();
+}
+
+// The full-scale viewer is closed by Esc or its corner button (see the
+// keydown handler and the viewer markup); no detail panel remains.
+
+function fmtBytes(n) {
+  if (!n && n !== 0) return '?';
+  if (n < 1e6) return (n / 1e3).toFixed(0) + ' KB';
+  if (n < 1e9) return (n / 1e6).toFixed(1) + ' MB';
+  return (n / 1e9).toFixed(2) + ' GB';
 }
 
 async function applySettings() {
-  await fetch('/api/settings', {
+  const r = await fetch('/api/settings', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({
@@ -364,16 +1226,26 @@ async function applySettings() {
     }),
   });
   if (confirm('Settings changed — rescan the library to re-group?')) {
+    SELECTIONS = {}; OVERRIDES = {}; SUGGESTED = {}; UNDO_STACK = [];
+    VERIFIED = new Set();   // the analysis is about to change — start over
+    REVIEW = null; REVIEW_LOADED = false;
     document.getElementById('scan').disabled = true;
+    startPoll();   // a rescan is about to begin
     await fetch('/api/scan/start', {method: 'POST'});
     refreshScan();
   }
 }
 
+// Move through the unreviewed queue by offset (verified groups are already
+// excluded server-side, so offset indexes the groups still to review).
 function nextGroup() {
-  if (!REVIEW) return;
-  const next = REVIEW.offset + 1;
-  if (next < REVIEW.total) loadGrid(next);
+  if (!REVIEW || REVIEW.offset + 1 >= REVIEW.queue) return;
+  loadGroup(REVIEW.offset + 1);
+}
+
+function prevGroup() {
+  if (!REVIEW || REVIEW.offset <= 0) return;
+  loadGroup(REVIEW.offset - 1);
 }
 
 function escapeHtml(s) {
@@ -381,13 +1253,38 @@ function escapeHtml(s) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   if (e.key === 'n') nextGroup();
-  if (e.key === 'a') selectAllSuggested();
+  if (e.key === 'p') prevGroup();
+  if (e.key === 'r' || e.key === 'R') markReviewed();   // mark reviewed & next
   if (e.key === 'u') undoLast();
+  if (e.key === 'Escape') {
+    if (document.getElementById('viewer').classList.contains('open')) closeViewer();
+    else if (!COMMIT_IN_FLIGHT) closeCommit();
+  }
 });
 
-refresh(); setInterval(refresh, 2000);
+// If the commit modal was dismissed (e.g. Escape outside the in-flight
+// window), poll the status endpoint so the outcome is never invisible.
+let COMMIT_POLL = null;
+function startCommitPoll() {
+  if (COMMIT_POLL) return;
+  COMMIT_POLL = setInterval(pollCommitStatus, 1000);
+}
+function stopCommitPoll() {
+  if (COMMIT_POLL) { clearInterval(COMMIT_POLL); COMMIT_POLL = null; }
+}
+async function pollCommitStatus() {
+  try {
+    const r = await (await fetch('/api/commit', {cache: 'no-store'})).json();
+    if (r.state === 'done' || r.state === 'aborted') {
+      stopCommitPoll();
+      if (r.report && (r.report.progress || r.report.outcomes)) {
+        renderCommitReport(r.report);
+      }
+    }
+  } catch (e) { /* offline */ }
+}
 </script>
 </body>
 </html>

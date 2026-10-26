@@ -189,7 +189,10 @@ class KeeperSelector:
 
         # The winner is always kept and protected assets are never deletable,
         # so no group can ever be proposed for full deletion.
-        keep = [a.uuid for a in assets if a.uuid not in set(delete)]
+        # Build the delete set ONCE — recomputing it per-asset would make a
+        # large group O(n²) (a 100k-member group would take minutes).
+        delete_set = set(delete)
+        keep = [a.uuid for a in assets if a.uuid not in delete_set]
 
         # Deterministic ordering: group order preserved, stable by uuid otherwise.
         order = {a.uuid: i for i, a in enumerate(assets)}

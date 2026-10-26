@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from keepers.app import SingleInstance, main, parse_args
+from keepers.review import ReviewModel, validate_settings
 from keepers.server import AppState, ServerThread, create_app, find_free_port
 
 
@@ -116,6 +117,62 @@ def test_command_line_flags():
     args = parse_args(["--headless", "--port", "8123"])
     assert args.headless and args.port == 8123
     assert parse_args([]).port == 0
+
+
+# ---------------------------------------------------------------------------#
+# Settings round-trip (UX plan Task 2 — the settings probe's mirror)
+# ---------------------------------------------------------------------------#
+
+
+def test_validate_settings_rejects_loose_under_tight():
+    assert validate_settings(30, 120, 4) is None
+    assert validate_settings(60, 30, 4) == \
+        "the loose window must be at least the tight window"
+
+
+def test_settings_endpoint_is_default_before_a_scan(client):
+    body = client.get("/api/settings").get_json()
+    assert body["tight_seconds"] == 10.0
+    assert body["loose_seconds"] == 60.0
+    assert body["phash_max_distance"] == 10
+
+
+def test_settings_round_trip_survives_a_restart(state, tmp_path):
+    """POST persists into analysis.json; a fresh AppState GETs the same."""
+    analysis = tmp_path / "Keepers" / "analysis.json"
+    analysis.parent.mkdir(parents=True, exist_ok=True)
+    analysis.write_text("{}")
+    state.analysis_path.write_text("{}")
+    app = create_app(state)
+    app.testing = True
+    c = app.test_client()
+    res = c.post("/api/settings", json={"tight_seconds": 30,
+                                        "loose_seconds": 120,
+                                        "phash_max_distance": 4})
+    assert res.status_code == 200
+    assert res.get_json()["rescan_needed"] is True
+
+    # a fresh AppState over the same dir = a simulated restart
+    state2 = AppState(data_dir=state.data_dir)
+    body = create_app(state2).test_client().get("/api/settings").get_json()
+    assert body["tight_seconds"] == 30.0
+    assert body["loose_seconds"] == 120.0
+    assert body["phash_max_distance"] == 4
+
+
+def test_settings_invalid_combo_returns_400_with_a_message(client):
+    res = client.post("/api/settings", json={"tight_seconds": 60,
+                                             "loose_seconds": 30,
+                                             "phash_max_distance": 10})
+    assert res.status_code == 400
+    assert "loose window" in res.get_json()["error"]
+
+
+def test_settings_rejects_non_numeric_values(client):
+    res = client.post("/api/settings", json={"tight_seconds": "abc",
+                                             "loose_seconds": 60,
+                                             "phash_max_distance": 10})
+    assert res.status_code == 400
 
 
 def test_main_refuses_a_second_instance(tmp_path, monkeypatch, capsys):

@@ -27,7 +27,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from triphotos.plan import OVERRIDE_PROTECT, OVERRIDE_VIDEO, DeletionPlan
 
@@ -202,11 +202,14 @@ class Committer:
 
     def __init__(self, bridge: PhotosBridge, verifier: Optional[Verifier] = None,
                  data_dir: Optional[Path] = None,
-                 batch_size: int = BATCH_SIZE):
+                 batch_size: int = BATCH_SIZE,
+                 progress_cb: Optional[Callable[[int, int, int], None]] = None):
         self.bridge = bridge
         self.verifier = verifier
         self.data_dir = Path(data_dir) if data_dir else None
         self.batch_size = batch_size
+        #: called as progress_cb(done_batches, total_batches, deleted_so_far)
+        self.progress_cb = progress_cb
 
     # -- guards ----------------------------------------------------------
     def _check_library(self, report: CommitReport, library: Path,
@@ -344,6 +347,8 @@ class Committer:
             return finish(report)
 
         # ---- delete in batches through Photos ----
+        total_batches = max(1, (len(allowed) + self.batch_size - 1) // self.batch_size)
+        deleted_so_far = 0
         for i in range(0, len(allowed), self.batch_size):
             batch = allowed[i:i + self.batch_size]
             try:
@@ -352,11 +357,19 @@ class Committer:
                 for uuid in batch:
                     report.outcomes.append(CommitOutcome(
                         uuid, ERROR, str(exc), allowed_overrides.get(uuid, [])))
+                if self.progress_cb:
+                    self.progress_cb(i // self.batch_size + 1, total_batches,
+                                     deleted_so_far)
                 continue
             for uuid in batch:
                 outcome = outcomes.get(uuid, ERROR)
                 report.outcomes.append(CommitOutcome(
                     uuid, outcome, "", allowed_overrides.get(uuid, [])))
+                if outcome == DELETED:
+                    deleted_so_far += 1
+            if self.progress_cb:
+                self.progress_cb(i // self.batch_size + 1, total_batches,
+                                 deleted_so_far)
 
         return finish(report)
 

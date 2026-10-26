@@ -22,6 +22,31 @@ for every candidate. The UI runs in a native window (`pywebview` / WKWebView)
 - **Stack:** Python core + web UI inside a `pywebview` native window; deletion via Photos' AppleScript bridge, with a **PhotoKit live verifier as a required commit-time component** (Decision 8).
 - **Non-goals:** App Store / notarization / public distribution, iOS, library repair, full-bundle backup, direct file/DB manipulation, **export features (v1 is deletion-only)**.
 
+## Environment / Running Tests
+
+The project's interpreter is the `.venv` (Python 3.11). The Hermes agent
+runtime on this machine exports a `PYTHONPATH` pointing at one of its own
+dependency venvs — a **Python 3.14** site-packages tree under
+`~/.hermes/installs/<key>/environments/<gen>/venv/lib/python3.14/site-packages`.
+That var leaks into every shell and every subprocess. It is a hard ABI
+mismatch: a `cpython-314-darwin.so` will never load under a 3.11
+interpreter, so `from PIL import Image` fails with
+`ImportError: cannot import name '_imaging' from 'PIL'`. No `pip install`
+fixes it — the only remedy is stripping the var.
+
+`conftest.py` (root) now strips foreign `PYTHONPATH` entries — anything
+outside the project tree naming a different Python minor — from both
+`os.environ` and `sys.path` at collection time, before any third-party
+module is imported. It is a no-op when the env is clean, and it preserves
+`PYTHONPATH=.`, the local `.venv`, and this interpreter's own entries.
+
+    .venv/bin/python -m pytest        # works with or without the leak
+    env -u PYTHONPATH .venv/bin/python -m pytest   # equivalent, manual
+
+There is no lockfile or version pin in the repo (`pyproject.toml` only,
+no `uv.lock`/`requirements.txt`/`.python-version`), so the `.venv` is the
+single source of truth for the intended interpreter.
+
 ## Architecture Decisions
 
 1. **Read via copied `Photos.sqlite`, introspected at runtime.** Copy only the

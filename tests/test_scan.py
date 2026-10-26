@@ -237,6 +237,32 @@ def test_health_carries_scan_state(client, tmp_path):
     assert body["scan"]["phase"] == PHASE_DONE
 
 
+def test_scan_start_threads_the_persisted_settings(client, tmp_path):
+    """The settings POSTed are the settings the next scan actually uses (AD3)."""
+    c, state, _ = client
+    # settings changes happen in the review view, so an analysis exists first
+    analysis = state.analysis_path
+    analysis.parent.mkdir(parents=True, exist_ok=True)
+    analysis.write_text(json.dumps({"assets": {}, "groups": [], "settings": {}}))
+    # persist settings through the API first
+    res = c.post("/api/settings", json={"tight_seconds": 5,
+                                        "loose_seconds": 30,
+                                        "phash_max_distance": 2})
+    assert res.status_code == 200
+
+    captured = {}
+
+    def make(*a, **kw):
+        captured["settings"] = kw.get("settings")
+        return ScanJob(*a, **kw)
+    state.scan_job_factory = make
+    c.post("/api/scan/start")
+    assert captured["settings"] is not None
+    assert captured["settings"].tight_seconds == 5.0
+    assert captured["settings"].loose_seconds == 30.0
+    assert captured["settings"].phash_max_distance == 2
+
+
 def test_thumb_serves_the_asset_file(client, tmp_path):
     _start(client)
     client[1].scan_thread.join(timeout=30)

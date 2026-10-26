@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from keepers.deleter import Committer, PhotosBridge
+from keepers.live_state import LiveState
 from keepers.review import ReviewModel
 from keepers.server import AppState, create_app
 
@@ -61,9 +63,12 @@ ANALYSIS = {
     ],
     "suggestions": {
         "g1": {"group_id": "g1", "keep": ["KEEP1"], "delete_suggested": ["DEL1"],
-               "protected": ["KEEP1"], "reasons": {}, "scores": {}},
+               "protected": ["KEEP1"], "reasons": {"DEL1": "superseded by KEEP1"},
+               "scores": {"DEL1": {"quality": 0.9, "resolution": 0.85, "file_size": 0.95}},
+               "revert": {"DEL1": "reverted: full-group deletion blocked"}},
         "g2": {"group_id": "g2", "keep": ["FAV1"], "delete_suggested": ["VID1"],
-               "protected": ["FAV1"], "reasons": {}, "scores": {}},
+               "protected": ["FAV1"], "reasons": {"VID1": "video — kept by default, never ranked against photos"},
+               "scores": {}},
     },
     "hashes": {},
     "ungrouped_uuids": [],
@@ -150,6 +155,26 @@ def test_plan_accepts_an_explicit_protect_override(analysis_path):
     assert plan.delete_uuids == ["FAV1"]
 
 
+def test_detail_projects_reasons_and_scores(analysis_path):
+    """Task 4: the engine's rationale reaches the UI, not just the analysis."""
+    model = ReviewModel.load(analysis_path)
+    by_uuid = {a["uuid"]: a for a in (model.detail("g1") or {})["assets"]}
+    # reasons/scores are carried per asset from the suggestion block
+    assert by_uuid["DEL1"]["reason"] == "superseded by KEEP1"
+    assert by_uuid["DEL1"]["scores"]["quality"] == 0.9
+
+
+def test_detail_surfaces_full_group_revert_reason(analysis_path):
+    """A plan-level revert must be visible, not silent (Task 4)."""
+    model = ReviewModel.load(analysis_path)
+    # deleting every member of g1 is blocked by the plan model
+    plan = model.build_plan({"KEEP1": "delete", "DEL1": "delete"})
+    assert plan.violations
+    assert any(v.code == "delete_all_in_group" for v in plan.violations)
+    kept = [i for i in plan.items.values() if i.action == "keep"]
+    assert any(i.reason == "reverted: full-group deletion blocked" for i in kept)
+
+
 # ---------------------------------------------------------------------------
 # HTTP endpoints
 # ---------------------------------------------------------------------------
@@ -160,6 +185,10 @@ def client(tmp_path):
     state = AppState(data_dir=tmp_path / "appdata")
     state.data_dir.mkdir(parents=True, exist_ok=True)
     state.analysis_path.write_text(json.dumps(ANALYSIS))
+    # a real library path on disk, so commit guard checks can run
+    lib = tmp_path / "lib.photoslibrary"
+    lib.mkdir(exist_ok=True)
+    state.library_path = lib
     app = create_app(state)
     app.testing = True
     return app.test_client(), state
@@ -210,3 +239,199 @@ def test_plan_endpoint_surfaces_violations(client):
 def test_plan_endpoint_rejects_a_bad_body(client):
     c, _ = client
     assert c.post("/api/plan", json={"selections": [1, 2]}).status_code == 400
+
+
+# ---------------------------------------------------------------------------#
+# review persistence (Task 14 — verified groups + confidence ordering)
+# ---------------------------------------------------------------------------#
+
+
+def test_review_store_round_trips_verified(tmp_path):
+    from keepers.review import ReviewDecisionStore
+    store = ReviewDecisionStore(tmp_path / "review.json")
+    store.save(123.0, {"A": "delete"}, {"A": ["protect"]}, verified=["g1", "g2"])
+    out = store.load(123.0)
+    assert out["verified"] == ["g1", "g2"]
+    assert out["selections"] == {"A": "delete"}
+    assert out["stale"] is False
+
+
+def test_groups_exclude_verified_and_order_by_confidence(client):
+    c, state = client
+    # nothing verified yet -> both groups present, ordered high first
+    body = c.get("/api/groups").get_json()
+    assert body["total"] == 2
+    assert [g["group_id"] for g in body["groups"]] == ["g1", "g2"]  # g1 high, g2 medium
+    # mark g1 verified -> only g2 remains
+    c.put("/api/review", json={"selections": {"DEL1": "delete"}, "overrides": {},
+                               "verified": ["g1"]})
+    body = c.get("/api/groups").get_json()
+    assert body["total"] == 1
+    assert body["groups"][0]["group_id"] == "g2"
+
+
+def test_groups_endpoint_rejects_bad_verified(client):
+    c, _ = client
+    assert c.put("/api/review", json={"selections": {}, "overrides": {},
+                                      "verified": "not-a-list"}).status_code == 400
+
+
+def test_stale_verified_does_not_hide_fresh_groups(client, tmp_path):
+    """After a rescan (analysis rewritten), old verified ids must not filter."""
+    c, state = client
+    c.put("/api/review", json={"selections": {}, "overrides": {},
+                               "verified": ["g1", "g2"]})
+    assert c.get("/api/groups").get_json()["total"] == 0
+    # a rescan rewrites analysis.json -> the snapshot goes stale
+    state.analysis_path.write_text(json.dumps(ANALYSIS))
+    body = c.get("/api/groups").get_json()
+    assert body["total"] == 2
+
+
+# ---------------------------------------------------------------------------#
+# commit endpoint (Task 11 — the product's last step)
+# ---------------------------------------------------------------------------#
+
+
+def test_commit_confirm_reports_summary_and_verifier(client):
+    c, state = client
+    state.verifier_factory = lambda: _AlwaysOkVerifier()
+    body = c.post("/api/commit", json={"action": "confirm",
+                                       "selections": {"DEL1": "delete"}}).get_json()
+    assert body["phase"] == "confirm"
+    assert body["plan_ok"] is True
+    assert body["summary"]["delete_count"] == 1
+    assert body["summary"]["keep_count"] == 3
+    assert body["library"] is not None
+    # verifier availability is reported, so the UI can warn before commit
+    assert body["verifier"]["ok"] is True
+
+
+def test_commit_confirm_refuses_an_invalid_plan(client):
+    c, state = client
+    state.verifier_factory = lambda: _AlwaysOkVerifier()
+    body = c.post("/api/commit",
+                  json={"action": "confirm",
+                        "selections": {"FAV1": "delete"}}).get_json()
+    assert body["phase"] == "confirm"
+    assert body["plan_ok"] is False
+    codes = {v["code"] for v in body["summary"]["violations"]}
+    assert "delete_favorite" in codes
+
+
+def test_commit_run_requires_explicit_confirmation(client):
+    c, _ = client
+    body = c.post("/api/commit",
+                  json={"action": "run", "selections": {"DEL1": "delete"}}).get_json()
+    assert body["ok"] is False
+    assert body["aborted_reason"] == "not_confirmed"
+
+
+def test_commit_dry_run_deletes_nothing(client, tmp_path):
+    """A dry run must never touch Photos; the report says so."""
+    c, state = client
+    deleted = []
+
+    class TrackingBridge(PhotosBridge):
+        def __init__(self):
+            super().__init__()
+
+        def open_library(self, library_path):
+            pass
+
+        def visible_count(self):
+            return 4   # matches the 4 assets in the analysis
+
+        def delete_ids(self, uuids):
+            deleted.extend(uuids)
+            return {u: "deleted" for u in uuids}
+
+    state.committer_factory = lambda: Committer(TrackingBridge(),
+                                                verifier=_AlwaysOkVerifier(),
+                                                data_dir=tmp_path)
+    body = c.post("/api/commit",
+                  json={"action": "dry_run", "confirmed": True,
+                        "selections": {"DEL1": "delete"}}).get_json()
+    assert body["ok"] is True
+    assert deleted == []
+    assert any(o["outcome"] == "dry_run" for o in body["outcomes"])
+
+
+def test_commit_run_blocks_when_verifier_unavailable(client):
+    c, state = client
+    state.verifier_factory = lambda: _AlwaysUnavailableVerifier()
+    body = c.post("/api/commit",
+                  json={"action": "run", "confirmed": True,
+                        "selections": {"DEL1": "delete"},
+                        "reduced_protection": False}).get_json()
+    assert body["ok"] is False
+    assert body["aborted_reason"] == "verifier_unavailable"
+
+
+def test_commit_run_proceeds_with_reduced_protection(client):
+    c, state = client
+    state.verifier_factory = lambda: _AlwaysUnavailableVerifier()
+    state.committer_factory = lambda: _FakeCommitter()
+    body = c.post("/api/commit",
+                  json={"action": "run", "confirmed": True,
+                        "selections": {"DEL1": "delete"},
+                        "reduced_protection": True}).get_json()
+    assert body["ok"] is True
+    assert body["reduced_protection"] is True
+
+
+def test_commit_status_endpoint_reports_state(client):
+    c, state = client
+    state.verifier_factory = lambda: _AlwaysOkVerifier()
+    c.post("/api/commit", json={"action": "confirm",
+                                "selections": {"DEL1": "delete"}})
+    body = c.get("/api/commit").get_json()
+    assert body["state"] == "confirming"
+    assert body["report"]["phase"] == "confirm"
+
+
+def test_commit_endpoint_rejects_bad_action(client):
+    c, _ = client
+    assert c.post("/api/commit",
+                  json={"action": "frob", "selections": {}}).status_code == 400
+
+
+def test_commit_endpoint_requires_a_library(tmp_path):
+    state = AppState(data_dir=tmp_path / "appdata")
+    state.data_dir.mkdir(parents=True, exist_ok=True)
+    state.analysis_path.write_text(json.dumps(ANALYSIS))
+    app = create_app(state)
+    app.testing = True
+    body = app.test_client().post("/api/commit",
+                                  json={"action": "confirm",
+                                        "selections": {"DEL1": "delete"}}).get_json()
+    assert "no library" in body["error"]
+
+
+# -- helpers -----------------------------------------------------------------
+
+
+class _AlwaysOkVerifier:
+    def availability(self):
+        from keepers.verifier import Availability
+        return Availability(True, "ok", binary="fake")
+
+    def query(self, uuids):
+        return {u: LiveState(u, exists=True) for u in uuids}
+
+
+class _AlwaysUnavailableVerifier:
+    def availability(self):
+        from keepers.verifier import Availability, REASON_NO_SWIFTC
+        return Availability(False, REASON_NO_SWIFTC, detail="swiftc missing")
+
+
+class _FakeCommitter:
+    def __init__(self):
+        from keepers.deleter import CommitReport, CommitOutcome
+        self._report = CommitReport(planned_delete=1, reduced_protection=True)
+        self._report.outcomes.append(CommitOutcome("DEL1", "deleted", ""))
+        self._report.finished_at = self._report.started_at
+
+    def commit(self, plan, **kw):
+        return self._report

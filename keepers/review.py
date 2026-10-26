@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from triphotos.grouping import Group
-from triphotos.plan import DELETE, KEEP, DeletionPlan, build_plan
+from triphotos.plan import (DELETE, KEEP, OVERRIDE_PROTECT, OVERRIDE_VIDEO,
+                            DeletionPlan, build_plan)
 from triphotos.reader import Asset
 
 #: protection codes mirrored from the plan model — the UI must agree with
@@ -30,6 +33,26 @@ PROTECT_EDITED = "edited"
 PROTECT_HIDDEN = "hidden"
 PROTECT_VIDEO = "video"
 
+#: what the user must check on a protected asset to delete it (mirrors
+#: build_plan's KNOWN_OVERRIDES, so the UI and the plan never disagree)
+PROTECT_TO_OVERRIDE = {
+    PROTECT_FAVORITE: OVERRIDE_PROTECT,
+    PROTECT_EDITED: OVERRIDE_PROTECT,
+    PROTECT_HIDDEN: OVERRIDE_PROTECT,
+    PROTECT_VIDEO: OVERRIDE_VIDEO,
+}
+
+
+def override_for(protection: Optional[str]) -> Optional[str]:
+    """The override code that unlocks a protection code, or None."""
+    if protection is None:
+        return None
+    return PROTECT_TO_OVERRIDE.get(protection)
+
+
+#: match strength order — the review queue shows the most probable first
+_CONFIDENCE_RANK: Dict[str, int] = {"high": 0, "medium": 1, "low": 2}
+
 
 @dataclass
 class ReviewModel:
@@ -38,12 +61,13 @@ class ReviewModel:
     analysis: Dict[str, Any]
     groups: List[Dict[str, Any]] = field(default_factory=list)
     by_id: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    analysis_path: Optional[Path] = None
 
     # -- construction ----------------------------------------------------
     @classmethod
     def load(cls, analysis_path: Path) -> "ReviewModel":
         data = json.loads(Path(analysis_path).read_text())
-        model = cls(analysis=data)
+        model = cls(analysis=data, analysis_path=Path(analysis_path))
         assets = data.get("assets", {})
         suggestions = data.get("suggestions", {})
         thumbs = data.get("thumbnails", {})
@@ -74,16 +98,40 @@ class ReviewModel:
 
     # -- queries ---------------------------------------------------------
     def list_groups(self, offset: int = 0, limit: Optional[int] = None,
-                    ) -> Dict[str, Any]:
-        """Compact cards for the grid — no per-asset payloads."""
-        rows = self.groups[offset: offset + limit] if limit else self.groups[offset:]
+                    exclude: Optional[set] = None) -> Dict[str, Any]:
+        """Compact cards for the grid — no per-asset payloads.
+
+        Groups are ordered by decreasing match confidence (high → medium →
+        low), ties broken by capture time so the order is deterministic.
+        ``exclude`` is a set of group_ids to skip (the ones the user already
+        reviewed in this session).
+        """
+        exclude = exclude or set()
+        rows = [g for g in self.groups if g["group_id"] not in exclude]
+        rows.sort(key=lambda g: (_CONFIDENCE_RANK.get(g["confidence"], 9),
+                                 g["time"] or "", g["group_id"]))
+        total = len(rows)
+        if limit is not None:
+            rows = rows[offset: offset + limit]
+        else:
+            rows = rows[offset:]
         return {
-            "total": len(self.groups),
+            "total": total,
+            "all_total": len(self.groups),
             "offset": offset,
             "groups": [{k: g[k] for k in ("group_id", "kind", "confidence",
                                           "size", "cover_uuid", "time", "place")}
                        for g in rows],
         }
+
+    def suggested_delete_uuids(self, offset: int = 0,
+                               limit: Optional[int] = None) -> List[str]:
+        """Every uuid the engine suggests deleting on this page of groups."""
+        rows = self.groups[offset: offset + limit] if limit else self.groups[offset:]
+        out: List[str] = []
+        for g in rows:
+            out.extend(g["suggested_delete"])
+        return out
 
     def detail(self, group_id: str) -> Optional[Dict[str, Any]]:
         """One group with full per-asset rows for the detail view."""
@@ -92,13 +140,18 @@ class ReviewModel:
             return None
         assets = self.analysis.get("assets", {})
         thumbs = self.analysis.get("thumbnails", {})
+        suggestions = self.analysis.get("suggestions", {}) or {}
+        sug = suggestions.get(group_id, {})
+        reasons: Dict[str, str] = sug.get("reasons") or {}
+        scores: Dict[str, Any] = sug.get("scores") or {}
+        suggested_set = set(g["suggested_delete"])
         rows = []
         for uuid in g["asset_uuids"]:
             a = assets.get(uuid, {})
             rows.append({
                 "uuid": uuid,
                 "thumb": thumbs.get(uuid) is not None,
-                "suggested": DELETE if uuid in g["suggested_delete"] else KEEP,
+                "suggested": DELETE if uuid in suggested_set else KEEP,
                 "protected": g["protected"].get(uuid),
                 "favorite": bool(a.get("favorite")),
                 "edited": bool(a.get("edited")),
@@ -108,6 +161,8 @@ class ReviewModel:
                 "height": a.get("height"),
                 "file_size": a.get("file_size"),
                 "filename": a.get("filename"),
+                "reason": reasons.get(uuid, ""),
+                "scores": scores.get(uuid) or {},
             })
         out = {k: g[k] for k in ("group_id", "kind", "confidence", "size",
                                  "time", "place")}
@@ -126,6 +181,93 @@ class ReviewModel:
         settings = dict(self.analysis.get("settings", {}))
         return build_plan(groups, assets, selections, overrides=overrides,
                           settings=settings)
+
+    # -- persistence ---------------------------------------------------
+    def persist_settings(self) -> None:
+        """Write the ``settings`` dict back into analysis.json on disk.
+
+        The UI's settings change must survive a restart and be threaded into
+        the next scan (AD3).  Only the settings block is touched, so a scan in
+        progress is never half-overwritten.
+        """
+        if self.analysis_path is None:
+            return
+        path = self.analysis_path
+        payload = {**self.analysis, "settings": dict(self.analysis.get("settings") or {})}
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=1))
+        os.replace(tmp, path)
+
+
+class ReviewDecisionStore:
+    """The user's review decisions, persisted next to ``analysis.json``.
+
+    Decisions are keyed by the analysis mtime at the time they were made:
+    when the analysis is rewritten (a rescan), a load reports them as
+    ``stale`` so the UI surfaces "review again" instead of silently applying
+    selections to different groups.  Lives on disk (not localStorage) because
+    the server port — and therefore the origin — changes on every launch.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def load(self, analysis_mtime: float) -> Dict[str, Any]:
+        empty: Dict[str, Any] = {"stored": False, "stale": False,
+                                 "selections": {}, "overrides": {},
+                                 "verified": []}
+        if not self.path.exists():
+            return empty
+        try:
+            data = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return empty
+        selections = data.get("selections") or {}
+        overrides = data.get("overrides") or {}
+        verified = data.get("verified") or []
+        if not isinstance(selections, dict) or not isinstance(overrides, dict):
+            return empty
+        if not isinstance(verified, list):
+            verified = []
+        stale = data.get("analysis_mtime") != analysis_mtime
+        return {"stored": True, "stale": stale,
+                "selections": selections, "overrides": overrides,
+                "verified": verified}
+
+    def save(self, analysis_mtime: float, selections: Dict[str, str],
+             overrides: Dict[str, List[str]], verified: Optional[List[str]] = None
+             ) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "analysis_mtime": analysis_mtime,
+            "selections": selections,
+            "overrides": overrides,
+            "verified": list(verified or []),
+            "saved_at": time.time(),
+        }
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, indent=1))
+        os.replace(tmp, self.path)
+
+
+def validate_settings(tight, loose, phash):
+    """Validate the three user-tunable windows; returns an error message.
+
+    Mirrors GroupingSettings.__post_init__ so the API can reject an invalid
+    combo with a plain-language message instead of accepting it and letting
+    the scan silently fall back to defaults.
+    """
+    try:
+        tight = float(tight)
+        loose = float(loose)
+        phash = int(phash)
+    except (TypeError, ValueError):
+        return "windows must be numbers"
+    if tight < 0 or loose < 0 or phash < 0:
+        return "windows must be non-negative"
+    if loose < tight:
+        return "the loose window must be at least the tight window"
+    return None
 
 
 def _protection(a: Dict[str, Any]) -> Optional[str]:

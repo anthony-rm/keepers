@@ -26,8 +26,11 @@ APPLE_EPOCH = _dt.datetime(2001, 1, 1, tzinfo=_dt.timezone.utc)
 TABLE_CANDIDATES: Tuple[str, ...] = ("ZASSET", "ZGENERICASSET")
 
 #: Companion tables that may hold fields the main asset table lacks.
+#: ``ZCLOUDRESOURCE`` holds the original file size on libraries where the main
+#: asset table does not (macOS 14+ moved it out of ZASSET).
 COMPANION_TABLES: Tuple[str, ...] = (
     "ZADDITIONALASSETATTRIBUTES",
+    "ZCLOUDRESOURCE",
     "ZEXTENDEDATTRIBUTES",
 )
 
@@ -68,6 +71,10 @@ COMPANION_FIELD_CANDIDATES: Dict[str, Tuple[str, ...]] = {
     "tz_offset": ("ZTIMEZONEOFFSET",),
     "adjustment_ts": ("ZADJUSTMENTTIMESTAMP",),
     "original_choice": ("ZORIGINALRESOURCECHOICE",),
+    # On macOS 14+ the original size lives in a companion table, not ZASSET.
+    # ZADDITIONALASSETATTRIBUTES (first in COMPANION_TABLES) carries
+    # ZORIGINALFILESIZE; ZCLOUDRESOURCE carries the cloud resource size.
+    "file_size": ("ZORIGINALFILESIZE", "ZFILESIZE"),
 }
 
 #: Candidate foreign-key column names on the companion tables.

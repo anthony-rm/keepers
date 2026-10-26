@@ -23,7 +23,8 @@ from .helper import default_data_dir
 from .jobs import ScanJob, ScanState
 from .library import (LibrarySummary, PickerApi, ensure_copy, is_photos_library,
                       summarise)
-from .review import ReviewModel
+from .review import ReviewDecisionStore, ReviewModel, validate_settings
+from .verifier import Verifier
 
 APP_NAME = "Keepers"
 APP_VERSION = "0.1.0"
@@ -49,6 +50,16 @@ class AppState:
     #: the review model, loaded lazily from analysis.json
     review: Optional[ReviewModel] = None
     review_mtime: float = 0.0
+    #: the live-state verifier, built lazily on first commit attempt
+    #: (tests inject a fake through verifier_factory)
+    verifier: Optional[Verifier] = None
+    #: override how the verifier is obtained (tests inject a fake)
+    verifier_factory: Optional[Callable[[], Verifier]] = None
+    #: override the whole commit step (tests inject a fake Committer)
+    committer_factory: Optional[Callable] = None
+    #: commit state: none | confirming | committing | done | aborted
+    commit_state: str = "none"
+    commit_report: Optional[Dict[str, Any]] = None
     started_at: float = field(default_factory=time.time)
     pid: int = field(default_factory=os.getpid)
     errors: list = field(default_factory=list)
@@ -67,6 +78,11 @@ class AppState:
     @property
     def analysis_path(self) -> Path:
         return self.data_dir / "analysis.json"
+
+    @property
+    def review_store(self) -> ReviewDecisionStore:
+        """Where the user's review decisions live between sessions."""
+        return ReviewDecisionStore(self.data_dir / "review.json")
 
     def load_review(self) -> Optional[ReviewModel]:
         """The review model, re-read only when analysis.json changed."""
@@ -159,11 +175,16 @@ def create_app(state: Optional[AppState] = None) -> Flask:
             return jsonify({"ok": False, "error": "a scan is already running"}), 409
         # the pick already copied the DB; the job re-copies only if needed
         state.scan = ScanState(phase="idle", started_at=time.time())
+        # Thread the persisted settings into the scan so it groups with what
+        # the user actually set, not the defaults (AD3).
+        from triphotos.grouping import GroupingSettings
+        settings = _stored_settings(state)
         make = state.scan_job_factory or ScanJob
         job = make(state.library_path, state.db_copy,
                    state.data_dir / "analysis.json",
                    hash_cache_path=state.data_dir / "hash-cache.json",
                    data_dir=state.data_dir,
+                   settings=settings,
                    progress=_scan_progress)
         state.scan_job = job
 
@@ -213,10 +234,34 @@ def create_app(state: Optional[AppState] = None) -> Flask:
         shared.started_at = s.started_at
         shared.finished_at = s.finished_at
 
+    def _stored_settings(state) -> Optional[Any]:
+        """The settings block persisted in analysis.json, as a GroupingSettings.
+
+        Falls back to None (ScanJob's default) when there is no analysis or
+        the stored block is absent/incomplete.
+        """
+        from triphotos.grouping import GroupingSettings
+        model = state.load_review()
+        if model is None:
+            return None
+        s = model.analysis.get("settings") or {}
+        try:
+            return GroupingSettings(
+                tight_seconds=float(s.get("tight_seconds", 10.0)),
+                loose_seconds=float(s.get("loose_seconds", 60.0)),
+                phash_max_distance=int(s.get("phash_max_distance", 10)),
+            )
+        except (TypeError, ValueError):
+            return None
+
     # -- settings --------------------------------------------------------
     @app.get("/api/settings")
     def settings():
-        """The review model's grouping settings, or the defaults."""
+        """The grouping settings the last scan used, or the defaults.
+
+        Reads the ``settings`` block the scan wrote into analysis.json, so a
+        rescan that actually used different values reports those values back.
+        """
         model = state.load_review()
         if model is None:
             from triphotos.grouping import GroupingSettings
@@ -225,43 +270,106 @@ def create_app(state: Optional[AppState] = None) -> Flask:
                             "loose_seconds": s.loose_seconds,
                             "phash_max_distance": s.phash_max_distance})
         s = model.analysis.get("settings") or {}
-        return jsonify({"tight_seconds": s.get("tight_seconds"),
-                        "loose_seconds": s.get("loose_seconds"),
-                        "phash_max_distance": s.get("phash_max_distance")})
+        # None -> the default, so a fresh UI shows sensible values
+        def _or(v, d):
+            return d if v is None else v
+        return jsonify({
+            "tight_seconds": _or(s.get("tight_seconds"), 10.0),
+            "loose_seconds": _or(s.get("loose_seconds"), 60.0),
+            "phash_max_distance": _or(s.get("phash_max_distance"), 10),
+        })
 
     @app.post("/api/settings")
     def set_settings():
-        """Change the time windows; the UI offers a rescan after this."""
+        """Change the time windows; the UI offers a rescan after this.
+
+        Values are validated and persisted into analysis.json (AD3) so a
+        restart keeps them and the next scan actually groups with them.  An
+        invalid combo (loose < tight) is rejected with a plain-language 400
+        instead of being accepted and silently ignored.
+        """
         body = request.get_json(silent=True) or {}
         tight = body.get("tight_seconds")
         loose = body.get("loose_seconds")
         phash = body.get("phash_max_distance")
+        err = validate_settings(tight, loose, phash)
+        if err:
+            return jsonify({"ok": False, "error": err}), 400
         model = state.load_review()
         if model is not None:
             s = model.analysis.setdefault("settings", {})
-            if tight is not None:
-                s["tight_seconds"] = tight
-            if loose is not None:
-                s["loose_seconds"] = loose
-            if phash is not None:
-                s["phash_max_distance"] = phash
+            s["tight_seconds"] = float(tight)
+            s["loose_seconds"] = float(loose)
+            s["phash_max_distance"] = int(phash)
+            model.persist_settings()
             state.review = None        # invalidate the cached model
         return jsonify({"ok": True,
-                        "tight_seconds": tight, "loose_seconds": loose,
-                        "phash_max_distance": phash,
+                        "tight_seconds": float(tight),
+                        "loose_seconds": float(loose),
+                        "phash_max_distance": int(phash),
                         "rescan_needed": True})
+
+    # -- review state persistence (UX plan Task 1) ------------------------
+    @app.get("/api/review")
+    def review_state():
+        """The user's saved review decisions, keyed to the analysis.
+
+        ``stale`` means the analysis was rewritten after the decisions were
+        saved; the UI surfaces them as "review again" and never applies them
+        silently to different groups.
+        """
+        model = state.load_review()
+        if model is None:
+            return jsonify({"stored": False, "stale": False,
+                            "selections": {}, "overrides": {}})
+        mtime = state.analysis_path.stat().st_mtime
+        return jsonify(state.review_store.load(mtime))
+
+    @app.put("/api/review")
+    def save_review_state():
+        """Save a full snapshot of the UI's selections and overrides.
+
+        ``verified`` is the set of group_ids the user has reviewed in this
+        session; those groups are skipped from the review queue until every
+        group has been reviewed at least once.
+        """
+        model = state.load_review()
+        if model is None:
+            return jsonify({"error": "no analysis yet — run a scan"}), 400
+        body = request.get_json(silent=True) or {}
+        selections = body.get("selections") or {}
+        overrides = body.get("overrides") or {}
+        verified = body.get("verified") or []
+        if not isinstance(selections, dict) or not isinstance(overrides, dict):
+            return jsonify({"error":
+                            "selections and overrides must be objects"}), 400
+        if not isinstance(verified, list):
+            return jsonify({"error": "verified must be a list of group ids"}), 400
+        mtime = state.analysis_path.stat().st_mtime
+        state.review_store.save(mtime, selections, overrides, verified)
+        return jsonify({"ok": True})
 
     # -- review ----------------------------------------------------------
     @app.get("/api/groups")
     def groups():
-        """Group cards for the review grid; paged for lazy scrolling."""
+        """Group cards for the review queue; paged for lazy scrolling.
+
+        Groups the user has already reviewed this session (the ``verified``
+        set persisted in review.json) are skipped, so the queue only surfaces
+        unreviewed groups.  Ordered by decreasing confidence.
+        """
         model = state.load_review()
         if model is None:
             return jsonify({"total": 0, "offset": 0, "groups": [],
                             "error": "no analysis yet — run a scan"}), 200
         offset = request.args.get("offset", type=int, default=0)
         limit = request.args.get("limit", type=int, default=None)
-        return jsonify(model.list_groups(offset=offset, limit=limit))
+        stored = state.review_store.load(state.analysis_path.stat().st_mtime)
+        # A stale snapshot (the analysis was rewritten) describes groups that
+        # no longer exist — its verified ids must not hide fresh groups.
+        verified = set() if stored.get("stale") else set(stored.get("verified") or [])
+        return jsonify(model.list_groups(offset=offset, limit=limit,
+                                         exclude=verified))
 
     @app.get("/api/groups/<group_id>")
     def group_detail(group_id: str):
@@ -293,6 +401,114 @@ def create_app(state: Optional[AppState] = None) -> Flask:
                         "items": [i.as_dict() for i in
                                   sorted(result.items.values(),
                                          key=lambda i: i.uuid)]})
+
+    # -- commit ----------------------------------------------------------
+    def _get_verifier() -> Verifier:
+        if state.verifier is None:
+            state.verifier = ((state.verifier_factory or (lambda: Verifier(state.data_dir)))())
+        return state.verifier
+
+    def _committer():
+        """The Committer, with the verifier and bridge wired from app state."""
+        from .deleter import Committer, PhotosBridge
+        if state.committer_factory is not None:
+            return state.committer_factory()
+        def _progress(done, total, deleted):
+            # mirror progress into the shared report so the UI's
+            # GET /api/commit poll sees live batch progress (UX Task 6)
+            if state.commit_report:
+                state.commit_report["progress"] = {
+                    "done": done, "total": total, "deleted": deleted,
+                }
+        return Committer(PhotosBridge(data_dir=state.data_dir),
+                         verifier=_get_verifier(),
+                         data_dir=state.data_dir,
+                         progress_cb=_progress)
+
+    @app.post("/api/commit")
+    def commit():
+        """Execute the plan — the last step of the product.
+
+        Two-phase by design: ``confirm`` re-validates the plan and reports the
+        summary the user approves; ``run`` performs the guarded deletion.  A
+        third call with ``confirm=false`` is a dry run that deletes nothing.
+
+        Guards, in order: confirmation required → plan valid → verifier
+        available (blocked unless an explicit reduced-protection override) →
+        correct library open → live re-check of every candidate → batched
+        delete through Photos → deletion-log.json.  See
+        ``keepers.deleter.Committer.commit``.
+        """
+        body = request.get_json(silent=True) or {}
+        action = body.get("action", "confirm")
+        if action not in ("confirm", "run", "dry_run"):
+            return jsonify({"error": "action must be confirm|run|dry_run"}), 400
+
+        model = state.load_review()
+        if model is None:
+            return jsonify({"error": "no analysis yet — run a scan"}), 400
+        selections = body.get("selections") or {}
+        overrides = body.get("overrides") or {}
+        if not isinstance(selections, dict):
+            return jsonify({"error": "selections must be an object"}), 400
+
+        try:
+            plan = model.build_plan(selections, overrides)
+        except Exception as exc:                     # defensive, never 500
+            return jsonify({"error": f"could not build plan: {exc}"}), 400
+
+        library = state.library_path
+        if library is None:
+            return jsonify({"error": "no library selected"}), 400
+
+        if action == "confirm":
+            # Phase 1: re-validate and show the summary the user approves.
+            # Nothing is deleted; this is the same answer /api/plan gives, but
+            # enriched with the verifier's availability so the user knows
+            # whether commit will actually be able to run.
+            state.commit_state = "confirming"
+            avail = _get_verifier().availability()
+            state.commit_report = {
+                "phase": "confirm",
+                "plan_ok": plan.ok,
+                "summary": plan.summary(),
+                "verifier": avail.as_dict(),
+                "library": str(library),
+                "scan_count": len(model.analysis.get("assets") or {}),
+                "log_path": str(state.data_dir / "deletion-log.json"),
+            }
+            return jsonify(state.commit_report)
+
+        # action in (run, dry_run) — the real thing.
+        confirmed = bool(body.get("confirmed"))
+        reduced = bool(body.get("reduced_protection"))
+        per_item = body.get("per_item_overrides") or {}
+        state.commit_state = "committing"
+        try:
+            report = _committer().commit(
+                plan, library=Path(library),
+                scan_count=len(model.analysis.get("assets") or {}),
+                confirmed=confirmed,
+                per_item_overrides=per_item,
+                reduced_protection=reduced,
+                dry_run=(action == "dry_run"),
+            )
+        except Exception as exc:                     # defensive, never 500
+            state.commit_state = "aborted"
+            state.commit_report = {"phase": "run", "ok": False,
+                                   "aborted_reason": "error",
+                                   "abort_detail": str(exc)}
+            return jsonify(state.commit_report), 500
+
+        state.commit_state = "done" if report.ok else "aborted"
+        state.commit_report = {"phase": "run", **report.as_dict()}
+        return jsonify(state.commit_report)
+
+    @app.get("/api/commit")
+    def commit_status():
+        """The last commit's outcome, for the UI to render post-commit."""
+        return jsonify({"state": state.commit_state,
+                        "report": state.commit_report})
 
     # -- API -------------------------------------------------------------
     @app.get("/api/health")
