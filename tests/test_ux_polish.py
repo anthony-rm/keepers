@@ -1,181 +1,158 @@
-"""The UX-polish contract: what a user can see, and what they cannot.
+"""The UX-polish contract: the backend keeps computing, the UI never shows.
 
-These tests drive the real API (pick -> scan -> review -> commit) with an
-analysis present, then assert on the served page.  They pin the intent in
-``docs/intent/keepers-ux.md``: the backend keeps computing metadata, the UI
-never shows it.
+Two halves:
+
+* the API half drives the real endpoints over a populated analysis and
+  asserts the metadata (time, place, confidence, counts, bytes) is still
+  computed — simplification of the copy must not degrade grouping or the
+  protection rules;
+* the page half asserts the served HTML carries none of it — not as values,
+  not as labels, not as the machinery that would render them.
+
+Source of truth: ``docs/intent/keepers-ux.md``; spec:
+``docs/specs/keepers-ux-polish.md``.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import re
+
+import pytest
 
 from keepers.server import AppState, create_app
-from tests.conftest import make_analysis
-from triphotos.grouping import Group
+from tests.test_review import ANALYSIS   # 2 groups, 1 favourite, 1 video
 
 
-# ---------------------------------------------------------------------------
-# A populated review session: two groups, one favorite, one edited.
-# ---------------------------------------------------------------------------
+@pytest.fixture
+def client(tmp_path):
+    """A test client over an app whose scan is already finished.
 
-def _assets():
-    return {
-        "A1": {"uuid": "A1", "kind": "photo", "filename": "IMG_0001.HEIC",
-               "width": 4032, "height": 3024, "file_size": 2400000,
-               "created": "2024-03-01T09:00:00Z", "place": "Athens",
-               "favorite": False, "edited": False, "hidden": False},
-        "A2": {"uuid": "A2", "kind": "photo", "filename": "IMG_0002.HEIC",
-               "width": 4032, "height": 3024, "file_size": 2500000,
-               "created": "2024-03-01T09:00:02Z", "place": "Athens",
-               "favorite": False, "edited": False, "hidden": False},
-        "B1": {"uuid": "B1", "kind": "photo", "filename": "IMG_0003.HEIC",
-               "width": 4032, "height": 3024, "file_size": 2600000,
-               "created": "2024-03-01T09:10:00Z", "place": "Athens",
-               "favorite": True, "edited": False, "hidden": False},
-        "B2": {"uuid": "B2", "kind": "photo", "filename": "IMG_0004.HEIC",
-               "width": 4032, "height": 3024, "file_size": 2700000,
-               "created": "2024-03-01T09:10:02Z", "place": "Athens",
-               "favorite": False, "edited": True, "hidden": False},
-    }
-
-
-def _groups():
-    return [
-        Group(group_id="g1", asset_uuids=["A1", "A2"], kind="burst",
-              confidence="high", time="2024-03-01T09:00:00Z", place="Athens"),
-        Group(group_id="g2", asset_uuids=["B1", "B2"], kind="burst",
-              confidence="medium", time="2024-03-01T09:10:00Z", place="Athens"),
-    ]
-
-
-def _session(tmp_path: Path):
-    """An app state with a finished scan and a library remembered."""
-    state = AppState()
-    state.data_dir = tmp_path / "data"
-    state.data_dir.mkdir(parents=True, exist_ok=True)
+    ``AppState.analysis_path`` is derived from ``data_dir``, so the analysis
+    is written where the app already looks for it.
+    """
+    state = AppState(data_dir=tmp_path / "appdata")
     state.library_path = tmp_path / "Test.photoslibrary"
-    state.analysis_path = state.data_dir / "analysis.json"
-    analysis = make_analysis(_groups(), _assets(),
-                             thumbnails={u: u for u in _assets()})
-    state.analysis_path.write_text(__import__("json").dumps(analysis))
+    state.library_state = "ready"
+    state.analysis_path.write_text(json.dumps(ANALYSIS))
     app = create_app(state)
-    app.config["TESTING"] = True
-    return app.test_client(), state
+    app.testing = True
+    return app.test_client()
 
 
 def _page(client) -> str:
     return client.get("/").get_data(as_text=True)
 
 
+def _visible(html: str) -> str:
+    """The page with code comments stripped.
+
+    Comments legitimately name the jargon the UI deliberately hides, so the
+    ban applies to what a user can see, not to the source.
+    """
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = re.sub(r"/\*.*?\*/", "", html, flags=re.S)
+    html = re.sub(r"(?m)^\s*//.*$", "", html)
+    return html
+
+
 # ---------------------------------------------------------------------------
-# The API still computes everything (backend untouched)
+# Backend untouched: everything is still computed
 # ---------------------------------------------------------------------------
 
-def test_backend_still_computes_the_metadata_the_ui_hides(tmp_path):
-    client, _state = _session(tmp_path)
+def test_group_detail_still_computes_time_place_and_confidence(client):
     detail = client.get("/api/groups/g1").get_json()
-    # the group carries time, place, confidence and size — the UI just
-    # refuses to render them
-    assert detail["time"] == "2024-03-01T09:00:00Z"
-    assert detail["place"] == "Athens"
+    assert detail["time"]
+    assert detail["place"] == "48.85, 2.35"
     assert detail["confidence"] == "high"
     assert detail["size"] == 2
 
 
-def test_plan_endpoint_still_reports_counts_and_bytes(tmp_path):
-    client, _state = _session(tmp_path)
-    res = client.post("/api/plan", json={"selections": {"A2": "delete"}})
-    body = res.get_json()
+def test_plan_still_reports_counts_and_recoverable_bytes(client):
+    body = client.post("/api/plan",
+                       json={"selections": {"DEL1": "delete"}}).get_json()
     assert body["ok"] is True
     assert body["summary"]["delete_count"] == 1
-    assert body["summary"]["estimated_bytes"] == 2500000
+    assert body["summary"]["estimated_bytes"] == 4_000_000
+
+
+def test_protection_rules_still_fire_behind_the_simplified_ui(client):
+    """Dropping the per-item override toggles must not weaken the guard."""
+    body = client.post("/api/plan",
+                       json={"selections": {"FAV1": "delete"}}).get_json()
+    assert body["summary"]["delete_count"] == 0
+    codes = {v["code"] for v in body["summary"]["violations"]}
+    assert "delete_favorite" in codes
+
+
+def test_health_still_carries_the_library_card(client):
+    """The stat strip left the page, not the API."""
+    body = client.get("/api/health").get_json()
+    assert body["analysis_present"] is True
+    assert body["library_state"] == "ready"
 
 
 # ---------------------------------------------------------------------------
-# The served page carries no metadata, no jargon, no stacked cards
+# The served page shows none of it
 # ---------------------------------------------------------------------------
 
-def test_served_page_has_no_group_metadata(tmp_path):
-    """Time, place, confidence and photo count are computed but never drawn."""
-    client, _state = _session(tmp_path)
+def test_page_never_renders_the_computed_values(client):
+    """Strongest form of the ban: the values the API just returned appear
+    nowhere in the markup — no place, no timestamp, no byte count, no uuid."""
     page = _page(client)
-    assert "Athens" not in page
-    assert "2024-03-01" not in page
+    detail = client.get("/api/groups/g1").get_json()
+    assert detail["place"] not in page
+    assert "48.85" not in page
+    assert "2024-05-01" not in page
     assert "High match" not in page
     assert "Medium match" not in page
-    assert "confChip" not in page
+    assert "5000000" not in page and "4000000" not in page
+    for uuid in ANALYSIS["assets"]:
+        assert uuid not in page, uuid
 
 
-def test_served_page_has_no_asset_counts_on_the_review_screen(tmp_path):
-    client, _state = _session(tmp_path)
+def test_page_has_no_metadata_machinery(client):
+    """Not just the values — the elements and helpers that would draw them."""
     page = _page(client)
-    # the stat strip (Assets / Database MB / Originals on disk) is gone
-    assert "stat-strip" not in page
-    assert "id=\"summary\"" not in page
-    assert "plan-bytes" not in page
+    for gone in ("confChip", "detail.time", "detail.place", "stat-strip",
+                 'id="summary"', "plan-bytes", "asset_count",
+                 "originals_on_disk", "iCloud_optimized", "a.scores"):
+        assert gone not in page, gone
 
 
-def test_scan_screen_is_one_card(tmp_path):
-    client, _state = _session(tmp_path)
+def test_page_carries_no_banned_jargon(client):
+    text = _visible(_page(client))
+    for banned in ("candidate groups", "originals on disk",
+                   "copying the database", "reading assets",
+                   "grouping near-duplicates", "computing hashes",
+                   "ranking the keepers", "reduced protection", "superseded",
+                   "burst", "Tight window", "Loose window",
+                   "Similarity threshold", "perceptual hash"):
+        assert banned not in text, banned
+
+
+def test_scan_screen_is_one_card(client):
     page = _page(client)
     assert 'id="scan-progress-card"' in page
-    assert 'id="scan-done"' not in page
-    assert 'id="scan-meta"' not in page
+    for gone in ('id="scan-done"', 'id="scan-meta"', 'id="scan-enter-review"'):
+        assert gone not in page, gone
 
 
-def test_review_defaults_to_keep_and_marks_only_deletions(tmp_path):
-    """The cell markup has no always-on verdict tag; only the mark."""
-    client, _state = _session(tmp_path)
+def test_review_offers_only_a_position_counter(client):
     page = _page(client)
-    assert 'class="cell-mark"' in page
-    assert "cell-body" not in page
-    # paint() toggles the delete class and nothing labels a kept photo
-    assert "cell.classList.toggle('keep', cur === 'keep')" in page
+    assert 'id="review-pos"' in page and 'id="review-total"' in page
+    assert "Review queue" not in page
 
 
-def test_commit_is_one_button_with_no_dry_run(tmp_path):
-    client, _state = _session(tmp_path)
+def test_commit_is_one_button_with_no_dry_run(client):
     page = _page(client)
-    assert 'id="commit"' in page
-    assert "commitNow()" in page
-    assert 'id="commit-dry"' not in page
-    assert 'id="commit-run"' not in page
-    assert 'id="commit-modal"' not in page
-    assert "Dry run" not in page
-
-
-def test_recovery_window_is_described_once_quietly(tmp_path):
-    client, _state = _session(tmp_path)
-    page = _page(client)
-    assert page.count("Recently Deleted") <= 4   # note, result, footer, gate
+    assert 'id="commit"' in page and "commitNow()" in page
+    for gone in ('id="commit-dry"', 'id="commit-run"', 'id="commit-modal"',
+                 "Dry run"):
+        assert gone not in page, gone
     assert "Deleted photos go to Recently Deleted" in page
 
 
-def test_protected_assets_keep_their_badge_but_use_plain_words(tmp_path):
-    """Protection is a real constraint the user must see — but it must not
-    read as an internal code name."""
-    client, _state = _session(tmp_path)
-    page = _page(client)
-    # the favorite chip still exists (accessibility + the delete guard)
-    assert "chip fav" in page
-    # ...but the jargon label does not
-    assert "reduced protection" not in page.lower()
-
-
-def test_health_endpoint_still_exposes_the_library_card(tmp_path):
-    """The backend contract is unchanged: /api/health still reports the
-    summary the UI simply stopped rendering."""
-    client, state = _session(tmp_path)
-    body = client.get("/api/health").get_json()
-    assert body["library_state"] == "ready"
-    assert body["analysis_present"] is True
-
-
-def test_review_queue_position_is_the_only_orientation(tmp_path):
-    client, _state = _session(tmp_path)
-    page = _page(client)
-    assert 'id="review-pos"' in page
-    assert 'id="review-total"' in page
-    assert "Review queue" not in page
-    assert "section-label\">Library" not in page
+def test_protected_assets_still_get_a_visible_badge(client):
+    """Protection is a real constraint, not internal jargon — it stays."""
+    assert "chip fav" in _page(client)

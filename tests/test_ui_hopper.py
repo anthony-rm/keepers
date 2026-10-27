@@ -171,8 +171,9 @@ def test_review_cells_show_only_a_mark():
     ones and nothing else."""
     html = _html()
     assert 'class="cell-mark"' in html
-    assert "cell.querySelector('.verdict .tag')" not in html
-    assert "'cell-mark'" in html
+    # the mark is styled in, never labelled: paint() only toggles the class
+    assert "cell.classList.toggle('delete'" in html
+    assert ".verdict" not in html
 
 
 def test_scan_finishes_replaces_the_scan_page():
