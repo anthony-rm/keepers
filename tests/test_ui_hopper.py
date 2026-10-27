@@ -33,6 +33,16 @@ def test_scan_page_has_a_loading_animation():
     assert 'id="scan-enter-review"' in html
 
 
+def test_scan_complete_replaces_the_progress_card():
+    """The done state must hide the progress card, not stack it under the
+    completion card (the reported 'Scanning / Finishing up…' glitch)."""
+    html = _html()
+    # the progress card is a named element so refreshScan can toggle it
+    assert 'id="scan-progress-card"' in html
+    # on scan done, the progress card is hidden and only the done card shows
+    assert "progressCard.style.display = 'none'" in html
+
+
 def test_review_page_does_not_show_the_scan_button():
     html = _html()
     assert 'id="scan"' not in html          # the manual Scan button is gone

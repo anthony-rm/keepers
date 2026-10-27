@@ -497,7 +497,7 @@
     <!-- A library is picked, so the scan runs immediately — a separate page
          with a clear loading animation, not a button buried in a stack. -->
     <div id="scan-view" class="scan-page">
-      <div class="card">
+      <div class="card" id="scan-progress-card">
         <div class="scan-spinner" id="scan-spinner" aria-hidden="true"></div>
         <h3 id="scan-title">Scanning your library</h3>
         <p class="scan-msg" id="scan-message">Copying the database…</p>
@@ -764,6 +764,7 @@ async function refreshSettings() {
 }
 async function refreshScan(h) {
   const view = document.getElementById('scan-view');
+  const progressCard = document.getElementById('scan-progress-card');
   const done = document.getElementById('scan-done');
   const spinner = document.getElementById('scan-spinner');
   const title = document.getElementById('scan-title');
@@ -786,12 +787,13 @@ async function refreshScan(h) {
     if (closed) {
       view.style.display = 'none';
       if (done) done.style.display = 'none';
-      if (spinner) spinner.style.display = 'none';
+      if (progressCard) progressCard.style.display = 'none';
       return;
     }
     if (s.running) {
-      // The scan itself is in flight — this function owns the scan page now.
+      // The scan itself is in flight — show only the progress card.
       view.style.display = 'block';
+      if (progressCard) progressCard.style.display = 'block';
       if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = 'inline-block';
       title.textContent = phaseTitle(s.phase);
@@ -800,13 +802,13 @@ async function refreshScan(h) {
       if (meta) meta.textContent = '';
       if (enterBtn) enterBtn.disabled = true;
     } else if (s.phase === 'done') {
+      // Finished: replace the progress card with the completion card.  Both
+      // must never be visible at once — leaving "Scanning / Finishing up…"
+      // under "Scan complete" was the reported glitch.
       view.style.display = 'block';
+      if (progressCard) progressCard.style.display = 'none';
       if (spinner) spinner.style.display = 'none';
-      title.textContent = 'Scanning';
-      msg.textContent = 'Finishing up…';
-      fill.style.width = '100%';
       const c = s.counts || {};
-      if (meta) meta.textContent = c.hashed ? c.hashed.toLocaleString() + ' hashes computed' : '';
       if (done) {
         done.style.display = 'block';
         doneTitle.textContent = 'Scan complete';
@@ -818,6 +820,8 @@ async function refreshScan(h) {
       stopPoll();   // nothing left to poll — the review grid is loaded
     } else if (s.phase === 'failed') {
       view.style.display = 'block';
+      if (progressCard) progressCard.style.display = 'block';
+      if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = 'none';
       title.textContent = 'Scan failed';
       msg.textContent = '';
@@ -830,6 +834,7 @@ async function refreshScan(h) {
       // rather than guessing, and never hide the page mid-copy.
       const copying = h && h.library_state === 'picking';
       view.style.display = copying ? 'block' : 'none';
+      if (progressCard) progressCard.style.display = copying ? 'block' : 'none';
       if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = copying ? 'inline-block' : 'none';
       if (copying) {
