@@ -102,6 +102,16 @@ def test_favorites_get_their_own_chip():
     assert "a.protected === 'favorite' ? 'chip fav'" in html
 
 
+def test_close_library_clears_the_copying_pill():
+    """After a library is closed, refresh()'s no-library branch must hide the
+    'copying the database' pill and re-enable the pick button — otherwise the
+    stale text lingers on the onboarding screen."""
+    html = _html()
+    # the no-library branch of refresh() hides the pill and re-enables pick
+    assert "if (status) status.style.display = 'none';" in html
+    assert "if (pickAgain) pickAgain.disabled = false;" in html
+
+
 def test_delete_all_has_a_confirmation_modal():
     html = _html()
     assert 'id="delete-all-modal"' in html

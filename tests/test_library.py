@@ -168,6 +168,29 @@ def test_summary_endpoint_reflects_a_finished_pick(client, bundle):
     assert body["path"].endswith("Test.photoslibrary")
 
 
+def test_close_during_a_pick_does_not_let_the_copy_thread_resurrect_state(client, bundle):
+    """Closing a library while its DB copy is in flight must not let the
+    background thread write state back on completion — the generation guard
+    is the only safe way to drop a daemon thread's callback."""
+    c, state = client
+    res = c.post("/api/library/pick", json={"path": str(bundle)})
+    assert res.status_code == 200
+    # the copy is in flight — close before it finishes
+    close = c.delete("/api/library")
+    assert close.status_code == 200
+    # the copy thread may still be running; poll until it settles
+    body = c.get("/api/library/summary").get_json()
+    for _ in range(60):
+        if body["state"] != "picking":
+            break
+        time.sleep(0.05)
+        body = c.get("/api/library/summary").get_json()
+    # the close wins: the library is gone, not resurrected by the copy thread
+    assert body["state"] == "none"
+    assert body["path"] is None
+    assert body["summary"] is None
+
+
 def test_summary_endpoint_empty_before_a_pick(client):
     c, _ = client
     body = c.get("/api/library/summary").get_json()

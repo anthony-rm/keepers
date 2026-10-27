@@ -109,6 +109,8 @@ class AppState:
         # long after the library is closed.
         if self.scan_thread is not None and self.scan_thread.is_alive():
             self.scan_job.cancel() if hasattr(self.scan_job, "cancel") else None
+        if self.picker is not None:
+            self.picker.cancel()   # invalidate any in-flight DB-copy thread
         self.library_path = None
         self.library_summary = None
         self.library_error = None

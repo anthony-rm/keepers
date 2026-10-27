@@ -743,6 +743,11 @@ async function refresh() {
     } else {
       setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
+      // The "copying the database" pill lives in the setup view; a library
+      // that was closed must hide it again, otherwise the stale text lingers
+      // on the onboarding screen.
+      if (status) status.style.display = 'none';
+      if (pickAgain) pickAgain.disabled = false;
     }
     refreshSettings();
     // refreshScan() and refreshReview() own the scan-view / review-view
