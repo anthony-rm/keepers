@@ -683,6 +683,29 @@
   </div>
 </div>
 
+<!-- Delete-all confirmation: the safety rule reverts a full group to keep,
+     so before it can fire we ask the user to confirm they really want to
+     remove every photo in the group.  Lives outside the working view. -->
+<div class="overlay" id="delete-all-modal" role="dialog" aria-modal="true" aria-labelledby="delete-all-title">
+  <div class="modal" style="max-width:520px">
+    <div class="mhead">
+      <div class="brand-mark" style="width:18px;height:18px;border-radius:6px" aria-hidden="true"></div>
+      <h2 id="delete-all-title">Delete every photo in this group?</h2>
+    </div>
+    <div class="mbody">
+      <p class="muted" style="margin:0">You've selected <b id="delete-all-count">all</b> of the photos in this
+        group to delete — including the keeper. Deleting a whole group removes the only
+        surviving shot of this scene, so it can't be compared or recovered here.</p>
+      <p class="muted" style="margin:0">If you proceed, <b>every</b> photo in this group is moved to
+        Recently Deleted. Otherwise the group is kept as-is.</p>
+    </div>
+    <div class="mfoot">
+      <button onclick="closeDeleteAll()">Keep the group</button>
+      <button id="delete-all-run" class="danger" onclick="confirmDeleteAll()">Delete all photos in the group</button>
+    </div>
+  </div>
+</div>
+
 <footer>Keepers moves the superseded copies to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
 
 <script>
@@ -894,8 +917,10 @@ let UNDO_STACK = [];
 let CURRENT_GROUP = null;   // group_id currently rendered
 let VERIFIED = new Set();   // group_ids the user marked reviewed in this session
 let COMMIT_IN_FLIGHT = false; // a commit request is mid-flight
-// protection code -> the override the plan model requires to delete it
+// protection code -> the override code the plan model requires to delete it
 const OVERRIDE_CODE = {favorite: 'protect', edited: 'protect', hidden: 'protect', video: 'video'};
+// full-group deletion guard: pending confirmation state
+let DELETE_ALL_PENDING = null;   // { group, snapshot } while the confirm modal is up
 
 // Review visibility is analysis-driven, not scan-phase-driven: a restarted
 // session lands on the review view whenever an analysis exists (AD2).
@@ -1016,6 +1041,9 @@ async function persistReview() {
 // queue and render it into #review-group.
 async function loadGroup(offset) {
   if (!REVIEW) return;
+  // a stale delete-all confirmation must not survive a group change
+  DELETE_ALL_PENDING = null;
+  document.getElementById('delete-all-modal').classList.remove('open');
   REVIEW.offset = Math.max(0, Math.min(offset, Math.max(0, REVIEW.queue - 1)));
   const data = await (await fetch(`/api/groups?offset=${REVIEW.offset}&limit=1`)).json();
   // the queue may have shifted (a rescan); refresh the counts
@@ -1187,11 +1215,21 @@ function updateUnselectButton() {
 function toggleAsset(uuid, cell, paint) {
   const current = SELECTIONS[uuid] || SUGGESTED[uuid] || 'keep';
   const next = current === 'keep' ? 'delete' : 'keep';
+  // snapshot BEFORE the change so a cancelled delete-all confirmation can
+  // restore the group to how it looked a moment ago
+  const snapshot = Object.assign({}, SELECTIONS);
   SELECTIONS[uuid] = next;
   UNDO_STACK.push(uuid);
   paint();
   schedulePersistReview();
   refreshPlanSummary();
+  // warn + confirm when this toggle just selected the whole group for delete
+  maybeConfirmDeleteAll(snapshot);
+  // if a toggle un-selected a photo, the group is no longer fully deleted
+  if (!DELETE_ALL_PENDING && syncDeleteAllOverride()) {
+    schedulePersistReview();
+    refreshPlanSummary();
+  }
 }
 
 async function refreshPlanSummary() {
@@ -1471,6 +1509,74 @@ function closeKeeperInfo() {
   document.getElementById('keeper-modal').classList.remove('open');
 }
 
+// -- delete-all guard ---------------------------------------------------
+// The plan model refuses to delete a group in full: it reverts the whole
+// group back to keep.  Before that silently undoes the reviewer's work, we
+// ask for an explicit confirmationhere, and only add the delete_all override
+// once they say yes.  On "no" we restore the selection to how it was before
+// the toggle that tripped the rule.
+function currentGroupSelected() {
+  // every asset of the currently-rendered group is marked delete
+  if (!CURRENT_GROUP || !CURRENT_ASSETS.length) return false;
+  return CURRENT_ASSETS.every(a => (SELECTIONS[a.uuid] || a.suggested) === 'delete');
+}
+function currentGroupOverridden() {
+  // the group already carries an explicit delete_all override on any member
+  return CURRENT_ASSETS.some(a => OVERRIDES[a.uuid] &&
+                                  OVERRIDES[a.uuid].includes('delete_all'));
+}
+// After a toggle, if this made the whole group a delete, interrupt with a
+// confirmation.  `snapshot` is the pre-toggle selections, restored on "no".
+function maybeConfirmDeleteAll(snapshot) {
+  if (!currentGroupSelected() || currentGroupOverridden()) return;
+  DELETE_ALL_PENDING = {group: CURRENT_GROUP, snapshot: snapshot};
+  const n = CURRENT_ASSETS.length;
+  const el = document.getElementById('delete-all-count');
+  if (el) el.textContent = 'all ' + n;
+  document.getElementById('delete-all-modal').classList.add('open');
+}
+// If the group is no longer fully selected, drop any lingering delete_all
+// overrides so a half-kept group isn't still allowed to delete everything.
+function syncDeleteAllOverride() {
+  if (currentGroupSelected()) return;
+  let changed = false;
+  for (const a of CURRENT_ASSETS) {
+    const codes = OVERRIDES[a.uuid];
+    if (codes && codes.includes('delete_all')) {
+      OVERRIDES[a.uuid] = codes.filter(c => c !== 'delete_all');
+      if (!OVERRIDES[a.uuid].length) delete OVERRIDES[a.uuid];
+      changed = true;
+    }
+  }
+  return changed;
+}
+function confirmDeleteAll() {
+  // allow the plan to delete this group in full
+  for (const a of CURRENT_ASSETS) {
+    OVERRIDES[a.uuid] = OVERRIDES[a.uuid] || [];
+    if (!OVERRIDES[a.uuid].includes('delete_all')) OVERRIDES[a.uuid].push('delete_all');
+  }
+  DELETE_ALL_PENDING = null;
+  document.getElementById('delete-all-modal').classList.remove('open');
+  schedulePersistReview();
+  refreshPlanSummary();
+  if (REVIEW_MODE) renderReviewImage();
+  else if (CURRENT_GROUP) renderGroup(CURRENT_GROUP);
+}
+function closeDeleteAll() {
+  // "no" — put the selection back to how it was before the toggle tripped it
+  if (DELETE_ALL_PENDING) {
+    // restore the pre-toggle selections wholesale
+    SELECTIONS = Object.assign({}, DELETE_ALL_PENDING.snapshot || {});
+    DELETE_ALL_PENDING = null;
+  }
+  document.getElementById('delete-all-modal').classList.remove('open');
+  schedulePersistReview();
+  refreshPlanSummary();
+  if (REVIEW_MODE) renderReviewImage();
+  else if (CURRENT_GROUP) renderGroup(CURRENT_GROUP);
+}
+
 // -- top-bar menu -------------------------------------------------------
 // The ⋮ button in the top right opens this dropdown.  It is the only place
 // the settings and the close-library action live, so the review view stays
@@ -1610,11 +1716,19 @@ function rmToggle() {
   if (!REVIEW_MODE || !REVIEW_QUEUE.length) return;
   const cur = REVIEW_QUEUE[REVIEW_POS].uuid;
   const current = SELECTIONS[cur] || REVIEW_QUEUE[REVIEW_POS].suggested || 'keep';
+  const snapshot = Object.assign({}, SELECTIONS);
   SELECTIONS[cur] = current === 'keep' ? 'delete' : 'keep';
   schedulePersistReview();
   refreshPlanSummary();
   renderReviewImage();
   flashReview(current === 'keep' ? 'del' : 'keep');
+  // warn + confirm when this toggle just selected the whole group for delete
+  maybeConfirmDeleteAll(snapshot);
+  // if a toggle un-selected a photo, the group is no longer fully deleted
+  if (!DELETE_ALL_PENDING && syncDeleteAllOverride()) {
+    schedulePersistReview();
+    refreshPlanSummary();
+  }
 }
 function flashReview(kind) {
   const flash = document.getElementById('rm-flash');

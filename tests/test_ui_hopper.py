@@ -78,3 +78,24 @@ def test_detail_cells_carry_no_filename_or_metadata():
 def test_favorites_get_their_own_chip():
     html = _html()
     assert "a.protected === 'favorite' ? 'chip fav'" in html
+
+
+def test_delete_all_has_a_confirmation_modal():
+    html = _html()
+    assert 'id="delete-all-modal"' in html
+    assert 'id="delete-all-title"' in html
+    assert 'Delete every photo in this group?' in html
+    assert 'confirmDeleteAll()' in html
+    assert 'closeDeleteAll()' in html
+    assert 'delete_all' in html              # the override code the modal sends
+
+
+def test_delete_all_guard_is_wired_into_both_toggle_paths():
+    html = _html()
+    # the grid-cell toggle
+    assert 'toggleAsset(uuid, cell, paint)' in html
+    assert 'maybeConfirmDeleteAll(snapshot)' in html
+    # the fullscreen Space toggle
+    assert 'rmToggle()' in html
+    # the snapshot is captured before the toggle so "no" can restore it
+    assert 'const snapshot = Object.assign({}, SELECTIONS);' in html
