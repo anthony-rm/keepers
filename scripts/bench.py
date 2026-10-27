@@ -7,7 +7,7 @@ Measures:
 3. Grouping throughput (real assets + synthetic 100k)
 4. Perceptual hashing throughput (100 real thumbnails: cold compute + warm cache)
 5. ReviewModel & Plan building at scale (10k, 100k)
-6. API endpoint latency (/api/groups, /api/suggest, /api/plan)
+6. API endpoint latency (/api/groups, /api/plan)
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from triphotos.copy_db import copy_db
 from triphotos.grouping import GroupingSettings, group_assets
 from triphotos.hashing import HashCache, Hasher
-from triphotos.keeper import KeeperSelector
 from triphotos.plan import DELETE, KEEP, build_plan
 from triphotos.reader import Asset, AssetReader
 
@@ -56,19 +55,6 @@ def bench_grouping_real(assets):
         "groups": len(result.groups),
         "seconds": dt,
         "assets_per_second": round(len(assets) / dt),
-    }
-
-
-def bench_keeper_real(groups, assets):
-    by_uuid = {a.uuid: a for a in assets}
-    selector = KeeperSelector()
-    t0 = time.perf_counter()
-    suggestions = selector.suggest_all(groups, by_uuid)
-    dt = time.perf_counter() - t0
-    return {
-        "groups_scored": len(suggestions),
-        "seconds": dt,
-        "groups_per_second": round(len(suggestions) / dt),
     }
 
 
@@ -161,7 +147,6 @@ def bench_review_api(count=100_000):
         ))
     by_uuid = {a.uuid: a for a in assets}
     gres = group_assets(assets, GroupingSettings())
-    sug = KeeperSelector().suggest_all(gres.groups, by_uuid)
 
     analysis = {
         "library": "/libs/fake.photoslibrary",
@@ -180,7 +165,6 @@ def bench_review_api(count=100_000):
         } for a in assets},
         "thumbnails": {},
         "groups": [g.as_dict() for g in gres.groups],
-        "suggestions": {gid: s.as_dict() for gid, s in sug.items()},
         "ungrouped_uuids": gres.ungrouped_uuids,
         "undated_uuids": gres.undated_uuids,
         "hashes": {},
@@ -270,14 +254,6 @@ def main():
         print(f"Grouping real assets:")
         print(f"  groups: {len(gres.groups)}")
         print(f"  time:   {dt_group:.3f}s ({len(assets)/dt_group:,.0f} assets/sec)")
-
-        # keeper scoring real
-        t0 = time.perf_counter()
-        sug = KeeperSelector().suggest_all(gres.groups, {a.uuid: a for a in assets})
-        dt_score = time.perf_counter() - t0
-        print(f"Scoring real groups:")
-        print(f"  groups: {len(sug)}")
-        print(f"  time:   {dt_score:.3f}s ({len(sug)/dt_score:,.0f} groups/sec)")
 
         # hash sample
         hres = bench_hash_sample(REAL_LIB, 100)

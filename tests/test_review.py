@@ -61,15 +61,6 @@ ANALYSIS = {
                      "dimension_variants": 2, "burst_linked": False,
                      "phash_similar": None, "phash_pairs": 0}},
     ],
-    "suggestions": {
-        "g1": {"group_id": "g1", "keep": ["KEEP1"], "delete_suggested": ["DEL1"],
-               "protected": ["KEEP1"], "reasons": {"DEL1": "superseded by KEEP1"},
-               "scores": {"DEL1": {"quality": 0.9, "resolution": 0.85, "file_size": 0.95}},
-               "revert": {"DEL1": "reverted: full-group deletion blocked"}},
-        "g2": {"group_id": "g2", "keep": ["FAV1"], "delete_suggested": ["VID1"],
-               "protected": ["FAV1"], "reasons": {"VID1": "video — kept by default, never ranked against photos"},
-               "scores": {}},
-    },
     "hashes": {},
     "ungrouped_uuids": [],
     "undated_uuids": [],
@@ -107,13 +98,17 @@ def test_cover_prefers_a_group_member_with_a_thumbnail(analysis_path):
     assert model.by_id["g2"]["cover_uuid"] == "FAV1"     # VID1 has no thumb
 
 
-def test_detail_prechecks_engine_keepers(analysis_path):
+def test_detail_starts_every_photo_neutral(analysis_path):
+    """No keeper heuristic: every photo starts neutral and the user decides."""
     model = ReviewModel.load(analysis_path)
     detail = model.detail("g1")
     assert detail["size"] == 2
     by_uuid = {a["uuid"]: a for a in detail["assets"]}
-    assert by_uuid["KEEP1"]["suggested"] == "keep"
-    assert by_uuid["DEL1"]["suggested"] == "delete"
+    # no suggestion, no reason, no score block is carried per asset
+    assert "suggested" not in by_uuid["KEEP1"]
+    assert "suggested" not in by_uuid["DEL1"]
+    assert "reason" not in by_uuid["DEL1"]
+    assert "scores" not in by_uuid["DEL1"]
 
 
 def test_detail_marks_protection(analysis_path):
@@ -123,15 +118,13 @@ def test_detail_marks_protection(analysis_path):
     assert by_uuid["FAV1"]["favorite"] is True
     assert by_uuid["VID1"]["protected"] == "video"
     assert by_uuid["VID1"]["video"] is True
-    # protected assets are never pre-selected for deletion
-    assert by_uuid["FAV1"]["suggested"] == "keep"
 
 
 def test_unknown_group_is_none(analysis_path):
     assert ReviewModel.load(analysis_path).detail("nope") is None
 
 
-def test_plan_preselecting_the_engine_suggestion_is_valid(analysis_path):
+def test_plan_allows_a_user_choice_to_delete(analysis_path):
     model = ReviewModel.load(analysis_path)
     plan = model.build_plan({"DEL1": "delete", "VID1": "delete"})
     # the video needs an explicit override, so it must come back as keep+violation
@@ -153,15 +146,6 @@ def test_plan_accepts_an_explicit_protect_override(analysis_path):
     plan = model.build_plan({"FAV1": "delete", "VID1": "keep"},
                             overrides={"FAV1": ["protect"]})
     assert plan.delete_uuids == ["FAV1"]
-
-
-def test_detail_projects_reasons_and_scores(analysis_path):
-    """Task 4: the engine's rationale reaches the UI, not just the analysis."""
-    model = ReviewModel.load(analysis_path)
-    by_uuid = {a["uuid"]: a for a in (model.detail("g1") or {})["assets"]}
-    # reasons/scores are carried per asset from the suggestion block
-    assert by_uuid["DEL1"]["reason"] == "superseded by KEEP1"
-    assert by_uuid["DEL1"]["scores"]["quality"] == 0.9
 
 
 def test_detail_surfaces_full_group_revert_reason(analysis_path):

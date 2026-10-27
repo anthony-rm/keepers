@@ -99,9 +99,8 @@ def test_scan_runs_to_done_and_writes_analysis(lib, tmp_path):
     groups = [g for g in analysis["groups"] if "B0" in g["asset_uuids"]]
     assert len(groups) == 1
     assert "L1" not in groups[0]["asset_uuids"]
-    # every group carries a keeper suggestion
-    assert set(analysis["suggestions"]) == {g["group_id"]
-                                            for g in analysis["groups"]}
+    # no automatic keeper suggestion is written any more
+    assert "suggestions" not in analysis
 
 
 def test_scan_reports_progress_per_phase(lib, tmp_path):
@@ -109,7 +108,7 @@ def test_scan_reports_progress_per_phase(lib, tmp_path):
     job = _job(lib, tmp_path, progress=lambda s: seen.append(s.phase))
     job.run()
     # the copy phase is skipped-free: every phase must have been announced
-    for phase in ("copy", "read", "group", "hash", "score", "done"):
+    for phase in ("copy", "read", "group", "hash", "done"):
         assert phase in seen
 
 

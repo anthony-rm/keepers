@@ -45,7 +45,19 @@ def test_topbar_menu_carry_the_actions():
     assert 'id="menu"' in html
     assert 'closeLibrary()' in html
     assert 'openSettings()' in html
-    assert 'openKeeperInfo()' in html
+
+
+def test_keeper_function_is_fully_removed():
+    """The keeper heuristic was deleted: no ranking, no suggestion, no ribbon.
+    Every photo starts neutral and the user decides."""
+    html = _html()
+    assert 'keeper-ribbon' not in html
+    assert 'isKeeper' not in html
+    assert 'SUGGESTED' not in html
+    assert 'a.suggested' not in html
+    assert 'openKeeperInfo' not in html
+    assert 'closeKeeperInfo' not in html
+    assert 'keeper-modal' not in html
 
 
 def test_unselect_button_and_review_mode_are_present():

@@ -24,19 +24,17 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from triphotos.copy_db import CopyError, copy_db
 from triphotos.grouping import GroupingResult, GroupingSettings, group_assets
 from triphotos.hashing import HashCache, Hasher, HashResult
-from triphotos.keeper import KeeperSelector, KeeperSuggestion
 from triphotos.reader import Asset, AssetReader, SchemaError
 
 PHASE_COPY = "copy"
 PHASE_READ = "read"
 PHASE_GROUP = "group"
 PHASE_HASH = "hash"
-PHASE_SCORE = "score"
 PHASE_DONE = "done"
 PHASE_FAILED = "failed"
 
@@ -58,8 +56,7 @@ class ScanState:
 
     @property
     def running(self) -> bool:
-        return self.phase in (PHASE_COPY, PHASE_READ, PHASE_GROUP, PHASE_HASH,
-                              PHASE_SCORE)
+        return self.phase in (PHASE_COPY, PHASE_READ, PHASE_GROUP, PHASE_HASH)
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -82,8 +79,7 @@ class ScanJob:
                  settings: Optional[GroupingSettings] = None,
                  data_dir: Optional[Path] = None,
                  progress: Optional[Callable[[ScanState], None]] = None,
-                 hasher_factory: Optional[Callable[..., Hasher]] = None,
-                 selector_factory: Optional[Callable[..., KeeperSelector]] = None):
+                 hasher_factory: Optional[Callable[..., Hasher]] = None):
         self.library = Path(library)
         self.db_copy = Path(db_copy)
         self.analysis_path = Path(analysis_path)
@@ -92,7 +88,6 @@ class ScanJob:
         self.settings = settings or GroupingSettings()
         self.progress = progress
         self.hasher_factory = hasher_factory
-        self.selector_factory = selector_factory
         self.state = ScanState()
         self._hasher: Optional[Hasher] = None
 
@@ -129,8 +124,7 @@ class ScanJob:
             assets = self._read()
             hashes = self._hash(assets)
             result = self._group(assets, hashes)
-            suggestions = self._score(result.groups, assets)
-            self._write_analysis(assets, result, hashes, suggestions)
+            self._write_analysis(assets, result, hashes)
             self._finish()
         except (CopyError, SchemaError, sqlite3.Error, OSError) as exc:
             self._fail(str(exc))
@@ -197,21 +191,9 @@ class ScanJob:
                     "videos": videos})
         return results
 
-    def _score(self, groups: Iterable, assets: List[Asset]
-               ) -> Dict[str, KeeperSuggestion]:
-        self._emit(PHASE_SCORE, 86.0, "Ranking keepers…")
-        by_uuid = {a.uuid: a for a in assets}
-        selector = (self.selector_factory()
-                    if self.selector_factory else KeeperSelector())
-        suggestions = selector.suggest_all(groups, by_uuid)
-        self._emit(PHASE_SCORE, 92.0, "Ranked every group",
-                   {"groups": len(suggestions)})
-        return suggestions
-
     # -- persist ---------------------------------------------------------
     def _write_analysis(self, assets: List[Asset], result: GroupingResult,
-                        hashes: Dict[str, HashResult],
-                        suggestions: Dict[str, KeeperSuggestion]) -> None:
+                        hashes: Dict[str, HashResult]) -> None:
         self.analysis_path.parent.mkdir(parents=True, exist_ok=True)
 
         # thumbnails: the review UI needs a way to show each asset.  We point
@@ -235,8 +217,6 @@ class ScanJob:
             "assets": {a.uuid: self._asset_dict(a) for a in assets},
             "thumbnails": thumbs,
             "groups": [g.as_dict() for g in result.groups],
-            "suggestions": {gid: s.as_dict()
-                            for gid, s in suggestions.items()},
             "ungrouped_uuids": result.ungrouped_uuids,
             "undated_uuids": result.undated_uuids,
             "hashes": {u: h.as_dict() for u, h in hashes.items()},

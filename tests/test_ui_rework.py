@@ -1,8 +1,9 @@
-"""UX rework: close-library, analysis gate, keeper rules, review mode.
+"""UX rework: close-library, analysis gate, review mode.
 
 These tests pin the backend half of the changes the reviewer asked for:
-the DELETE /api/library endpoint, the /api/analysis gate, the remembered
-library choice surviving a restart, and the keeper rules modal content.
+the DELETE /api/library endpoint, the /api/analysis gate, and the
+remembered library choice surviving a restart.  The keeper-ranking feature
+was removed: there is no suggestion heuristic, the user chooses.
 """
 
 from __future__ import annotations
@@ -116,33 +117,3 @@ def test_remembered_library_is_not_adopted_when_invalid(tmp_path):
     state2 = AppState(data_dir=tmp_path / "appdata")
     assert state2.library_path is None
     assert state2.library_state == "none"
-
-
-# --------------------------------------------------------------------------- #
-# The keeper rules modal — the backend half is the ranking order itself
-# --------------------------------------------------------------------------- #
-
-def test_rank_key_order_is_the_documented_one():
-    from triphotos.keeper import ScoreBreakdown
-    fav = ScoreBreakdown(uuid="f", favorite=True, pixels=1, sharpness=1.0, file_size=1)
-    big = ScoreBreakdown(uuid="b", pixels=10_000_000, sharpness=999.0, file_size=1000000000)
-    hidden = ScoreBreakdown(uuid="h", hidden=True, pixels=10_000_000, sharpness=999.0)
-    assert fav.rank_key > big.rank_key > hidden.rank_key
-
-
-def test_protected_assets_are_never_suggested_for_deletion():
-    from triphotos.keeper import KeeperSelector
-    import datetime as _dt
-    from triphotos.reader import Asset
-    BASE = _dt.datetime(2024, 2, 9, 9, 0, 0, tzinfo=_dt.timezone.utc)
-    sel = KeeperSelector(resolve_image_path=lambda a: None)
-    sug = sel.suggest_group("g1", [
-        Asset(uuid="v", kind="video", filename="v.MOV", date_created=BASE),
-        Asset(uuid="f", filename="f.jpg", favorite=True, date_created=BASE),
-        Asset(uuid="e", filename="e.jpg", edited=True, date_created=BASE),
-        Asset(uuid="h", filename="h.jpg", hidden=True, date_created=BASE),
-        Asset(uuid="p1", filename="p1.jpg", date_created=BASE),
-        Asset(uuid="p2", filename="p2.jpg", width=1000, height=750, date_created=BASE),
-    ])
-    assert set(sug.keep) == {"v", "f", "e", "h"}
-    assert set(sug.delete_suggested) == {"p1", "p2"}

@@ -1,10 +1,11 @@
 """Task 11 — the review model over ``analysis.json``.
 
 Serves the two views the review UI needs: a compact group list (one entry
-per candidate group — cover, time, place, confidence, suggested keepers)
-and per-group detail with every asset's suggestion and protection state.
-Also turns UI selections into a validated :class:`~triphotos.plan.DeletionPlan`
-so the UI never talks to the plan model directly.
+per candidate group — cover, time, place, confidence) and per-group detail
+with every asset's protection state.  There is no automatic keeper: every
+photo starts neutral and the user decides what to delete.  Also turns UI
+selections into a validated :class:`~triphotos.plan.DeletionPlan` so the UI
+never talks to the plan model directly.
 
 The 19 MB analysis file is loaded once and held in memory; the UI asks for
 groups lazily (offset/limit) so scrolling 1,000+ groups stays cheap, and
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from triphotos.grouping import Group
-from triphotos.plan import (DELETE, KEEP, OVERRIDE_PROTECT, OVERRIDE_VIDEO,
+from triphotos.plan import (OVERRIDE_PROTECT, OVERRIDE_VIDEO,
                             DeletionPlan, build_plan)
 from triphotos.reader import Asset
 
@@ -69,12 +70,8 @@ class ReviewModel:
         data = json.loads(Path(analysis_path).read_text())
         model = cls(analysis=data, analysis_path=Path(analysis_path))
         assets = data.get("assets", {})
-        suggestions = data.get("suggestions", {})
         thumbs = data.get("thumbnails", {})
         for g in data.get("groups", []):
-            sug = suggestions.get(g["group_id"], {})
-            keep = set(sug.get("keep", []))
-            suggested_delete = [u for u in g["asset_uuids"] if u not in keep]
             members = [assets.get(u, {}) for u in g["asset_uuids"]]
             protected = {u: _protection(assets.get(u, {}))
                          for u in g["asset_uuids"]}
@@ -90,7 +87,6 @@ class ReviewModel:
                 "time": _time_label(g.get("start"), g.get("end")),
                 "place": place,
                 "asset_uuids": g["asset_uuids"],
-                "suggested_delete": suggested_delete,
                 "protected": protected,
             })
         model.by_id = {g["group_id"]: g for g in model.groups}
@@ -124,15 +120,6 @@ class ReviewModel:
                        for g in rows],
         }
 
-    def suggested_delete_uuids(self, offset: int = 0,
-                               limit: Optional[int] = None) -> List[str]:
-        """Every uuid the engine suggests deleting on this page of groups."""
-        rows = self.groups[offset: offset + limit] if limit else self.groups[offset:]
-        out: List[str] = []
-        for g in rows:
-            out.extend(g["suggested_delete"])
-        return out
-
     def detail(self, group_id: str) -> Optional[Dict[str, Any]]:
         """One group with full per-asset rows for the detail view."""
         g = self.by_id.get(group_id)
@@ -140,18 +127,12 @@ class ReviewModel:
             return None
         assets = self.analysis.get("assets", {})
         thumbs = self.analysis.get("thumbnails", {})
-        suggestions = self.analysis.get("suggestions", {}) or {}
-        sug = suggestions.get(group_id, {})
-        reasons: Dict[str, str] = sug.get("reasons") or {}
-        scores: Dict[str, Any] = sug.get("scores") or {}
-        suggested_set = set(g["suggested_delete"])
         rows = []
         for uuid in g["asset_uuids"]:
             a = assets.get(uuid, {})
             rows.append({
                 "uuid": uuid,
                 "thumb": thumbs.get(uuid) is not None,
-                "suggested": DELETE if uuid in suggested_set else KEEP,
                 "protected": g["protected"].get(uuid),
                 "favorite": bool(a.get("favorite")),
                 "edited": bool(a.get("edited")),
@@ -161,8 +142,6 @@ class ReviewModel:
                 "height": a.get("height"),
                 "file_size": a.get("file_size"),
                 "filename": a.get("filename"),
-                "reason": reasons.get(uuid, ""),
-                "scores": scores.get(uuid) or {},
             })
         out = {k: g[k] for k in ("group_id", "kind", "confidence", "size",
                                  "time", "place")}

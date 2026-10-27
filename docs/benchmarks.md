@@ -50,32 +50,21 @@ python scripts/bench.py
 - Avoids pairwise comparisons by sorting on timestamp first ($O(N \log N)$).
 - Groups 100,000 synthetic assets in **0.28 seconds**.
 
-### 3. Quality Scoring & Keeper Selection (`triphotos/keeper.py`)
-- Lexicographic scoring (`favorite > not_hidden > not_screenshot > resolution > sharpness > file_size`).
-- Pre-computed set lookups eliminate nested loops ($O(N)$ within each group).
-- Scores 3,163 real groups in **80 ms**.
-
-### 4. Analysis Review Model & Web Server (`keepers/review.py`, `keepers/server.py`)
+### 3. Analysis Review Model & Web Server (`keepers/review.py`, `keepers/server.py`)
 - **JSON Payload Size**: 100k assets format down to ~65.5 MB on disk.
 - **Lazy Loading**: `ReviewModel` parses 65.5 MB of JSON in **0.78 seconds** on launch.
-- **Bulk Selection Fix**: The `/api/suggest` endpoint fetches suggested delete UUIDs for an entire page in **0.5 ms** (one round trip instead of 50).
-- **Detail Lookup Fix**: Set-based lookup reduces detail generation for 100k-asset groups from **51 seconds down to 115 ms**.
+- **Detail Lookup Fix**: Set-based lookup reduces detail generation for 100k-asset groups from 51 seconds down to 115 ms.
 
 ---
 
 ## Optimization Log (Bugs & Bottlenecks Resolved)
 
-1. **Keeper Selector O(n²) List Comprehension** (`triphotos/keeper.py`):
-   - *Issue*: Rebuilding `set(delete)` inside a list comprehension per asset caused 100k-member groups to hang (~30 minutes projected).
-   - *Fix*: Lifted `delete_set = set(delete)` outside the loop.
-   - *Impact*: Reduced 100k grouping/scoring time from >1800s to **0.20s**.
-
-2. **Group Detail O(n²) Lookup** (`keepers/review.py`):
+1. **Group Detail O(n²) Lookup** (`keepers/review.py`):
    - *Issue*: Checking `uuid in g["suggested_delete"]` against a raw list during `/api/groups/<id>` detail rendering.
    - *Fix*: Converted `g["suggested_delete"]` to `suggested_set = set(...)` before row iteration.
    - *Impact*: Reduced detail latency for large groups from **51,136 ms** to **115.3 ms** (443x speedup).
 
-3. **N+1 HTTP Query Elimination** (`keepers/ui/index.html` + `keepers/server.py`):
+2. **N+1 HTTP Query Elimination** (`keepers/ui/index.html` + `keepers/server.py`):
    - *Issue*: "Select all suggested" fired 50 sequential `GET /api/groups/<id>` requests per page.
    - *Fix*: Added `POST /api/suggest` endpoint returning page-wide delete UUIDs in one response.
    - *Impact*: Page-wide selection latency dropped from ~2,500 ms to **12.6 ms**.

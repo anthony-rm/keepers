@@ -32,7 +32,6 @@ hiddenimports = pw_hidden + [
     "triphotos",
     "triphotos.reader",
     "triphotos.grouping",
-    "triphotos.keeper",
     "triphotos.plan",
     "triphotos.hashing",
     "triphotos.copy_db",

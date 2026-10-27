@@ -27,7 +27,7 @@
     --video-bg: #e3f2f5;
     --danger: #cf3a2d;             /* a single deliberate moment of red */
     --danger-bg: #fbeae8;
-    --accent: #8a5a24;             /* bronze — the keeper of the group */
+    --accent: #8a5a24;             /* bronze — the app's accent */
     --accent-bg: #f6eee0;
 
     --sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -284,11 +284,6 @@
   .cell .verdict .tag.del { background: var(--del-bg); color: var(--del); }
   .cell.keep { border-color: var(--keep); box-shadow: 0 0 0 1px var(--keep) inset, var(--shadow-sm); }
   .cell.delete { border-color: var(--del); background: color-mix(in srgb, var(--del-bg) 22%, #fff); }
-  .cell .keeper-ribbon {
-    position: absolute; top: 8px; left: 8px; font-family: var(--mono); font-size: 9.5px;
-    font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-    background: var(--accent); color: #fff; padding: 2px 7px; border-radius: 5px; z-index: 2;
-  }
   .cell .prot-chip { position: absolute; bottom: 8px; left: 8px; z-index: 2; }
   .cell .cell-view {
     position: absolute; top: 8px; right: 8px; z-index: 2;
@@ -488,7 +483,7 @@
     <div class="hero">
       <div class="kicker">Photo triage</div>
       <h2>Every near-duplicate, one decision.</h2>
-      <p>Keepers scans your Photos library, groups bursts of near-identical shots, and proposes which copies to keep. Your library is never touched — everything happens on a copy, and nothing is deleted until you say so.</p>
+      <p>Keepers scans your Photos library and groups bursts of near-identical shots. Your library is never touched — everything happens on a copy, and nothing is deleted until you say so. For each group, <b>you</b> decide which copies to keep.</p>
       <button class="primary" id="pick" onclick="pick()">Choose photo library…</button>
       <span class="pill" id="pick-status" style="display:none">copying the database (~10 s)</span>
     </div>
@@ -549,7 +544,6 @@
         <p class="section-label" style="margin:0">Review queue</p>
         <span class="hint" id="review-pos">0</span><span class="hint faint">of</span><span class="hint" id="review-total">0</span>
         <span style="flex:1"></span>
-        <button id="keeper-info" class="ghost" onclick="openKeeperInfo()" title="How the keeper is chosen">Keeper rules</button>
         <button id="unselect-all" class="ghost" onclick="unselAll()" disabled title="Unselect every image in this group">Unselect</button>
         <button id="prev-group" class="ghost" onclick="prevGroup()">← Prev</button>
         <button id="mark-reviewed" class="primary" onclick="markReviewed()">Mark reviewed & next →</button>
@@ -668,21 +662,6 @@
   </div>
 </div>
 
-<!-- Keeper rules: how the engine picks the one to keep, and what the bronze
-     "keeper" ribbon actually means.  Lives outside the working view. -->
-<div class="overlay" id="keeper-modal" role="dialog" aria-modal="true" aria-labelledby="keeper-title">
-  <div class="modal">
-    <div class="mhead">
-      <div class="brand-mark" style="width:18px;height:18px;border-radius:6px" aria-hidden="true"></div>
-      <h2 id="keeper-title">How the keeper is chosen</h2>
-    </div>
-    <div class="mbody" id="keeper-body"></div>
-    <div class="mfoot">
-      <button onclick="closeKeeperInfo()">Close</button>
-    </div>
-  </div>
-</div>
-
 <!-- Delete-all confirmation: the safety rule reverts a full group to keep,
      so before it can fire we ask the user to confirm they really want to
      remove every photo in the group.  Lives outside the working view. -->
@@ -694,8 +673,8 @@
     </div>
     <div class="mbody">
       <p class="muted" style="margin:0">You've selected <b id="delete-all-count">all</b> of the photos in this
-        group to delete — including the keeper. Deleting a whole group removes the only
-        surviving shot of this scene, so it can't be compared or recovered here.</p>
+        group to delete. Deleting a whole group leaves nothing of this scene in your
+        library to compare against or recover here.</p>
       <p class="muted" style="margin:0">If you proceed, <b>every</b> photo in this group is moved to
         Recently Deleted. Otherwise the group is kept as-is.</p>
     </div>
@@ -706,7 +685,7 @@
   </div>
 </div>
 
-<footer>Keepers moves the superseded copies to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
+<footer>Keepers moves the copies you choose to delete to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
 
 <script>
 let HAVE_LIBRARY = false;
@@ -855,8 +834,7 @@ async function refreshScan(h) {
 }
 function phaseTitle(phase) {
   return {copy: 'Copying the database', read: 'Reading assets',
-          group: 'Grouping near-duplicates', hash: 'Computing hashes',
-          score: 'Ranking the keepers'}[phase] || 'Working…';
+          group: 'Grouping near-duplicates', hash: 'Computing hashes'}[phase] || 'Working…';
 }
 function enterReviewFromScan() {
   // the scan finished on this page — switch to the review page
@@ -912,7 +890,6 @@ let REVIEW = null;          // {offset, queue, all}
 let REVIEW_LOADED = false;  // true once the first group is rendered; polling stops
 let SELECTIONS = {};        // uuid -> 'keep' | 'delete' (user's current choice)
 let OVERRIDES = {};         // uuid -> [override codes] (explicit unlocks)
-let SUGGESTED = {};         // uuid -> 'keep' | 'delete' (engine's suggestion)
 let UNDO_STACK = [];
 let CURRENT_GROUP = null;   // group_id currently rendered
 let VERIFIED = new Set();   // group_ids the user marked reviewed in this session
@@ -1112,7 +1089,6 @@ async function renderGroup(groupId) {
   let i = 0;
   for (const a of detail.assets) {
     i += 1;
-    SUGGESTED[a.uuid] = a.suggested;
     const cell = document.createElement('div');
     cell.className = 'cell';
     cell.setAttribute('role', 'button');
@@ -1120,12 +1096,10 @@ async function renderGroup(groupId) {
     cell.setAttribute('aria-label',
       'Photo ' + i + ' of ' + detail.assets.length +
       (a.protected ? ', protected: ' + a.protected : '') +
-      ', currently ' + (SELECTIONS[a.uuid] || a.suggested) + '. Toggle keep or delete.');
+      ', currently ' + (SELECTIONS[a.uuid] || 'keep') + '. Toggle keep or delete.');
     const thumb = a.thumb
       ? `<img src="/api/thumb/${a.uuid}" alt="Photo ${i}" loading="lazy">`
       : '<span class="no-preview">preview unavailable</span>';
-    const isKeeper = a.suggested === 'keep' && !a.protected;
-    const keeperRibbon = isKeeper ? '<span class="keeper-ribbon">keeper</span>' : '';
     const viewBtn = a.thumb
       ? '<button class="cell-view" data-view="1" title="View at full scale" aria-label="View at full scale">⤢</button>'
       : '';
@@ -1139,13 +1113,14 @@ async function renderGroup(groupId) {
         protLabel(a) + '</span>';
     }
     cell.innerHTML =
-      '<div class="cell-thumb">' + keeperRibbon + viewBtn + protChip + thumb + '</div>' +
+      '<div class="cell-thumb">' + viewBtn + protChip + thumb + '</div>' +
       '<div class="cell-body">' +
         '<div class="verdict"><span class="tag keep">keep</span></div>' +
       '</div>';
     const label = cell.querySelector('.verdict .tag');
     const paint = () => {
-      const cur = SELECTIONS[a.uuid] || a.suggested;
+      // no engine suggestion any more: every photo starts neutral (keep)
+      const cur = SELECTIONS[a.uuid] || 'keep';
       cell.classList.toggle('delete', cur === 'delete');
       cell.classList.toggle('keep', cur === 'keep');
       label.className = 'tag ' + (cur === 'delete' ? 'del' : 'keep');
@@ -1213,7 +1188,8 @@ function updateUnselectButton() {
 }
 
 function toggleAsset(uuid, cell, paint) {
-  const current = SELECTIONS[uuid] || SUGGESTED[uuid] || 'keep';
+  // no engine suggestion any more: an unchosen photo defaults to keep
+  const current = SELECTIONS[uuid] || 'keep';
   const next = current === 'keep' ? 'delete' : 'keep';
   // snapshot BEFORE the change so a cancelled delete-all confirmation can
   // restore the group to how it looked a moment ago
@@ -1477,38 +1453,6 @@ function closeCommit() {
   refreshPlanSummary();
 }
 
-// -- keeper rules -------------------------------------------------------
-// The bronze "keeper" ribbon is the engine's *suggestion*, not a verdict.
-// It is advisory only (Decision 5): the user decides, and the plan model
-// re-validates every choice at commit time.  This modal explains the ranking
-// so the reviewer can judge whether the suggestion is worth trusting.
-function openKeeperInfo() {
-  const modal = document.getElementById('keeper-modal');
-  const body = document.getElementById('keeper-body');
-  body.innerHTML =
-    '<div class="big">The bronze <b>keeper</b> ribbon marks the one image in each group the engine thinks is worth keeping. It is a <b>suggestion</b>, not a decision — click any thumbnail to override it, and nothing is deleted until you commit.</div>' +
-    '<p class="muted" style="font-size:13px; margin:14px 0 0">The ranking is deliberately simple and lexicographic, so the guarantees hold exactly:</p>' +
-    '<dl style="margin:10px 0 0">' +
-      '<dt>1. Favorited</dt><dd>Always outranks everything else in its group and can never be superseded.</dd>' +
-      '<dt>2. Not hidden</dt><dd>Hidden photos are protected and never proposed for deletion.</dd>' +
-      '<dt>3. Not a screenshot</dt><dd>Screenshots lose on the other axes when those tie.</dd>' +
-      '<dt>4. Resolution</dt><dd>More pixels beats a sharper but smaller image.</dd>' +
-      '<dt>5. Sharpness</dt><dd>Variance of the Laplacian on a fixed 256×256 copy, so a 48 MP image does not automatically win.</dd>' +
-      '<dt>6. File size</dt><dd>The last tie-breaker.</dd>' +
-    '</dl>' +
-    '<p class="muted" style="font-size:13px; margin:14px 0 0">What the ribbon is <i>not</i></p>' +
-    '<ul class="muted" style="font-size:13px; margin:6px 0 0; padding-left:20px">' +
-      '<li>It is not a quality score — only one image per group gets it, and the rest are proposed for deletion.</li>' +
-      '<li>It is not a deletion order — every rejected copy lands in Recently Deleted only when you commit.</li>' +
-      '<li>It does not apply to protected items: favorites, edited, hidden and videos are never proposed for deletion and never displace a photo.</li>' +
-    '</ul>' +
-    '<p class="faint" style="font-size:12px; margin:14px 0 0">The suggestion is recomputed only when you rescan. If the keeper keeps picking the wrong image, widen the time windows or lower the similarity threshold in the settings menu and rescan.</p>';
-  modal.classList.add('open');
-}
-function closeKeeperInfo() {
-  document.getElementById('keeper-modal').classList.remove('open');
-}
-
 // -- delete-all guard ---------------------------------------------------
 // The plan model refuses to delete a group in full: it reverts the whole
 // group back to keep.  Before that silently undoes the reviewer's work, we
@@ -1518,7 +1462,7 @@ function closeKeeperInfo() {
 function currentGroupSelected() {
   // every asset of the currently-rendered group is marked delete
   if (!CURRENT_GROUP || !CURRENT_ASSETS.length) return false;
-  return CURRENT_ASSETS.every(a => (SELECTIONS[a.uuid] || a.suggested) === 'delete');
+  return CURRENT_ASSETS.every(a => (SELECTIONS[a.uuid] || 'keep') === 'delete');
 }
 function currentGroupOverridden() {
   // the group already carries an explicit delete_all override on any member
@@ -1601,7 +1545,7 @@ async function closeLibrary() {
   try {
     await fetch('/api/library', {method: 'DELETE'});
   } catch (e) { /* offline */ }
-  SELECTIONS = {}; OVERRIDES = {}; SUGGESTED = {}; UNDO_STACK = [];
+  SELECTIONS = {}; OVERRIDES = {}; UNDO_STACK = [];
   VERIFIED = new Set(); REVIEW = null; REVIEW_LOADED = false;
   ANALYSIS_PRESENT = false;
   document.getElementById('settings-card').style.display = 'none';
@@ -1637,7 +1581,7 @@ async function applySettings() {
     }),
   });
   if (confirm('Settings changed — rescan the library to re-group?')) {
-    SELECTIONS = {}; OVERRIDES = {}; SUGGESTED = {}; UNDO_STACK = [];
+    SELECTIONS = {}; OVERRIDES = {}; UNDO_STACK = [];
     VERIFIED = new Set();   // the analysis is about to change — start over
     REVIEW = null; REVIEW_LOADED = false;
     document.getElementById('scan').disabled = true;
@@ -1664,13 +1608,13 @@ function prevGroup() {
 // current image, Enter marks the group reviewed and advances.  Left/right
 // move through the group so two near-identical shots can be compared.
 let REVIEW_MODE = false;
-let REVIEW_QUEUE = [];     // [{uuid, suggested}] for the current group
+let REVIEW_QUEUE = [];     // [{uuid}] for the current group
 let REVIEW_POS = 0;
 
 function enterReviewMode() {
   if (!CURRENT_GROUP || !CURRENT_ASSETS.length) return;
   REVIEW_MODE = true;
-  REVIEW_QUEUE = CURRENT_ASSETS.map(a => ({uuid: a.uuid, suggested: a.suggested}));
+  REVIEW_QUEUE = CURRENT_ASSETS.map(a => ({uuid: a.uuid}));
   REVIEW_POS = 0;
   document.getElementById('review-mode').classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -1704,7 +1648,7 @@ function renderReviewImage() {
   }
   title.textContent = (CURRENT_GROUP || '').slice(0, 12) + ' · ' + (REVIEW_POS + 1) + ' of ' + REVIEW_QUEUE.length;
   pos.textContent = '';
-  const choice = SELECTIONS[cur.uuid] || cur.suggested;
+  const choice = SELECTIONS[cur.uuid] || 'keep';
   keep.style.display = choice === 'keep' ? '' : 'none';
   del.style.display = choice === 'delete' ? '' : 'none';
   prev.disabled = REVIEW_POS <= 0;
@@ -1715,7 +1659,7 @@ function renderReviewImage() {
 function rmToggle() {
   if (!REVIEW_MODE || !REVIEW_QUEUE.length) return;
   const cur = REVIEW_QUEUE[REVIEW_POS].uuid;
-  const current = SELECTIONS[cur] || REVIEW_QUEUE[REVIEW_POS].suggested || 'keep';
+  const current = SELECTIONS[cur] || 'keep';
   const snapshot = Object.assign({}, SELECTIONS);
   SELECTIONS[cur] = current === 'keep' ? 'delete' : 'keep';
   schedulePersistReview();
