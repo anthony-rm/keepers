@@ -7,38 +7,38 @@
 <style>
   :root {
     color-scheme: light;
-    /* palette */
-    --bg: #f4f2ee;                 /* warm gallery canvas */
+    /* palette — neutral, Apple-style surfaces */
+    --bg: #f5f5f7;                 /* the app canvas: a cool light grey */
     --surface: #ffffff;
-    --surface-2: #fbfaf7;
-    --fg: #211d17;                 /* warm near-black */
-    --fg-muted: #857e71;
-    --fg-faint: #b3ac9e;
-    --line: #e5e0d5;
-    --line-strong: #d8d1c2;
+    --surface-2: #fafafa;
+    --fg: #1d1d1f;                 /* Apple's near-black */
+    --fg-muted: #6e6e73;
+    --fg-faint: #a1a1a6;
+    --line: #e5e5ea;
+    --line-strong: #d2d2d7;
 
-    --keep: #2f8a54;               /* calm green — safe */
-    --keep-bg: #e8f4ec;
-    --del: #b97a1e;                /* amber — engine suggests this is the loser */
-    --del-bg: #fbf0dd;
-    --protect: #5b4bc9;            /* indigo — handle with care */
-    --protect-bg: #eeeafb;
-    --video: #1f7a8c;              /* teal — never ranked, kept by default */
-    --video-bg: #e3f2f5;
-    --danger: #cf3a2d;             /* a single deliberate moment of red */
-    --danger-bg: #fbeae8;
-    --accent: #8a5a24;             /* bronze — the app's accent */
-    --accent-bg: #f6eee0;
+    --keep: #248a3d;               /* green — a photo that stays */
+    --keep-bg: #e8f6ec;
+    --del: #d70015;                /* red — a photo marked for deletion */
+    --del-bg: #fdecee;
+    --protect: #5e5ce6;            /* indigo — handle with care */
+    --protect-bg: #eeedfd;
+    --video: #0a84c4;
+    --video-bg: #e4f4fc;
+    --danger: #d70015;             /* a single deliberate moment of red */
+    --danger-bg: #fdecee;
+    --accent: #0071e3;             /* Apple's blue */
+    --accent-bg: #e8f2fe;
 
-    --sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    --serif: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+    --serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 28px; --s7: 40px;
     --r-sm: 10px; --r-md: 14px; --r-lg: 20px;
-    --shadow-sm: 0 1px 2px rgba(33,29,23,.06), 0 1px 3px rgba(33,29,23,.05);
-    --shadow-md: 0 4px 16px rgba(33,29,23,.08), 0 2px 6px rgba(33,29,23,.05);
-    --shadow-lg: 0 18px 48px rgba(33,29,23,.18), 0 6px 16px rgba(33,29,23,.10);
+    --shadow-sm: 0 1px 2px rgba(0,0,0,.05), 0 1px 3px rgba(0,0,0,.04);
+    --shadow-md: 0 4px 16px rgba(0,0,0,.07), 0 2px 6px rgba(0,0,0,.04);
+    --shadow-lg: 0 18px 48px rgba(0,0,0,.16), 0 6px 16px rgba(0,0,0,.08);
     --ease: cubic-bezier(.4,0,.2,1);
   }
   * { box-sizing: border-box; }
@@ -54,7 +54,7 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  ::selection { background: #e6dcc8; }
+  ::selection { background: #d3e5fb; }
 
   /* keyboard focus: never rely on the browser's default outline alone */
   [tabindex="0"]:focus-visible, button:focus-visible, a:focus-visible,
@@ -142,15 +142,27 @@
   .faint { color: var(--fg-faint); }
 
   /* ---------- onboarding / empty ---------- */
-  .hero {
-    text-align: center; max-width: 560px; margin: 6vh auto 0;
-    display: flex; flex-direction: column; gap: 10px; align-items: center;
+  .setup-inner {
+    text-align: center; max-width: 460px; margin: 18vh auto 0;
+    display: flex; flex-direction: column; gap: 18px; align-items: center;
   }
-  .hero .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
-    text-transform: uppercase; color: var(--accent); font-weight: 600; }
-  .hero h2 { font: 600 30px/1.15 var(--serif); margin: 0; letter-spacing: -.2px; }
-  .hero p { margin: 0; color: var(--fg-muted); font-size: 15px; max-width: 46ch; }
-  .hero .primary { margin-top: 8px; }
+  .setup-line { margin: 0; color: var(--fg-muted); font-size: 15px; }
+  .pick-btn {
+    background: var(--accent); color: #fff; border-color: transparent;
+    font-size: 15px; font-weight: 500; padding: 11px 22px;
+    border-radius: 10px; box-shadow: var(--shadow-sm);
+  }
+  .pick-btn:hover:not(:disabled) { background: #0077ed; border-color: transparent; }
+  .pick-loading {
+    font-size: 13px; color: var(--fg-muted);
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .pick-loading::before {
+    content: ''; width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid var(--line-strong); border-top-color: var(--accent);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   /* ---------- buttons ---------- */
   button { font: 500 14px var(--sans); cursor: pointer; border-radius: 9px;
@@ -162,33 +174,19 @@
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--accent); color: #fff; border-color: transparent;
     box-shadow: var(--shadow-sm); }
-  button.primary:hover:not(:disabled) { background: #7a4e1e; }
+  button.primary:hover:not(:disabled) { background: #0077ed; }
   button.danger { background: var(--danger); color: #fff; border-color: transparent; }
-  button.danger:hover:not(:disabled) { background: #b32f23; }
+  button.danger:hover:not(:disabled) { background: #c4001a; }
   button.ghost { background: transparent; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .row.right { justify-content: flex-end; }
 
-  /* ---------- status / summary rows ---------- */
-  .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 10px; }
-  .stat {
-    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm);
-    padding: 13px 16px; box-shadow: var(--shadow-sm);
-  }
-  .stat .label { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
-    letter-spacing: .08em; color: var(--fg-muted); }
-  .stat .value { font: 600 22px/1.1 var(--serif); margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .stat .sub { font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
-
   /* ---------- progress ---------- */
   .bar { height: 6px; border-radius: 999px; background: var(--line);
     overflow: hidden; }
-  .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, #7a4e1e, #b97a1e);
+  .bar > div { height: 100%; width: 0%; background: var(--accent);
     transition: width .4s var(--ease); border-radius: 999px; }
   .msg { font-size: 13px; color: var(--fg-muted); margin-top: 8px; }
-  .phase-tag { font-family: var(--mono); font-size: 11px; text-transform: uppercase;
-    letter-spacing: .07em; padding: 2px 9px; border-radius: 999px; background: var(--accent-bg);
-    color: var(--accent); font-weight: 600; }
 
   /* ---------- review toolbar ---------- */
   .toolbar {
@@ -202,11 +200,24 @@
   /* ---------- plan summary ---------- */
   .planbar {
     display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
-    padding: 12px 18px; box-shadow: var(--shadow-sm);
+    padding: 2px 0 6px;
   }
-  .planbar .tally { display: flex; gap: 18px; margin-right: auto; }
-  .planbar .tally .n { font-size: 13px; color: var(--fg-muted); }
+  .plan-note { font-size: 13px; color: var(--fg-muted); }
+  .plan-note.warn { color: var(--danger); }
+  .commit-note { margin: 0 0 18px; font-size: 12.5px; }
+  .commit-done {
+    display: flex; align-items: flex-start; gap: 12px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r-md); padding: 16px 18px; margin-bottom: 18px;
+    box-shadow: var(--shadow-sm);
+  }
+  .commit-done-check {
+    flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--keep-bg); color: var(--keep);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700;
+  }
+  .commit-done b { font-weight: 600; }
   .planbar .tally .n b { font: 700 17px/1 var(--serif); color: var(--fg); margin-right: 4px; font-variant-numeric: tabular-nums; }
   .planbar .tally .n.del b { color: var(--del); }
   .planbar .tally .n.keep b { color: var(--keep); }
@@ -259,39 +270,39 @@
   /* ---------- detail view ---------- */
   #detail { animation: rise .28s var(--ease); }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .detail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; flex-wrap: wrap; }
-  .detail-head h3 { font: 600 19px/1.2 var(--serif); margin: 0; letter-spacing: -.1px; }
-  .detail-head .sub { color: var(--fg-muted); font-size: 13px; }
-  .close-x { margin-left: auto; padding: 6px 10px; font-size: 13px; }
-  #detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 12px; margin-top: 10px; }
+  #detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px,1fr)); gap: 12px; margin-top: 10px; }
   .cell {
-    border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+    border: 1.5px solid transparent; border-radius: var(--r-sm); background: var(--surface-2);
     overflow: hidden; cursor: pointer; padding: 0;
     display: flex; flex-direction: column; transition: all .16s var(--ease);
     box-shadow: var(--shadow-sm);
   }
   .cell:hover { box-shadow: var(--shadow-md); }
-  .cell .cell-thumb { height: 150px; background: #1d1a15; overflow: hidden;
+  .cell .cell-thumb { height: 150px; background: #1c1c1e; overflow: hidden;
     display: flex; align-items: center; justify-content: center; position: relative; }
   .cell .cell-thumb img { max-width: 100%; max-height: 150px; object-fit: contain; display: block; }
   .cell .cell-thumb .no-preview { color: rgba(255,255,255,.4); font-size: 11px; }
-  .cell .cell-body { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
-  .cell .verdict { margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 8px;
-    border-top: 1px solid var(--line); }
-  .cell .verdict .tag { font-family: var(--mono); font-size: 10px; font-weight: 700;
-    letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; }
-  .cell .verdict .tag.keep { background: var(--keep-bg); color: var(--keep); }
-  .cell .verdict .tag.del { background: var(--del-bg); color: var(--del); }
-  .cell.keep { border-color: var(--keep); box-shadow: 0 0 0 1px var(--keep) inset, var(--shadow-sm); }
-  .cell.delete { border-color: var(--del); background: color-mix(in srgb, var(--del-bg) 22%, #fff); }
+  /* Photos to keep are unmarked — no badge, no border.  Only a photo marked
+     for deletion shows the red mark, so the eye goes straight to the choice. */
+  .cell .cell-mark {
+    position: absolute; top: 8px; left: 8px; z-index: 2;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--del); color: #fff;
+    display: none; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+  .cell.delete { border-color: var(--del); background: var(--surface); }
+  .cell.delete .cell-mark { display: inline-flex; }
   .cell .prot-chip { position: absolute; bottom: 8px; left: 8px; z-index: 2; }
   .cell .cell-view {
     position: absolute; top: 8px; right: 8px; z-index: 2;
     padding: 5px 9px; font-size: 13px; line-height: 1;
-    background: rgba(0,0,0,.55); color: #fff; border-color: transparent;
+    background: rgba(0,0,0,.45); color: #fff; border-color: transparent;
     border-radius: 7px; backdrop-filter: blur(4px);
   }
-  .cell .cell-view:hover { background: rgba(0,0,0,.75); }
+  .cell .cell-view:hover { background: rgba(0,0,0,.7); }
+  .cell.delete .cell-view { top: 8px; right: 8px; }
 
   /* ---------- commit modal ---------- */
   .overlay {
@@ -334,25 +345,24 @@
      scan page with a clear loading animation, then the fullscreen review. */
   #scan-view { display: none; }
   #review-view { display: none; }
-  .scan-page { max-width: 560px; margin: 8vh auto; text-align: center; }
-  .scan-page .card { padding: 44px 36px; }
-  .scan-spinner {
-    width: 54px; height: 54px; margin: 0 auto 22px; border-radius: 50%;
-    border: 4px solid var(--line-strong);
+  .scan-page { max-width: 520px; margin: 12vh auto; text-align: center; }
+  .scan-page .card { padding: 40px 34px; }
+  .scan-page .scan-row {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    margin-bottom: 20px;
+  }
+  .scan-page .scan-spinner {
+    width: 20px; height: 20px; border-radius: 50%;
+    border: 2.5px solid var(--line-strong);
     border-top-color: var(--accent);
     animation: spin 0.9s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .scan-page h3 { font: 600 22px/1.2 var(--serif); margin: 0 0 6px; }
-  .scan-page .scan-msg { color: var(--fg-muted); font-size: 14.5px; margin: 0 0 18px; min-height: 1.4em; }
-  .scan-page .bar { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-  .scan-page .bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #b9824a); border-radius: 999px; transition: width .4s var(--ease); }
-  .scan-page .scan-meta { display: block; margin: 14px auto 0; color: var(--fg-faint); font-size: 12.5px; }
+  .scan-page .scan-title { font: 600 19px/1.3 var(--sans); margin: 0; letter-spacing: -.1px; }
+  .scan-page .scan-msg { color: var(--fg-muted); font-size: 14px; margin: 14px 0 0; min-height: 1.4em; }
+  .scan-page .bar { height: 5px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .scan-page .bar > div { height: 100%; width: 0%; background: var(--accent); border-radius: 999px; transition: width .4s var(--ease); }
   .scan-page .scan-err { color: var(--danger); font-size: 13px; margin: 14px auto 0; display: none; }
-  .scan-done-card { text-align: center; }
-  .scan-done-card .check { font-size: 44px; margin-bottom: 10px; }
-  .scan-done-card h3 { font: 600 20px var(--serif); margin: 0 0 6px; }
-  .scan-done-card p { color: var(--fg-muted); margin: 0 auto; max-width: 42ch; font-size: 14px; }
 
   /* ---------- working view: space the three cards apart ---------- */
   #working-view { display: flex; flex-direction: column; gap: var(--s6); }
@@ -369,15 +379,13 @@
     display: flex; align-items: center; gap: 16px; padding: 12px 24px;
     background: rgba(0,0,0,.55); backdrop-filter: blur(8px); color: #fff;
   }
-  .review-mode .rm-bar .rm-title { font: 600 16px var(--serif); }
+  .review-mode .rm-bar .rm-title { font: 600 17px/1 var(--sans); }
   .review-mode .rm-bar .rm-pos { font-family: var(--mono); font-size: 13px; opacity: .85; }
   .review-mode .rm-bar .rm-spacer { flex: 1; }
-  .review-mode .rm-bar .rm-keep, .review-mode .rm-bar .rm-del {
+  .review-mode .rm-bar .rm-del {
     font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; padding: 4px 12px; border-radius: 999px;
-    background: rgba(255,255,255,.14); }
-  .review-mode .rm-bar .rm-keep { color: #7fe0a0; }
-  .review-mode .rm-bar .rm-del { color: #ffbd7a; }
+    background: rgba(255,255,255,.14); color: #ff9a8a; }
   .review-mode .rm-stage { flex: 1; position: relative; overflow: hidden;
     display: flex; align-items: center; justify-content: center; }
   .review-mode .rm-stage img { max-width: 96vw; max-height: 92vh; object-fit: contain;
@@ -436,18 +444,18 @@
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #1b1814; --surface: #221e19; --surface-2: #2a2520;
-      --fg: #eee9df; --fg-muted: #a49b8b; --fg-faint: #6f675b;
-      --line: #322c25; --line-strong: #453c32;
-      --keep: #67d096; --keep-bg: #16301f;
-      --del: #e3a13f; --del-bg: #3a2c16;
-      --protect: #a99bff; --protect-bg: #241f3f;
-      --video: #57c3d8; --video-bg: #12313a;
-      --danger: #ff6b5e; --danger-bg: #3a1c18;
-      --accent: #d9a25e; --accent-bg: #362915;
-      --shadow-sm: 0 1px 2px rgba(0,0,0,.4);
-      --shadow-md: 0 6px 20px rgba(0,0,0,.5);
-      --shadow-lg: 0 20px 52px rgba(0,0,0,.6);
+      --bg: #000000; --surface: #1c1c1e; --surface-2: #2c2c2e;
+      --fg: #f5f5f7; --fg-muted: #a1a1a6; --fg-faint: #6e6e73;
+      --line: #38383a; --line-strong: #48484a;
+      --keep: #30d158; --keep-bg: #16301f;
+      --del: #ff453a; --del-bg: #3a1c18;
+      --protect: #5e5ce6; --protect-bg: #241f3f;
+      --video: #0a84c4; --video-bg: #12313a;
+      --danger: #ff453a; --danger-bg: #3a1c18;
+      --accent: #0a84ff; --accent-bg: #1a2c4a;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,.5);
+      --shadow-md: 0 6px 20px rgba(0,0,0,.6);
+      --shadow-lg: 0 20px 52px rgba(0,0,0,.7);
     }
     ::selection { background: #4a3a20; }
     header, footer { background: color-mix(in srgb, var(--bg) 86%, #000); }
@@ -457,37 +465,16 @@
 </head>
 <body>
 
-<header>
-  <div class="brand">
-    <div class="brand-mark" aria-hidden="true"></div>
-    <h1>Keepers</h1>
-    <span class="tagline">Find the one worth keeping.</span>
-  </div>
-  <div class="topbar-actions">
-    <span class="pill" id="state"><span class="dot"></span>connecting…</span>
-    <button id="menu-btn" class="menu-btn" aria-label="Menu" aria-expanded="false"
-            onclick="toggleMenu()" title="Menu">⋮</button>
-  </div>
-  <div class="dropdown" id="menu" hidden>
-    <button onclick="pick()">Change library…</button>
-    <button onclick="closeLibrary()">Close library</button>
-    <div class="sep"></div>
-    <button onclick="openSettings()">Grouping sensitivity</button>
-  </div>
-</header>
-
 <main>
 
   <!-- ============ onboarding: choose a library ============ -->
   <div id="setup-view">
-    <div class="hero">
-      <div class="kicker">Photo triage</div>
-      <h2>Every near-duplicate, one decision.</h2>
-      <p>Keepers scans your Photos library and groups bursts of near-identical shots. Your library is never touched — everything happens on a copy, and nothing is deleted until you say so. For each group, <b>you</b> decide which copies to keep.</p>
-      <button class="primary" id="pick" onclick="pick()">Choose photo library…</button>
-      <span class="pill" id="pick-status" style="display:none">copying the database (~10 s)</span>
+    <div class="setup-inner">
+      <p class="setup-line">Pick a Photos library. Choose what to keep, and delete the rest.</p>
+      <button class="pick-btn" onclick="pick()">Choose photo library…</button>
+      <span class="pick-loading" id="pick-status" style="display:none">Opening your library…</span>
+      <p class="err" id="library-error" style="display:none"></p>
     </div>
-    <p class="err" id="library-error" style="display:none; text-align:center"></p>
   </div>
 
   <!-- ============ the working views ============ -->
@@ -498,57 +485,48 @@
          with a clear loading animation, not a button buried in a stack. -->
     <div id="scan-view" class="scan-page">
       <div class="card" id="scan-progress-card">
-        <div class="scan-spinner" id="scan-spinner" aria-hidden="true"></div>
-        <h3 id="scan-title">Scanning your library</h3>
-        <p class="scan-msg" id="scan-message">Copying the database…</p>
-        <div class="bar"><div id="scanfill"></div></div>
-        <span class="scan-meta" id="scan-meta"></span>
-        <p class="scan-err" id="scan-error"></p>
-      </div>
-      <div class="card scan-done-card" id="scan-done" style="display:none; margin-top:18px">
-        <div class="check" aria-hidden="true">✓</div>
-        <h3 id="scan-done-title">Scan complete</h3>
-        <p class="muted" id="scan-done-msg"></p>
-        <div class="row" style="justify-content:center; margin-top:18px">
-          <button class="primary" id="scan-enter-review" onclick="enterReviewFromScan()">Enter review</button>
+        <div class="scan-row">
+          <span class="scan-spinner" id="scan-spinner" aria-hidden="true"></span>
+          <span class="scan-title" id="scan-title">Scanning your library</span>
         </div>
+        <div class="bar"><div id="scanfill"></div></div>
+        <p class="scan-msg" id="scan-message">Scanning your library…</p>
+        <p class="scan-err" id="scan-error"></p>
       </div>
     </div>
 
     <!-- ============ Menu 3: the review page ============ -->
     <div id="review-view">
-    <div class="card">
-      <p class="section-label">Library</p>
-      <div class="row">
-        <div style="margin-right:auto">
-          <div style="font:600 16px var(--serif)" id="library">No library selected yet.</div>
-          <div class="muted" style="font-size:12.5px;margin-top:2px">Originals are read only — deletions go to Recently Deleted, recoverable for 30 days.</div>
-        </div>
+      <div class="row" style="align-items:center">
+        <div style="font:600 16px var(--sans); margin-right:auto" id="library">No library selected yet.</div>
         <button id="pick-again" class="ghost" onclick="pick()">Change…</button>
       </div>
-      <div id="summary" style="margin-top:14px"></div>
-    </div>
 
     <div id="review">
+      <div id="commit-result" style="display:none"></div>
       <div class="planbar">
-        <div class="tally">
-          <span class="n del"><b id="plan-delete">0</b>to delete</span>
-          <span class="n keep"><b id="plan-keep">0</b>kept</span>
-          <span class="n" id="plan-block-wrap" style="display:none"><b id="plan-block" class="err">0</b>blocked</span>
-          <span class="n"><b id="plan-bytes">—</b><span class="faint" style="font-size:12px">recoverable</span></span>
-        </div>
-        <button id="commit" class="primary" onclick="openCommit()" disabled>Review &amp; commit…</button>
+        <span class="plan-note" id="plan-note"></span>
+        <span style="flex:1"></span>
+        <button id="commit" class="primary" onclick="commitNow()" disabled>Delete marked photos</button>
       </div>
+      <p class="faint commit-note">Deleted photos go to Recently Deleted — you can restore them for 30 days.</p>
 
       <div class="toolbar" style="margin-top:22px">
-        <p class="section-label" style="margin:0">Review queue</p>
         <span class="hint" id="review-pos">0</span><span class="hint faint">of</span><span class="hint" id="review-total">0</span>
         <span style="flex:1"></span>
         <button id="unselect-all" class="ghost" onclick="unselAll()" disabled title="Unselect every image in this group">Unselect</button>
-        <button id="prev-group" class="ghost" onclick="prevGroup()">← Prev</button>
-        <button id="mark-reviewed" class="primary" onclick="markReviewed()">Mark reviewed & next →</button>
-        <button id="next-group" class="ghost" onclick="nextGroup()">Next →</button>
-        <button id="review-mode-btn" class="ghost" onclick="enterReviewMode()" title="Fullscreen review mode (Space / Enter / arrows)">⤢ Review</button>
+        <button id="prev-group" class="ghost" onclick="prevGroup()" title="Previous group">←</button>
+        <button id="mark-reviewed" class="primary" onclick="markReviewed()">Next →</button>
+        <button id="next-group" class="ghost" onclick="nextGroup()" title="Next group">→</button>
+        <button id="review-mode-btn" class="ghost" onclick="enterReviewMode()" title="Fullscreen review mode (Space / Enter / arrows)" aria-label="Fullscreen review">⤢</button>
+        <button id="menu-btn" class="menu-btn" aria-label="Menu" aria-expanded="false"
+                onclick="toggleMenu()" title="Menu">⋮</button>
+        <div class="dropdown" id="menu" hidden>
+          <button onclick="pick()">Change library…</button>
+          <button onclick="closeLibrary()">Close library</button>
+          <div class="sep"></div>
+          <button onclick="openSettings()">Tuning</button>
+        </div>
       </div>
 
       <div id="review-notice" style="display:none"></div>
@@ -557,22 +535,21 @@
         <div class="card" style="text-align:center; padding:36px">
           <div style="font-size:40px; margin-bottom:10px" aria-hidden="true">✓</div>
           <h3 style="font:600 19px var(--serif); margin:0 0 6px">All groups reviewed</h3>
-          <p class="muted" style="margin:0 auto; max-width:44ch">You've reviewed all <b class="done-count">0</b> candidate groups. Check the summary above, then commit.</p>
+          <p class="muted" style="margin:0 auto; max-width:44ch">You've reviewed every group. Check the tally above, then commit.</p>
           <div class="row" style="justify-content:center; margin-top:18px">
             <button onclick="restartReview()">Review again from the start</button>
           </div>
         </div>
       </div>
-      <p class="faint" style="font-size:12px; margin:10px 2px 0" id="review-hint">Click a thumbnail to toggle keep / delete · click Unselect to clear the group · ⤢ Review opens fullscreen.</p>
     </div>
 
     <div id="empty-state" style="display:none">
       <div class="card" style="text-align:center; padding:36px">
         <div style="font-size:40px; margin-bottom:10px" aria-hidden="true">✦</div>
         <h3 style="font:600 19px var(--serif); margin:0 0 6px">No near-duplicates found</h3>
-        <p class="muted" style="margin:0 auto; max-width:42ch">Your library looks clean — no group of near-identical shots was found with the current settings.</p>
+        <p class="muted" style="margin:0 auto; max-width:42ch">Your library looks clean — no near-identical shots were found.</p>
         <div class="row" style="justify-content:center; margin-top:18px">
-          <button class="primary" id="widen-settings" onclick="widenSettings()">Scan again with wider windows</button>
+          <button class="primary" id="widen-settings" onclick="widenSettings()">Look again more widely</button>
         </div>
       </div>
     </div>
@@ -581,28 +558,28 @@
           <p class="section-label" style="margin:0">
             <button id="settings-toggle" class="ghost" onclick="toggleSettings()"
               style="padding:0 0 6px 0; font:inherit; color:inherit; text-align:left; width:100%; display:flex; align-items:center; gap:7px">
-              ▾ Grouping sensitivity
+              ▾ Tuning
             </button>
           </p>
           <div class="settings-menu" id="settings-menu">
             <div class="row" style="gap:18px; margin-top:12px">
               <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-                Tight window (s)
+                How close in time
                 <input id="tight" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
               </label>
               <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-                Loose window (s)
+                How far apart
                 <input id="loose" type="number" step="1" value="60" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
               </label>
               <label style="font-size:13px; color:var(--fg-muted); display:flex; flex-direction:column; gap:5px">
-                Similarity threshold
+                How alike
                 <input id="phash" type="number" step="1" value="10" style="width:80px; padding:7px 10px; border:1px solid var(--line-strong); border-radius:8px; font:600 14px var(--sans); background:var(--surface); color:var(--fg)">
               </label>
               <div style="align-self:flex-end">
                 <button id="apply-settings" onclick="applySettings()">Apply & rescan</button>
               </div>
             </div>
-            <p class="faint" style="font-size:12px; margin:12px 0 0">Tight window groups shots taken within it as one burst. Loose window chains slower sequences. Similarity threshold is how alike photos must look (perceptual hash) to count as the same shot.</p>
+            <p class="faint" style="font-size:12px; margin:12px 0 0">How close in time groups shots taken in a burst. How far apart chains slower sequences. How alike is how similar two photos must look to count as the same shot.</p>
           </div>
         </div>
 
@@ -620,8 +597,7 @@
     <span class="rm-title" id="rm-title"></span>
     <span class="rm-pos" id="rm-pos"></span>
     <span class="rm-spacer"></span>
-    <span class="rm-keep" id="rm-keep">KEEP</span>
-    <span class="rm-del" id="rm-del" style="display:none">DELETE</span>
+    <span class="rm-del" id="rm-del" style="display:none">MARKED</span>
     <button class="menu-btn" onclick="closeReviewMode()" title="Exit review mode (Esc)">✕</button>
   </div>
   <div class="rm-stage" id="rm-stage">
@@ -643,21 +619,18 @@
   <div class="viewer-meta" id="viewer-meta"></div>
 </div>
 
-<!-- Commit modal: confirm → run → report. Nothing is deleted without an
-     explicit Commit click. Lives outside the working view so it can't be hidden. -->
-<!-- Commit modal: confirm → run → report. Nothing is deleted without an
-     explicit Commit click. Lives outside the working view so it can't be hidden. -->
-<div class="overlay" id="commit-modal" role="dialog" aria-modal="true" aria-labelledby="commit-title">
-  <div class="modal">
+<!-- Reduced-protection gate: shown ONLY when the live verifier is
+     unavailable, so favorites/edited photos cannot be re-checked at delete
+     time.  It asks for an explicit, typed acknowledgement. -->
+<div class="overlay" id="gate-modal" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+  <div class="modal" style="max-width:520px">
     <div class="mhead">
-      <div class="brand-mark" style="width:18px;height:18px;border-radius:6px" aria-hidden="true"></div>
-      <h2 id="commit-title">Confirm deletion</h2>
+      <h2 id="gate-title">Keepers can't double-check your library</h2>
     </div>
-    <div class="mbody" id="commit-body"></div>
+    <div class="mbody" id="gate-body"></div>
     <div class="mfoot">
-      <button onclick="closeCommit()">Cancel</button>
-      <button id="commit-dry" onclick="runCommit('dry_run')">Dry run</button>
-      <button id="commit-run" class="danger" onclick="runCommit('run')">Commit</button>
+      <button onclick="closeGate()">Cancel</button>
+      <button id="gate-run" class="danger" onclick="confirmGate()">Delete anyway</button>
     </div>
   </div>
 </div>
@@ -685,7 +658,7 @@
   </div>
 </div>
 
-<footer>Keepers moves the copies you choose to delete to Recently Deleted through Photos; it never rewrites or removes any other library data. Reduced-protection actions and per-item outcomes are recorded in the deletion log.</footer>
+<footer>Keepers moves the photos you mark to Recently Deleted through Photos. It never rewrites or removes anything else in your library.</footer>
 
 <script>
 let HAVE_LIBRARY = false;
@@ -698,22 +671,22 @@ async function refresh() {
     HAVE_LIBRARY = false;
     ANALYSIS_PRESENT = !!h.analysis_present;
     const stateEl = document.getElementById('state');
-    stateEl.textContent = h.status === 'ok' ? 'ready' : h.status;
-    stateEl.className = 'pill' + (h.status === 'ok' ? ' ok' : '');
+        if (stateEl) {
+          stateEl.textContent = h.status === 'ok' ? 'ready' : h.status;
+          stateEl.className = 'pill' + (h.status === 'ok' ? ' ok' : '');
+        }
     const lib = document.getElementById('library');
     const pickAgain = document.getElementById('pick-again');
     const status = document.getElementById('pick-status');
     const summary = document.getElementById('summary');
     const err = document.getElementById('library-error');
-    const setup = document.getElementById('setup-view');
-    const working = document.getElementById('working-view');
-    summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
+    if (summary) summary.innerHTML = ''; err.style.display = 'none'; err.textContent = '';
 
     if (h.library_state === 'picking') {
       // the copy is in flight — show the scan page with a spinner
-      lib.textContent = h.library_path ? basename(h.library_path) + ' — copying…' : 'picking…';
+      lib.textContent = h.library_path ? basename(h.library_path) + ' — opening…' : 'picking…';
       status.style.display = 'inline';
-      status.textContent = 'copying the database (~10 s)';
+      status.textContent = 'Opening your library…';
       if (pickAgain) pickAgain.disabled = true;
       setup.style.display = 'none'; working.style.display = 'block';
     } else if (h.library_path) {
@@ -721,17 +694,6 @@ async function refresh() {
       HAVE_LIBRARY = true;
       setup.style.display = 'none'; working.style.display = 'block';
       if (pickAgain) pickAgain.disabled = false;
-      const s = h.library_summary;
-      if (s) {
-        summary.innerHTML =
-          '<div class="stat-strip">' +
-          '<div class="stat"><div class="label">Assets</div><div class="value">' + s.asset_count.toLocaleString() + '</div></div>' +
-          '<div class="stat"><div class="label">Database</div><div class="value">' + s.db_size_mb + '</div><div class="sub">MB copy</div></div>' +
-          '<div class="stat"><div class="label">Originals on disk</div><div class="value">' + s.originals_on_disk.toLocaleString() +
-          (s.iCloud_optimized ? ' <span class="warn-text" style="font-size:12px">(iCloud-optimised)</span>' : '') + '</div></div>' +
-          '</div>' +
-          '<p class="faint" style="font-size:12px; margin:12px 0 0; word-break:break-all">' + escapeHtml(h.library_path || '—') + '</p>';
-      }
       if (h.library_error) {
         err.textContent = h.library_error; err.style.display = 'block';
       }
@@ -743,9 +705,9 @@ async function refresh() {
     } else {
       setup.style.display = 'block'; working.style.display = 'none';
       lib.textContent = 'No library selected yet.';
-      // The "copying the database" pill lives in the setup view; a library
-      // that was closed must hide it again, otherwise the stale text lingers
-      // on the onboarding screen.
+      // The loading indicator lives in the setup view; a library that was
+      // closed must hide it again, otherwise the stale text lingers on the
+      // onboarding screen.
       if (status) status.style.display = 'none';
       if (pickAgain) pickAgain.disabled = false;
     }
@@ -755,9 +717,7 @@ async function refresh() {
     // would each guess and the page would flicker off then on per tick.
     refreshScan(h);
     refreshReview(h);
-  } catch (e) {
-    document.getElementById('state').textContent = 'offline';
-  }
+  } catch (e) { /* offline — nothing to display */ }
 }
 async function refreshSettings() {
   try {
@@ -770,16 +730,11 @@ async function refreshSettings() {
 async function refreshScan(h) {
   const view = document.getElementById('scan-view');
   const progressCard = document.getElementById('scan-progress-card');
-  const done = document.getElementById('scan-done');
   const spinner = document.getElementById('scan-spinner');
   const title = document.getElementById('scan-title');
   const msg = document.getElementById('scan-message');
   const fill = document.getElementById('scanfill');
-  const meta = document.getElementById('scan-meta');
   const err = document.getElementById('scan-error');
-  const doneTitle = document.getElementById('scan-done-title');
-  const doneMsg = document.getElementById('scan-done-msg');
-  const enterBtn = document.getElementById('scan-enter-review');
   try {
     const r = await fetch('/api/scan', {cache: 'no-store'});
     const s = await r.json();
@@ -787,11 +742,10 @@ async function refreshScan(h) {
     err.style.display = 'none'; err.textContent = '';
     // A closed library has no scan page to show, even if a stale poll tick
     // arrives.  Without this guard a scan thread that survived the close
-    // would keep the "copying the database" card on screen forever.
+    // would keep the scan card on screen forever.
     const closed = h && h.library_state === 'none' && !h.library_path;
     if (closed) {
       view.style.display = 'none';
-      if (done) done.style.display = 'none';
       if (progressCard) progressCard.style.display = 'none';
       return;
     }
@@ -799,39 +753,29 @@ async function refreshScan(h) {
       // The scan itself is in flight — show only the progress card.
       view.style.display = 'block';
       if (progressCard) progressCard.style.display = 'block';
-      if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = 'inline-block';
-      title.textContent = phaseTitle(s.phase);
-      msg.textContent = s.message || 'Working…';
+      // One calm line, one progress bar.  The phase names ("copying the
+      // database", "reading assets", "grouping near-duplicates", "computing
+      // hashes") are internal jargon — the user never sees them.
+      title.textContent = 'Scanning your library';
+      msg.textContent = 'Scanning your library…';
       fill.style.width = s.percent + '%';
-      if (meta) meta.textContent = '';
-      if (enterBtn) enterBtn.disabled = true;
     } else if (s.phase === 'done') {
-      // Finished: replace the progress card with the completion card.  Both
-      // must never be visible at once — leaving "Scanning / Finishing up…"
-      // under "Scan complete" was the reported glitch.
-      view.style.display = 'block';
+      // The scan is over: replace the scan screen with the review screen.
+      // No "scan complete" card — the review grid IS the confirmation.
+      view.style.display = 'none';
       if (progressCard) progressCard.style.display = 'none';
       if (spinner) spinner.style.display = 'none';
-      const c = s.counts || {};
-      if (done) {
-        done.style.display = 'block';
-        doneTitle.textContent = 'Scan complete';
-        doneMsg.textContent = (c.groups ? c.groups.toLocaleString() + ' candidate groups' : 'No groups') +
-          (c.assets ? ' · ' + c.assets.toLocaleString() + ' assets' : '') + '.';
-        if (enterBtn) enterBtn.disabled = false;
-      }
-      refreshReview(h);
+      document.getElementById('review-view').style.display = 'block';
+      await refreshReview(h);
       stopPoll();   // nothing left to poll — the review grid is loaded
     } else if (s.phase === 'failed') {
       view.style.display = 'block';
       if (progressCard) progressCard.style.display = 'block';
-      if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = 'none';
       title.textContent = 'Scan failed';
       msg.textContent = '';
       err.textContent = s.message; err.style.display = 'block';
-      if (done) done.style.display = 'none';
       stopPoll();   // scan is over — nothing left to poll
     } else {
       // The scan is idle.  Visibility depends on whether the DB copy is still
@@ -840,11 +784,10 @@ async function refreshScan(h) {
       const copying = h && h.library_state === 'picking';
       view.style.display = copying ? 'block' : 'none';
       if (progressCard) progressCard.style.display = copying ? 'block' : 'none';
-      if (done) done.style.display = 'none';
       if (spinner) spinner.style.display = copying ? 'inline-block' : 'none';
       if (copying) {
-        title.textContent = 'Copying the database';
-        msg.textContent = 'copying the database (~10 s)';
+        title.textContent = 'Opening your library';
+        msg.textContent = 'Opening your library…';
       }
     }
     if (s.errors && s.errors.length && s.phase === 'failed') {
@@ -852,14 +795,9 @@ async function refreshScan(h) {
     }
   } catch (e) { /* offline handled by refresh() */ }
 }
-function phaseTitle(phase) {
-  return {copy: 'Copying the database', read: 'Reading assets',
-          group: 'Grouping near-duplicates', hash: 'Computing hashes'}[phase] || 'Working…';
-}
 function enterReviewFromScan() {
   // the scan finished on this page — switch to the review page
   document.getElementById('scan-view').style.display = 'none';
-  document.getElementById('scan-done').style.display = 'none';
   document.getElementById('review-view').style.display = 'block';
   refreshReview();
 }
@@ -1076,22 +1014,10 @@ function updateReviewProgress() {
   if (next) next.disabled = REVIEW.offset >= REVIEW.queue - 1;
 }
 
-// One confidence label per group — High / Medium / Low.  (The old card also
-// drew a separate "probable match" chip that said the same thing; it is gone.)
-function confChip(conf) {
-  const c = (conf || '').toLowerCase();
-  const style = c === 'high'
-    ? 'background:var(--keep-bg); color:var(--keep)'
-    : c === 'low'
-      ? 'background:var(--surface-2); color:var(--fg-muted); border:1px solid var(--line-strong)'
-      : 'background:var(--del-bg); color:var(--del)';
-  const label = c.charAt(0).toUpperCase() + c.slice(1);
-  return '<span class="chip" style="' + style + '">' + label + ' match</span>';
-}
-
 // Render one group inline into #review-group (the review-queue view).
-// Deliberately minimal: the photo, its keep/delete state, and any protection
-// badge.  Filenames, dimensions, file sizes and uuids are not shown — they
+// Deliberately minimal: the photos and nothing else.  No group label, no
+// date, no place, no photo count, no confidence badge, no "reviewed" chip —
+// filenames, dimensions, file sizes and uuids are not shown either.  They
 // carry no decision value and only add noise.
 let CURRENT_ASSETS = [];   // the assets of the group currently rendered
 async function renderGroup(groupId) {
@@ -1101,20 +1027,10 @@ async function renderGroup(groupId) {
   const wrap = document.getElementById('review-group');
   wrap.innerHTML = '';
 
-  const card = document.createElement('div');
-  card.className = 'card';
-  const place = detail.place ? ' · ' + escapeHtml(detail.place) : '';
-  card.innerHTML =
-    '<div class="detail-head">' +
-      confChip(detail.confidence) +
-      '<h3>' + detail.size + ' photo' + (detail.size === 1 ? '' : 's') + '</h3>' +
-      '<span class="muted sub">' + escapeHtml(detail.time || 'Undated') + place + '</span>' +
-      (VERIFIED.has(groupId) ? '<span class="chip keep">✓ reviewed</span>' : '') +
-    '</div>' +
-    '<div id="detail-grid"></div>';
-  wrap.appendChild(card);
+  const grid = document.createElement('div');
+  grid.id = 'detail-grid';
+  wrap.appendChild(grid);
 
-  const grid = card.querySelector('#detail-grid');
   let i = 0;
   for (const a of detail.assets) {
     i += 1;
@@ -1142,18 +1058,18 @@ async function renderGroup(groupId) {
         protLabel(a) + '</span>';
     }
     cell.innerHTML =
-      '<div class="cell-thumb">' + viewBtn + protChip + thumb + '</div>' +
-      '<div class="cell-body">' +
-        '<div class="verdict"><span class="tag keep">keep</span></div>' +
-      '</div>';
-    const label = cell.querySelector('.verdict .tag');
+      '<div class="cell-thumb">' + viewBtn + protChip + thumb +
+      '<span class="cell-mark" aria-hidden="true">✓</span></div>';
     const paint = () => {
-      // no engine suggestion any more: every photo starts neutral (keep)
+      // no engine suggestion any more: every photo starts neutral (keep).
+      // Photos to delete are marked; photos to keep are not.
       const cur = SELECTIONS[a.uuid] || 'keep';
       cell.classList.toggle('delete', cur === 'delete');
       cell.classList.toggle('keep', cur === 'keep');
-      label.className = 'tag ' + (cur === 'delete' ? 'del' : 'keep');
-      label.textContent = cur === 'delete' ? 'delete' : 'keep';
+      cell.setAttribute('aria-label',
+        'Photo ' + i + ' of ' + detail.assets.length +
+        (a.protected ? ', protected: ' + a.protected : '') +
+        ', currently ' + (cur === 'delete' ? 'marked for deletion' : 'kept') + '. Toggle.');
     };
     paint();
     cell.onclick = () => toggleAsset(a.uuid, cell, paint);
@@ -1239,11 +1155,7 @@ function toggleAsset(uuid, cell, paint) {
 
 async function refreshPlanSummary() {
   if (!REVIEW) return;
-  const delEl = document.getElementById('plan-delete');
-  const keepEl = document.getElementById('plan-keep');
-  const blockEl = document.getElementById('plan-block');
-  const blockWrap = document.getElementById('plan-block-wrap');
-  const bytesEl = document.getElementById('plan-bytes');
+  const noteEl = document.getElementById('plan-note');
   const commitBtn = document.getElementById('commit');
   try {
     const res = await fetch('/api/plan', {
@@ -1253,29 +1165,29 @@ async function refreshPlanSummary() {
     });
     const p = await res.json();
     const s = p.summary;
-    delEl.textContent = s.delete_count;
-    keepEl.textContent = s.keep_count;
-    // The recoverable figure comes from each item's file size.  When a
-    // deletion is selected but its size is unknown (an iCloud-only asset the
-    // DB never recorded), estimated_bytes is 0 — show an em dash rather than
-    // the misleading "0 KB".
-    if (s.delete_count > 0 && !s.estimated_bytes) bytesEl.textContent = '—';
-    else bytesEl.textContent = fmtBytes(s.estimated_bytes);
-    if (!p.ok || (s.violations && s.violations.length)) {
-      blockWrap.style.display = 'inline';
-      blockEl.textContent = s.violations.length;
-    } else {
-      blockWrap.style.display = 'none';
+    const n = s.delete_count || 0;
+    const blocked = (s.violations || []).length;
+    // The button carries the exact count; the note says why, in plain words.
+    if (commitBtn) {
+      commitBtn.textContent = n + ' marked photo' + (n === 1 ? '' : 's');
+      commitBtn.disabled = !p.ok || n === 0;
     }
-    updateCommitButton(!p.ok || s.delete_count === 0);
-    if (commitBtn && s.delete_count > 0 && p.ok) {
-      commitBtn.textContent = 'Review & commit · ' + s.delete_count + ' photo' + (s.delete_count === 1 ? '' : 's');
-    } else if (commitBtn) {
-      commitBtn.textContent = 'Review & commit…';
+    if (noteEl) {
+      if (blocked) {
+        noteEl.textContent = blocked + ' photo' + (blocked === 1 ? '' : 's') +
+          ' can\'t be deleted — open ' + (blocked === 1 ? 'it' : 'them') + ' to see why.';
+        noteEl.className = 'plan-note warn';
+      } else if (n) {
+        noteEl.textContent = n + ' photo' + (n === 1 ? '' : 's') + ' marked for deletion.';
+        noteEl.className = 'plan-note';
+      } else {
+        noteEl.textContent = '';
+        noteEl.className = 'plan-note';
+      }
     }
   } catch (e) {
-    delEl.textContent = '—'; keepEl.textContent = '—'; bytesEl.textContent = '—';
-    blockWrap.style.display = 'none';
+    if (noteEl) { noteEl.textContent = ''; noteEl.className = 'plan-note'; }
+    if (commitBtn) commitBtn.disabled = true;
   }
 }
 
@@ -1353,13 +1265,22 @@ async function restartReview() {
   await refreshReview();
 }
 
-// -- commit ------------------------------------------------------------
-async function openCommit() {
-  const modal = document.getElementById('commit-modal');
-  const body = document.getElementById('commit-body');
-  document.getElementById('commit-title').textContent = 'Confirm deletion';
-  body.innerHTML = '<p class="muted">Checking the plan…</p>';
-  modal.classList.add('open');
+// -- commit -------------------------------------------------------------
+// The commit is a single button: "Delete N marked photos".  There is no
+// confirmation step in the normal path — the photos land in Recently Deleted
+// and stay recoverable for 30 days, which is the safety net we describe once,
+// quietly, under the button.
+//
+// The one exception is the degraded-environment gate: when the live verifier
+// is unavailable Keepers cannot re-check favourites and edited photos at
+// delete time, so that case still asks for an explicit typed acknowledgement.
+async function commitNow() {
+  const out = document.getElementById('commit-result');
+  const btn = document.getElementById('commit');
+  if (!btn || btn.disabled || COMMIT_IN_FLIGHT) return;
+  COMMIT_IN_FLIGHT = true;
+  btn.disabled = true;
+  if (out) { out.style.display = 'block'; out.innerHTML = '<p class="muted">Checking…</p>'; }
   try {
     const res = await fetch('/api/commit', {
       method: 'POST',
@@ -1367,119 +1288,140 @@ async function openCommit() {
       body: JSON.stringify({action: 'confirm', selections: SELECTIONS, overrides: OVERRIDES}),
     });
     const c = await res.json();
-    if (c.error) { body.innerHTML = '<p class="err">' + escapeHtml(c.error) + '</p>'; return; }
-    const s = c.summary;
+    if (c.error) { showCommitError(c.error); return; }
+    if (!c.plan_ok) {
+      const s = c.summary || {};
+      const v = (s.violations || []).map(x => x.code).filter(Boolean);
+      showCommitError('Some marked photos cannot be deleted' +
+        (v.length ? ': ' + v.join(', ') : '') + '.');
+      return;
+    }
     const verifier = c.verifier || {};
-    const verLine = verifier.ok
-      ? '<div class="callout" style="border-color:var(--keep)"><span style="color:var(--keep)">✓</span> <b>Live re-check available.</b> Favorites, edited and hidden items will be re-verified at commit time.</div>'
-      : '<div class="callout gate">' +
-        '<p><span class="err">✗</span> <b>Delete without re-checking favorites and edited photos — this is recorded.</b></p>' +
-        '<p class="muted" style="font-size:13px">' + escapeHtml(verifier.detail || verifier.reason || '') + '</p>' +
-        '<label style="font-size:13px; display:flex; align-items:flex-start; gap:9px; margin-top:4px"><input type="checkbox" id="reduced-protection" data-gate="1" style="margin-top:3px"> ' +
-        'I understand Keepers will not re-check favorites, edited, or hidden items at commit time.</label>' +
-        '<label style="font-size:13px; display:block; margin-top:8px">To proceed, type <b>i understand</b>: ' +
-        '<input type="text" id="reduced-gate-type" class="gate-input" autocomplete="off"></label>' +
-        '<p class="faint" style="font-size:12px; margin:10px 0 0">This action is recorded in the deletion log at ' +
-        '<code>' + escapeHtml(c.log_path || 'your Keepers data directory (deletion-log.json)') + '</code>.</p>' +
-        '</div>';
-    body.innerHTML =
-      '<div class="big">' +
-        'Move <b class="del-num">' + s.delete_count + '</b> photo' + (s.delete_count === 1 ? '' : 's') +
-        ' to Recently Deleted' +
-        (s.estimated_bytes ? ' (about <b>' + fmtBytes(s.estimated_bytes) + '</b>)' : '') +
-        ' — keep <b>' + s.keep_count + '</b>.</div>' +
-      (s.groups_affected ? '<p class="muted" style="font-size:13px;margin:0">' + s.groups_affected + ' group' + (s.groups_affected === 1 ? '' : 's') + ' affected · library ' + escapeHtml(c.library || '') + '</p>' : '') +
-      (s.violations && s.violations.length ? '<p class="err" style="margin:0;font-size:13px">' + s.violations.length +
-          ' blocked — ' + escapeHtml(s.violations.map(v => v.code).join(', ')) + '</p>' : '') +
-      '<p class="faint" style="font-size:12px;margin:0">Items land in <b>Recently Deleted</b> (30-day recovery). Nothing is removed from your library until you press Commit.</p>' +
-      verLine;
-  } catch (e) { body.innerHTML = '<p class="err">commit confirm failed: ' + escapeHtml(String(e)) + '</p>'; }
+    if (verifier.ok) {
+      await runCommit(false);
+      return;
+    }
+    // degraded environment — ask for an explicit acknowledgement
+    openGate(verifier);
+  } catch (e) {
+    showCommitError('Could not reach Keepers: ' + String(e));
+  } finally {
+    COMMIT_IN_FLIGHT = false;
+  }
 }
 
-async function runCommit(action) {
-  const body = document.getElementById('commit-body');
+function showCommitError(msg) {
+  const out = document.getElementById('commit-result');
+  if (out) { out.style.display = 'block'; out.innerHTML = '<p class="err">' + escapeHtml(msg) + '</p>'; }
+  const btn = document.getElementById('commit');
+  if (btn) btn.disabled = false;
+}
+
+function openGate(verifier) {
+  const modal = document.getElementById('gate-modal');
+  const body = document.getElementById('gate-body');
+  body.innerHTML =
+    '<p class="muted" style="margin:0 0 10px">Keepers can\'t check your library right now, so it can\'t confirm ' +
+    'that favourites and edited photos are safe before deleting.</p>' +
+    '<p class="muted" style="font-size:13px;margin:0 0 12px">' +
+    escapeHtml(verifier.detail || verifier.reason || '') + '</p>' +
+    '<label style="font-size:13px; display:flex; align-items:flex-start; gap:9px">' +
+    '<input type="checkbox" id="reduced-protection" data-gate="1" style="margin-top:3px"> ' +
+    'I understand Keepers will not re-check favourites, edited, or hidden photos before deleting.</label>' +
+    '<label style="font-size:13px; display:block; margin-top:10px">Type <b>i understand</b> to continue: ' +
+    '<input type="text" id="reduced-gate-type" class="gate-input" autocomplete="off"></label>';
+  modal.classList.add('open');
+}
+
+function closeGate() {
+  document.getElementById('gate-modal').classList.remove('open');
+  const btn = document.getElementById('commit');
+  if (btn) btn.disabled = false;
+  const out = document.getElementById('commit-result');
+  if (out) out.style.display = 'none';
+}
+
+// The degraded-environment gate needs an explicit, typed acknowledgement on
+// top of the checkbox — deleting without the re-check is a consequences-gated
+// action, so it must never be one stray click away.
+async function confirmGate() {
+  const body = document.getElementById('gate-body');
   const reducedEl = document.getElementById('reduced-protection');
-  const reduced = reducedEl && reducedEl.checked;
-  if (action === 'run') {
-    const gate = document.getElementById('reduced-gate-type');
-    if (gate && reduced) {
-      // Task 8: an explicit typed acknowledgement is required on top of the
-      // checkbox, because this is a consequences-gated action.
-      if (gate.value.trim().toLowerCase() !== 'i understand') {
-        body.insertAdjacentHTML('beforeend',
-          '<p class="err" style="margin-top:8px">Type "i understand" to confirm you are bypassing the re-check.</p>');
-        return;
-      }
-    }
-    const ok = confirm('Move the selected photos to Recently Deleted? This is reversible for 30 days.');
-    if (!ok) return;
+  const gate = document.getElementById('reduced-gate-type');
+  if (!reducedEl || !reducedEl.checked) {
+    body.insertAdjacentHTML('beforeend',
+      '<p class="err" style="margin-top:8px">Tick the box to continue.</p>');
+    return;
   }
-  body.innerHTML = '<p class="warn-text">' + (action === 'dry_run' ? 'Dry run (nothing deleted)…' : 'Committing… this can take a while.') + '</p>';
-  const dry = document.getElementById('commit-dry'), run = document.getElementById('commit-run');
-  dry.disabled = true; run.disabled = true;
+  if (!gate || gate.value.trim().toLowerCase() !== 'i understand') {
+    body.insertAdjacentHTML('beforeend',
+      '<p class="err" style="margin-top:8px">Type "i understand" to continue.</p>');
+    return;
+  }
+  document.getElementById('gate-modal').classList.remove('open');
+  await runCommit(true);
+}
+
+// Run the deletion.  `reduced` is true only when the user acknowledged the
+// degraded-environment gate.
+async function runCommit(reduced) {
+  const out = document.getElementById('commit-result');
+  const btn = document.getElementById('commit');
   COMMIT_IN_FLIGHT = true;
+  if (btn) btn.disabled = true;
+  if (out) { out.style.display = 'block'; out.innerHTML = '<p class="muted">Deleting…</p>'; }
   try {
     const perItem = {};
     for (const [u, codes] of Object.entries(OVERRIDES)) perItem[u] = codes;
     const res = await fetch('/api/commit', {
       method: 'POST',
       headers: {'content-type': 'application/json'},
-      body: JSON.stringify({action, confirmed: true, selections: SELECTIONS, overrides: OVERRIDES,
-                            per_item_overrides: perItem, reduced_protection: reduced}),
+      body: JSON.stringify({action: 'run', confirmed: true, selections: SELECTIONS, overrides: OVERRIDES,
+                            per_item_overrides: perItem, reduced_protection: !!reduced}),
     });
     const r = await res.json();
     renderCommitReport(r);
   } catch (e) {
-    body.innerHTML = '<p class="err">commit failed: ' + escapeHtml(String(e)) + '</p>';
+    showCommitError('Delete failed: ' + String(e));
   } finally {
-    dry.disabled = false; run.disabled = false;
     COMMIT_IN_FLIGHT = false;
   }
 }
 
 function renderCommitReport(r) {
-  const body = document.getElementById('commit-body');
-  const title = document.getElementById('commit-title');
-  if (r.error) { title.textContent = 'Commit failed'; body.innerHTML = '<p class="err">' + escapeHtml(r.error) + '</p>'; return; }
+  const out = document.getElementById('commit-result');
+  const btn = document.getElementById('commit');
+  if (r.error) { showCommitError(r.error); return; }
   if (r.aborted_reason) {
-    title.textContent = 'Commit aborted';
-    body.innerHTML = '<p class="err"><b>' + escapeHtml(r.aborted_reason) + '</b></p><p>' + escapeHtml(r.abort_detail || '') + '</p>';
+    showCommitError((r.aborted_reason === 'verifier_unavailable'
+      ? 'Keepers can\'t double-check your library, so nothing was deleted.'
+      : 'Nothing was deleted.') + (r.abort_detail ? ' ' + r.abort_detail : ''));
     return;
   }
-  // live progress mid-flight (UX Task 6)
+  // live progress mid-flight
   if (r.progress) {
     const p = r.progress;
-    title.textContent = 'Committing… ' + p.done + ' of ' + p.total + ' batches';
-    body.innerHTML = '<p class="warn-text">' + p.done + ' of ' + p.total + ' batches complete · ' +
-      p.deleted + ' moved to Recently Deleted so far…</p>';
-    if (p.done < p.total) { COMMIT_IN_FLIGHT = true; return; }
+    if (out) {
+      out.style.display = 'block';
+      out.innerHTML = '<p class="muted">Deleting… ' + p.deleted + ' moved so far.</p>';
+    }
+    if (p.done < p.total) { COMMIT_IN_FLIGHT = true; startCommitPoll(); return; }
   }
   COMMIT_IN_FLIGHT = false;
-  title.textContent = (r.deleted_count || 0) + ' photos moved to Recently Deleted';
-  const byOut = {};
-  for (const o of (r.outcomes || [])) byOut[o.outcome] = (byOut[o.outcome] || 0) + 1;
-  const rows = Object.entries(byOut).map(([k, v]) =>
-    '<div class="stat" style="box-shadow:none;background:var(--surface-2)"><div class="label">' + escapeHtml(k) + '</div><div class="value">' + v + '</div></div>').join('');
-  const skipped = (r.outcomes || []).filter(o => o.outcome.startsWith('skipped') || o.outcome === 'dry_run').slice(0, 20);
-  const skipList = skipped.length ? '<p class="faint" style="font-size:12px;margin:0">Per-item: ' +
-    skipped.map(o => escapeHtml(o.uuid.slice(0,8)) + ' → ' + escapeHtml(o.outcome) + (o.detail ? ' (' + escapeHtml(o.detail) + ')' : '')).join(' · ') +
-    (skipped.length === 20 ? ' …' : '') + '</p>' : '';
-  body.innerHTML = '<div class="stat-strip">' + rows + '</div>' +
-    (r.estimated_bytes ? '<p class="muted" style="margin:6px 0 0;font-size:13px">Space freed: <b>' + fmtBytes(r.estimated_bytes) + '</b></p>' : '') +
-    (r.reduced_protection ? '<p class="err" style="margin:6px 0 0;font-size:13px">Reduced protection was used — logged.</p>' : '') +
-    (skipList ? '<div style="margin-top:8px">' + skipList + '</div>' : '');
-  document.getElementById('commit-run').disabled = true;
-}
-
-function closeCommit() {
-  // Task 6: never dismiss the modal while a commit is mid-flight.
-  if (COMMIT_IN_FLIGHT) {
-    document.getElementById('commit-body').innerHTML =
-      '<p class="warn-text">Still committing — it cannot be cancelled mid-flight. This will update as batches complete.</p>';
-    return;
+  const n = r.deleted_count || 0;
+  const skipped = (r.outcomes || []).filter(o => o.outcome && o.outcome.startsWith('skipped'));
+  const skipNote = skipped.length
+    ? ' ' + skipped.length + ' photo' + (skipped.length === 1 ? ' was' : 's were') + ' left alone.'
+    : '';
+  if (out) {
+    out.style.display = 'block';
+    out.innerHTML = '<div class="commit-done">' +
+      '<span class="commit-done-check" aria-hidden="true">✓</span>' +
+      '<div><b>' + n + ' photo' + (n === 1 ? '' : 's') + ' moved to Recently Deleted.</b>' +
+      '<div class="faint" style="font-size:13px">You can restore them for 30 days.' + skipNote + '</div>' +
+      '</div></div>';
   }
-  document.getElementById('commit-modal').classList.remove('open');
-  refreshPlanSummary();
+  if (btn) btn.disabled = true;
 }
 
 // -- delete-all guard ---------------------------------------------------
@@ -1665,7 +1607,6 @@ function renderReviewImage() {
   const empty = document.getElementById('rm-empty');
   const title = document.getElementById('rm-title');
   const pos = document.getElementById('rm-pos');
-  const keep = document.getElementById('rm-keep');
   const del = document.getElementById('rm-del');
   const prev = document.getElementById('rm-prev');
   const next = document.getElementById('rm-next');
@@ -1681,10 +1622,9 @@ function renderReviewImage() {
     empty.style.display = 'none';
     img.onerror = () => { img.style.display = 'none'; empty.style.display = 'block'; empty.textContent = 'Preview unavailable'; };
   }
-  title.textContent = (CURRENT_GROUP || '').slice(0, 12) + ' · ' + (REVIEW_POS + 1) + ' of ' + REVIEW_QUEUE.length;
+  title.textContent = (REVIEW_POS + 1) + ' of ' + REVIEW_QUEUE.length;
   pos.textContent = '';
   const choice = SELECTIONS[cur.uuid] || 'keep';
-  keep.style.display = choice === 'keep' ? '' : 'none';
   del.style.display = choice === 'delete' ? '' : 'none';
   prev.disabled = REVIEW_POS <= 0;
   next.disabled = REVIEW_POS >= REVIEW_QUEUE.length - 1;
@@ -1753,7 +1693,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'u') unselAll();                        // clear the group's choices
   if (e.key === 'Escape') {
     if (document.getElementById('viewer').classList.contains('open')) closeViewer();
-    else if (!COMMIT_IN_FLIGHT) closeCommit();
+    else if (document.getElementById('gate-modal').classList.contains('open')) closeGate();
     else closeMenu();
   }
 });
