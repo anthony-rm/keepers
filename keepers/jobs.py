@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,11 @@ PHASE_GROUP = "group"
 PHASE_HASH = "hash"
 PHASE_DONE = "done"
 PHASE_FAILED = "failed"
+PHASE_CANCELLED = "cancelled"
+
+#: raised inside a scan phase when the user closes the library mid-scan
+class CancelledError(Exception):
+    pass
 
 #: the analysis file name; the review UI and commit flow read from here
 ANALYSIS_FILENAME = "analysis.json"
@@ -90,6 +96,13 @@ class ScanJob:
         self.hasher_factory = hasher_factory
         self.state = ScanState()
         self._hasher: Optional[Hasher] = None
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        """Ask the running scan to stop.  The library was closed while it was
+        in flight; a daemon thread that kept going would resurrect
+        state.scan as running and the UI would keep showing the scan page."""
+        self._cancel.set()
 
     # -- progress --------------------------------------------------------
     def _emit(self, phase: str, percent: float, message: str,
@@ -128,12 +141,17 @@ class ScanJob:
             self._finish()
         except (CopyError, SchemaError, sqlite3.Error, OSError) as exc:
             self._fail(str(exc))
+        except CancelledError:
+            self._emit(PHASE_CANCELLED, 0.0, "Scan cancelled — library closed")
+            self._fail("scan cancelled: the library was closed")
         except Exception as exc:                    # defensive: never lose the UI
             self._fail(f"unexpected error: {type(exc).__name__}: {exc}")
         return self.state
 
     # -- phases ----------------------------------------------------------
     def _copy(self) -> None:
+        if self._cancel.is_set():
+            raise CancelledError("scan cancelled")
         live = self.library / "database" / "Photos.sqlite"
         # resumable: a copy at least as new as the live DB with a drained WAL
         # means nothing changed since the last snapshot — skip the 756 MB copy
@@ -147,6 +165,8 @@ class ScanJob:
 
     def _read(self) -> List[Asset]:
         self._copy()
+        if self._cancel.is_set():
+            raise CancelledError("scan cancelled")
         self._emit(PHASE_READ, 5.0, "Reading the library…")
         reader = AssetReader(self.db_copy, library_path=self.library)
         assets = reader.read_all()
@@ -156,6 +176,8 @@ class ScanJob:
 
     def _group(self, assets: List[Asset],
                hashes: Dict[str, HashResult]) -> GroupingResult:
+        if self._cancel.is_set():
+            raise CancelledError("scan cancelled")
         self._emit(PHASE_GROUP, 76.0, "Grouping by time, bursts and hashes…")
         phashes = {u: r.phash for u, r in hashes.items() if r.phash}
         result = group_assets(assets, self.settings, phashes)
@@ -176,6 +198,8 @@ class ScanJob:
         photos = [a for a in assets if a.is_photo]
 
         def step(done: int, total: int) -> None:
+            if self._cancel.is_set():
+                raise CancelledError("scan cancelled")
             frac = done / max(1, total)
             self._emit(PHASE_HASH, 25.0 + 50.0 * frac,
                        f"Hashing {done}/{total} photos…",
@@ -194,6 +218,8 @@ class ScanJob:
     # -- persist ---------------------------------------------------------
     def _write_analysis(self, assets: List[Asset], result: GroupingResult,
                         hashes: Dict[str, HashResult]) -> None:
+        if self._cancel.is_set():
+            raise CancelledError("scan cancelled")
         self.analysis_path.parent.mkdir(parents=True, exist_ok=True)
 
         # thumbnails: the review UI needs a way to show each asset.  We point

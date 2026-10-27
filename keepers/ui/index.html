@@ -779,6 +779,16 @@ async function refreshScan(h) {
     const s = await r.json();
     SCAN_RUNNING = s.running;
     err.style.display = 'none'; err.textContent = '';
+    // A closed library has no scan page to show, even if a stale poll tick
+    // arrives.  Without this guard a scan thread that survived the close
+    // would keep the "copying the database" card on screen forever.
+    const closed = h && h.library_state === 'none' && !h.library_path;
+    if (closed) {
+      view.style.display = 'none';
+      if (done) done.style.display = 'none';
+      if (spinner) spinner.style.display = 'none';
+      return;
+    }
     if (s.running) {
       // The scan itself is in flight — this function owns the scan page now.
       view.style.display = 'block';
@@ -1554,6 +1564,12 @@ async function closeLibrary() {
   try {
     await fetch('/api/library', {method: 'DELETE'});
   } catch (e) { /* offline */ }
+  // The scan thread is stopped server-side by the DELETE, and the poll
+  // interval must stop here too — otherwise a stale tick would repaint the
+  // scan page long after the library is gone.
+  stopPoll();
+  SCAN_RUNNING = false;
+  SCAN_AUTO_STARTED = false;
   SELECTIONS = {}; OVERRIDES = {}; UNDO_STACK = [];
   VERIFIED = new Set(); REVIEW = null; REVIEW_LOADED = false;
   ANALYSIS_PRESENT = false;

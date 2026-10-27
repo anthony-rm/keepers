@@ -163,6 +163,17 @@ def test_analysis_keeps_the_previous_file_on_failure(lib, tmp_path):
     assert json.loads(marker.read_text()) == {"sentinel": True}
 
 
+def test_cancel_stops_a_scan_that_has_not_started(lib, tmp_path):
+    """Closing the library mid-flight must stop the scan, not leave it
+    running in the background and resurrecting state.scan."""
+    job = _job(lib, tmp_path)
+    job.cancel()
+    state = job.run()
+    # a cancelled scan is over — never 'done' or 'running'
+    assert state.phase in (PHASE_FAILED, "cancelled")
+    assert not state.running
+
+
 def test_asset_records_and_thumbnails_land_in_analysis(lib, tmp_path):
     job = _job(lib, tmp_path)
     job.run()
@@ -227,6 +238,23 @@ def test_scan_start_rejects_concurrent_runs(client, tmp_path):
     state.scan = ScanState(phase="hash")          # force "running"
     res = client[0].post("/api/scan/start")
     assert res.status_code == 409
+
+
+def test_close_library_clears_scan_state(client, tmp_path):
+    """DELETE /api/library must reset the scan so the UI can't keep showing
+    the scan page after the library is closed."""
+    state = _start(client)
+    state.scan_thread.join(timeout=30)
+    # a finished scan is visible on the scan page; closing must clear it
+    assert state.scan.phase == PHASE_DONE
+    res = client[0].delete("/api/library")
+    assert res.status_code == 200
+    body = client[0].get("/api/scan").get_json()
+    assert body["phase"] == "idle"
+    assert body["running"] is False
+    h = client[0].get("/api/health").get_json()
+    assert h["library_state"] == "none"
+    assert h["analysis_present"] is False
 
 
 def test_health_carries_scan_state(client, tmp_path):

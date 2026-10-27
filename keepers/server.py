@@ -103,11 +103,19 @@ class AppState:
         Deletes the DB copy, the analysis and the saved review decisions so a
         fresh pick starts clean — this is the 'close the library' action.
         """
+        # Stop any scan that was running for the old library first: a daemon
+        # thread that keeps calling _scan_progress would otherwise resurrect
+        # state.scan as running and the UI would keep showing the scan page
+        # long after the library is closed.
+        if self.scan_thread is not None and self.scan_thread.is_alive():
+            self.scan_job.cancel() if hasattr(self.scan_job, "cancel") else None
         self.library_path = None
         self.library_summary = None
         self.library_error = None
         self.library_state = "none"
         self.scan = ScanState()
+        self.scan_job = None
+        self.scan_thread = None
         self.review = None
         self.review_mtime = 0.0
         self.commit_state = "none"
