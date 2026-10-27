@@ -848,8 +848,17 @@ function basename(p) { return p.split('/').pop(); }
 async function pick() {
   try {
     SCAN_AUTO_STARTED = false;
-    startPoll();   // a library copy is about to begin — keep polling
-    await pywebview.api.pick_library('');
+    // The native dialog is modal and blocks here for as long as the user
+    // takes to choose.  startPoll() must run AFTER the dialog closes: its
+    // gate check asks /api/scan/running, and that only becomes true once the
+    // pick has been accepted and the DB copy begins.  Calling it before the
+    // dialog would see library_state==='none' and quietly refuse to poll —
+    // which is exactly the "nothing happens for 10s" the user saw.
+    const result = await pywebview.api.pick_library('');
+    if (result && result.ok) {
+      startPoll();   // the copy is now in flight — poll for the spinner
+      refresh();     // reflect the picking state immediately
+    }
   } catch (e) { console.error(e); }
 }
 async function scan() {
