@@ -73,6 +73,21 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: - Sensitivity
+
+    /// The three named sensitivities (plan.md, Decision 6) are the only way
+    /// clustering settings change — no raw numbers ever reach the UI.
+    ///
+    /// Rescan on change: membership is a *function of the settings*, so
+    /// switching modes regroups. When the new grouping's fingerprint happens
+    /// to match the saved session (only possible switching back to a mode
+    /// with an unchanged library), the marks restore; otherwise the fresh
+    /// state stands (the same contract as a library-changed rescan).
+    public func changeSensitivity(to sensitivity: GroupingSettings.Sensitivity) async {
+        guard sensitivity != self.sensitivity, authorization == .granted else { return }
+        await scan(sensitivity: sensitivity)
+    }
+
     public func refreshAuthorizationStatus(_ status: AuthorizationStatus) {
         authorization = status
     }
@@ -127,9 +142,13 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    /// Apply the saved session only when its fingerprint matches this scan.
-    /// A mismatch sets `staleSessionDetected` and the decisions stay unapplied
-    /// — the same contract as review.py's stale analysis handling.
+    /// Apply the saved session only when it matches this scan *and* the
+    /// library itself has not changed since the session was saved. Two
+    /// independent gates, both fail-closed:
+    ///  - fingerprint — this analysis is the one the decisions belong to;
+    ///  - PhotoKit change token — nothing at all touched the library since.
+    /// Either mismatch sets `staleSessionDetected`; decisions are never
+    /// silently applied.
     private func restoreSessionIfFresh(result: GroupingResult,
                                        settings: GroupingSettings,
                                        assetIdentifiers: [String]) {
@@ -139,6 +158,10 @@ public final class AppModel: ObservableObject {
         staleSessionDetected = false
 
         guard let saved = try? store.load() else { return }
+        if !LibraryChangeGate.isUnchanged(since: saved.libraryChangeToken) {
+            staleSessionDetected = true
+            return
+        }
         let current = SessionFingerprint(
             settings: settings,
             groups: result.groups,
@@ -362,8 +385,21 @@ public final class AppModel: ObservableObject {
             fingerprint: fingerprint.value,
             sensitivity: sensitivity.rawValue,
             selections: selections,
-            reviewedGroupKeys: reviewedGroupKeys.sorted()
+            reviewedGroupKeys: reviewedGroupKeys.sorted(),
+            libraryChangeToken: LibraryChangeGate.captureToken()
         )
         try? store.save(state)
+    }
+}
+
+extension GroupingSettings.Sensitivity {
+    /// The three user-facing names (plan.md, Decision 6). These words are the
+    /// whole settings surface — no numbers, no panel.
+    public var displayName: String {
+        switch self {
+        case .closer: return "Look closer"
+        case .normal: return "Normal"
+        case .wider: return "Look wider"
+        }
     }
 }

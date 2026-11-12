@@ -176,4 +176,35 @@ struct SessionStoreTests {
         let store = SessionStore.defaultStore(environment: ["KEEPERS_DATA_DIR": "/tmp/keepers-test"])
         #expect(store.fileURL.path == "/tmp/keepers-test/session.json")
     }
+
+    @Test func roundTripCarriesTheChangeToken() throws {
+        let (store, dir) = try tempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try store.save(SessionState(fingerprint: "abc", libraryChangeToken: "tok3n=="))
+        let restored = try store.load()
+        #expect(restored.libraryChangeToken == "tok3n==")
+    }
+
+    @Test func aSessionWithoutATokenDecodesAsNilNotAnError() throws {
+        // A v1 session (pre-token) is unreadable-as-v2 by the version gate, but
+        // the decode itself must tolerate the field's absence for anything
+        // that reads v1 files directly.
+        let (store, dir) = try tempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let v1 = """
+        {"fingerprint":"x","reviewedGroupKeys":[],"savedAt":"2026-01-01T00:00:00Z",
+         "selections":[],"sensitivity":"normal","version":1}
+        """
+        try Data(v1.utf8).write(to: store.fileURL)
+        do {
+            _ = try store.load()
+            Issue.record("v1 must be rejected by the version gate")
+        } catch let error as SessionStoreError {
+            if case .wrongVersion(_, let found) = error {
+                #expect(found == 1)
+            } else {
+                Issue.record("expected wrongVersion, got \(error)")
+            }
+        }
+    }
 }

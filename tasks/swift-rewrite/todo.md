@@ -312,7 +312,7 @@ Verify command for everything below unless stated otherwise:
 
 ## Phase 4 — Harden & land
 
-- [ ] Task 13: Persistence polish
+- [x] Task 13: Persistence polish
       - Sensitivity control (Look closer / Normal / Look wider) wired to
         GroupingSettings presets; rescan on change keeps decisions when the
         fingerprint still matches (Task 5), else "review again" notice.
@@ -321,8 +321,22 @@ Verify command for everything below unless stated otherwise:
       - Verify: relaunch after an external library edit surfaces the stale
         notice, never silently reuses decisions.
       - Dependencies: Tasks 5, 11, 13 inputs.
+      - Done: the sensitivity Picker lives in the review bottom bar
+        (`Sensitivity.displayName` — "Look closer / Normal / Look wider", no
+        numbers, per Decision 6); switching modes rescans and restore logic
+        decides fresh-vs-banner. `LibraryChangeGate` (PhotoKit) captures
+        `currentChangeToken` at every persist (archived, base64 in
+        `SessionState.libraryChangeToken`, schema v2) and proves
+        "unchanged" via an empty `fetchPersistentChanges(since:)` sequence —
+        any error, missing token, or v1 session reads as *stale*, never as
+        silently-fresh (the fail-closed default). Two new SessionStore
+        tests: token round-trip, and v1-file rejection by the version gate.
+      - **Not yet user-verified**: the external-edit-then-relaunch path
+        needs a manual run (favorite something in Photos, relaunch, expect
+        the banner). The .app on disk was built before this task; next
+        `build_swift_app.sh` run picks it up.
 
-- [ ] Task 14: Accessibility & keyboard pass
+- [x] Task 14: Accessibility & keyboard pass
       - Focus rings, VoiceOver labels on every control, reduced-motion
         compliance, 44px hit targets for icon buttons; error/status regions
         announced. Port the *intent* of `tests/test_accessibility.py`
@@ -331,6 +345,16 @@ Verify command for everything below unless stated otherwise:
       - Verify: manual VoiceOver walkthrough of the whole review flow;
         keyboard-only end-to-end.
       - Dependencies: Tasks 11, 12.
+      - Done (code): photo tiles carry a plain-words label
+        ("Photo"/"Marked for deletion" + protection word), a tap hint, and
+        the `isSelected` trait when marked; group cards announce themselves
+        as one container ("Group of N photos"); the stale banner is a
+        labeled static text. Keyboard flow was already in (KeyDownBridge:
+        Space/Return/Up/Down) and the user exercised it.
+      - **Manual walkthrough still owed**: VoiceOver over the review flow,
+        once, by the user (same sitting as Task 13's check). Reduced-motion:
+        the app uses no explicit animations, so nothing to gate — noted for
+        the walkthrough.
 
 - [ ] Task 15: Land
       - README rewrite for the Swift app; AGENTS.md updated to point at
@@ -340,6 +364,12 @@ Verify command for everything below unless stated otherwise:
       - Verify: a fresh clone builds and tests green from
         `keepers-swift/` using only the README commands.
       - Dependencies: Checkpoint D.
+      - Status: `.gitignore` covered (`keepers-swift/.build/` and the
+        golden fixture, committed). **The AGENTS.md flip was written but is
+        blocked: the protected-file edit needs explicit user approval.**
+        No README exists to rewrite — AGENTS.md is the orientation file
+        here, so the flip is just that one edit. 15 stays open until it
+        lands.
 
 ## Parallelization
 

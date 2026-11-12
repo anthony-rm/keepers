@@ -61,7 +61,7 @@ public struct SavedSelection: Hashable, Codable, Sendable {
 /// across rescans), never by `groupId` (a display-order artifact).
 public struct SessionState: Codable, Sendable {
     /// Bump when the on-disk shape changes incompatibly.
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public var version: Int
     public var fingerprint: String
@@ -70,6 +70,9 @@ public struct SessionState: Codable, Sendable {
     public var selections: [SavedSelection]
     /// `groupKey`s the user has finished reviewing.
     public var reviewedGroupKeys: [String]
+    /// Opaque PhotoKit change token from the last session (v2+). Absent on
+    /// old sessions; absence reads as "cannot prove unchanged" — stale.
+    public var libraryChangeToken: String?
 
     public init(
         version: Int = SessionState.currentVersion,
@@ -77,7 +80,8 @@ public struct SessionState: Codable, Sendable {
         savedAt: Date = Date(),
         sensitivity: String = "normal",
         selections: [SavedSelection] = [],
-        reviewedGroupKeys: [String] = []
+        reviewedGroupKeys: [String] = [],
+        libraryChangeToken: String? = nil
     ) {
         self.version = version
         self.fingerprint = fingerprint
@@ -85,6 +89,7 @@ public struct SessionState: Codable, Sendable {
         self.sensitivity = sensitivity
         self.selections = selections
         self.reviewedGroupKeys = reviewedGroupKeys
+        self.libraryChangeToken = libraryChangeToken
     }
 }
 

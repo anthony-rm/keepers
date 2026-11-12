@@ -129,10 +129,28 @@ struct ReviewView: View {
         }
         .background(.yellow.opacity(0.12))
         .onTapGesture { model.dismissStaleNotice() }
+        // VoiceOver announces the notice when it appears (Task 14).
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel("Your library changed. Take another look before deleting.")
     }
 
     private var bottomBar: some View {
         HStack {
+            Picker("View", selection: Binding(
+                get: { model.sensitivity },
+                set: { newValue in
+                    Task { await model.changeSensitivity(to: newValue) }
+                }
+            )) {
+                ForEach([GroupingSettings.Sensitivity.closer,
+                         .normal,
+                         .wider], id: \.self) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(width: 130)
+
             Spacer()
             Button(model.markedCount == 0
                    ? "Review when ready"
@@ -177,6 +195,10 @@ struct GroupCardView: View {
                 .stroke(model.isGroupReviewed(group) ? Color.green.opacity(0.35) : .clear,
                         lineWidth: 1.5)
         )
+        // VoiceOver: the group reads as one collection of choices, not as a
+        // swarm of unlabeled images (Task 14).
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Group of \(group.assetIdentifiers.count) photos")
     }
 }
 
@@ -218,6 +240,29 @@ struct PhotoTileView: View {
                 )
         }
         .buttonStyle(.plain)
+        // Task 14 — every control states its meaning in words:
+        //  - the tile says what it is and what tapping does;
+        //  - the trait updates as the mark changes so VoiceOver hears the
+        //    current state, not a stale one.
+        .accessibilityLabel(Text(alternativeDescription(marked: marked, protected: protected)))
+        .accessibilityHint(Text("Marks this photo for deletion"))
+        .accessibilityAddTraits(marked ? [.isSelected] : [])
+    }
+
+    /// Plain-words description for screen readers: kept photos say "keep",
+    /// marked photos say "marked for deletion", protected ones lead with
+    /// their label. No metadata vocabulary ("asset", "override", "flag").
+    private func alternativeDescription(marked: Bool, protected: String?) -> String {
+        var parts: [String] = []
+        if marked {
+            parts.append("Marked for deletion")
+        } else {
+            parts.append("Photo")
+        }
+        if let label = protected {
+            parts.append(label)
+        }
+        return parts.joined(separator: ", ")
     }
 
     /// The single word the UX contract allows for protection: what the photo
