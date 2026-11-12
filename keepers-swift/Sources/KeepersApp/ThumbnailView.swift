@@ -47,7 +47,12 @@ struct ThumbnailView: View {
         .frame(width: expands ? nil : pointSize,
                height: expands ? nil : pointSize,
                alignment: .center)
-        .onAppear {
+        // `.task(id:)` re-runs whenever the identifier changes — `.onAppear`
+        // would not: SwiftUI reuses this view when compare steps to the next
+        // photo (new identifier, same view identity), so an onAppear-driven
+        // request fired only for the FIRST photo of a group and the rest
+        // rendered at tile resolution (the exact bug reported).
+        .task(id: identifier) {
             ThumbnailCoordinator.shared.request(identifier, pixelSize: pixelRequest)
         }
     }
