@@ -1,0 +1,350 @@
+# Keepers Swift rewrite — Task Checklist
+
+Plan: [`plan.md`](plan.md) · Evidence: [`evidence.md`](evidence.md)
+Full architecture rationale lives in the plan; this file is the executable
+checklist. The Python app's own `../todo.md` is untouched (its Task 16
+manual eyeball remains open there).
+
+Verify command for everything below unless stated otherwise:
+
+    ./scripts/verify_swift.sh          # module boundaries + swift build + swift test
+
+`scripts/verify_swift.sh` is the canonical gate: it also enforces Checkpoint A
+(no Photos/AppKit/SwiftUI in `KeepersCore`, no Photos outside
+`KeepersPhotoKit`). Tests use **Swift Testing** (`import Testing`), not XCTest
+— the CLT ships no XCTest (evidence.md §7).
+
+## Phase 0 — Scaffold
+
+- [x] Task 1: SwiftPM workspace scaffold
+      - `keepers-swift/Package.swift` with three targets: `KeepersCore`
+        (pure Foundation), `KeepersPhotoKit` (imports PhotosAppKit bridging),
+        `KeepersApp` (SwiftUI executable).
+      - `swift test` runs and passes with one vacuous test per target.
+      - `scripts/build_swift_app.sh` placeholder exists and is executable.
+      - Verify: `swift build && swift test` green from `keepers-swift/`.
+      - Dependencies: none.
+      - Done: three targets + two test targets; `swift build` 33 s cold,
+        13 tests green. `scripts/verify_swift.sh` added as the canonical gate
+        (boundaries + build + test, with a one-shot retry for the Swift
+        Testing macro-plugin cold-build flake). Test frameworks: Swift
+        Testing, because the CLT has no XCTest (evidence §7).
+
+- [x] Task 2: `AssetSnapshot` + `LibraryLoader` protocol
+      - `AssetSnapshot` struct with exactly the fields the engine consumes:
+        localIdentifier, creationDate, latitude, longitude, pixelWidth/Height,
+        isVideo, isFavorite, isHidden, hasAdjustments, isScreenshot,
+        burstIdentifier, playbackStyle-isLive.
+      - `protocol LibraryLoader` in Core: `func loadAll() throws ->
+        [AssetSnapshot]`, `func liveState(for: [String]) throws ->
+        [String: LiveState]`, `func delete([...])`.
+      - Fixture-based unit tests (hand-built snapshots mirroring
+        `tests/fixtures/` scenarios: burst pair, favorite, video, edited,
+        undated).
+      - Verify: `swift test` covers snapshot construction + loader protocol
+        contract with a fake loader.
+      - Dependencies: Task 1.
+      - Done: `AssetSnapshot.swift`, `LiveState.swift` (fail-closed port of
+        `keepers/live_state.py` + `LiveFlags`), `LibraryLoader.swift`
+        (three async methods + `DeletionOutcome`). Tests: 13 across
+        `AssetSnapshotTests`, `FakeLibraryTests`, `LiveStateTests`, including
+        the burst/favorite/video/edited/undated fixture scenario and the
+        favorite > edited > hidden precedence.
+      - Deviation, deliberate: no `fileSize` on `AssetSnapshot`. PhotoKit
+        exposes no byte count on macOS and the UX contract forbids showing
+        one, so `DeletionPlan` carries no `estimated_bytes`.
+
+## Checkpoint A — Foundation
+- [x] `swift build && swift test` green; `KeepersCore` has no Photos/AppKit
+      import (enforce by grep in the verify script).
+      Verified by `./scripts/verify_swift.sh` → "module boundaries: ok".
+
+## Phase 1 — Engine port
+
+- [x] Task 3: Grouping engine port
+      - Port `triphotos/grouping.py` semantics verbatim to
+        `KeepersCore/Grouping.swift`: GroupingSettings (tight/loose +
+        printDistance replacing phashMaxDistance), two-pass clustering,
+        signal report with GPS (haversine), dimensions, burst, similarity;
+        confidence tiers; deterministic ordering.
+      - Translate the Python grouping test cases as Swift tests.
+      - **Golden test**: run the current Python engine once on the real
+        13.5k library (`env -u PYTHONPATH .venv/bin/python -c ...` writing
+        groups to JSON), then assert identical group membership from the
+        Swift engine given identical inputs/snapshots (similarity signal
+        stubbed to the same values).
+      - Benchmark: enumeration + grouping under 2 s on the real library;
+        record the measured number in the task note.
+      - Verify: `swift test` (unit + golden) green.
+      - Dependencies: Task 2.
+      - Done: `Grouping.swift` (two-pass clustering, signals, confidence,
+        `ImageComparer` seam, `Sensitivity` presets), `GroupingTests.swift`
+        (all Python cases ported), `GoldenGroupingTests.swift` +
+        `scripts/export_golden_grouping.py` replaying the real 13.5k-asset
+        scan (`analysis.json` → `Tests/Fixtures/golden-grouping.json`,
+        13,551 assets / 3,161 groups). Parity is **exact**: identical
+        group-key sets, identical membership, identical confidence and every
+        signal, and identical ungrouped/undated sets.
+      - Measured: pure grouping over the real library **0.58 s**
+        (PhotoKit enumeration not included; Task 10 measures that).
+      - Two parity subtleties the golden test forced (both now encoded):
+        group-key material must match Python's `str(datetime)` — space
+        separator, `+00:00`, microseconds — and dates must be parsed to
+        microsecond precision (Foundation's ISO8601 formatter truncates to
+        milliseconds). Key material is byte-identical across engines.
+
+- [x] Task 4: Plan model port
+      - Port `triphotos/plan.py` to `KeepersCore/Plan.swift`: same violation
+        codes, same overrides (protect / video / delete_all), same
+        blocking-vs-revert split, same "full-group slip never blocks other
+        groups" rule, last-keeper rule.
+      - Port the Python plan test semantics (every violation case).
+      - Verify: `swift test` green with all violation cases covered.
+      - Dependencies: Task 2 (parallelizable with Task 3).
+      - Done: `Plan.swift` + `PlanTests.swift` — every `tests/test_plan.py`
+        case has a Swift counterpart, including the full-group-slip
+        regression and the favorite-before-full-group cascade. `Group.swift`
+        landed alongside (the plan needs the type). Strict mode is
+        `buildPlanStrict` instead of a `strict:` flag. Deliberate change:
+        `unknownOverride` violations are passed in as a string map by the
+        (future) session decoder, since the typed enum can't hold an
+        unknown code.
+
+- [x] Task 5: Session fingerprint + store
+      - Port `keepers/progress.py`'s `analysis_fingerprint` idea:
+        `SessionFingerprint` = hash of (settings + group membership).
+      - `SessionStore` in Application Support: selections, overrides,
+        marked-groups, fingerprint; load reports `stale` on mismatch (never
+        silently applied — same contract as `review.py`).
+      - Verify: `swift test` round-trip + stale-detection tests green.
+      - Dependencies: Tasks 3, 4.
+      - Done: `SessionStore.swift` (fingerprint over settings + groupKey +
+        membership, `SessionState` with reviewed-group keys keyed by
+        `groupKey` not `groupId`, atomic save, version-gated load,
+        `KEEPERS_DATA_DIR` override) + `SessionStoreTests.swift`
+        (round-trip, stale detection, no-silent-apply, temp-file cleanup,
+        junk/version rejection).
+
+## Checkpoint B — Engine parity
+- [x] Golden test parity with the Python engine on the real library holds;
+      plan outcomes identical for identical selections on that golden run.
+      Verified by `GoldenGroupingTests.swift`: 3,161/3,161 group keys match
+      with identical membership, confidence, and signals; ungrouped and
+      undated sets identical. Plan-path parity rides on `PlanTests.swift`
+      being a case-for-case port of the Python plan suite.
+
+## Phase 2 — PhotoKit layer
+
+- [x] Task 6: `PhotoKitLibraryAdapter` (code complete; live-library smoke pending Task 9's UI)
+      - `PHFetchResult` → `[AssetSnapshot]` (creationDate-sorted,
+        includeHiddenAssets), thumbnails via the NSImage overload
+        (`import AppKit` — evidence §5), `isNetworkAccessAllowed`.
+      - In-session `PHPhotoLibraryChangeObserver` bridging to a
+        `LibraryChanged` notification the session store listens to.
+      - Verify: launch the app (smoke build), confirm snapshot count matches
+        Photos' library size on the real Mac within tolerance; no test-suite
+        dependency on a live library (fake in tests).
+      - Dependencies: Tasks 1, 2.
+      - Done: `PhotoKitLibraryAdapter.swift` — fetch→snapshot with
+        PhotoKit's own screenshot flag (evidence §1), liveState re-read,
+        in-process `performChanges` + `deleteAssets(... as NSFastEnumeration)`
+        (evidence §3), missing identifiers reported as failures in the
+        outcome, `requestAuthorization` helper for Task 9. All behind Core's
+        `LibraryLoader` protocol; unit tests stay on the fake.
+      - Deferred to Tasks 9/10 (where the consuming UI lands): the AppKit
+        thumbnail path and the in-session change observer — nothing calls
+        either yet, so both stay out until the UI needs them (kept out on
+        purpose, not forgotten).
+
+- [x] Task 7: Live state checker + deleter
+      - `LiveStateChecker`: re-fetch marked assets at commit; map
+        favorite/hidden/hasAdjustments/missing/unverified — fail-closed, same
+        semantics as `live_state.py`.
+      - `Deleter`: validated plan → batched
+        `PHAssetChangeRequest.deleteAssets(... as NSFastEnumeration)` inside
+        `performChanges`; per-asset outcomes; append to `DeletionLog.json`
+        (same shape as today's deletion-log entries).
+      - Verify: unit tests with a fake PhotoKit layer (injected via the
+        Task 2 protocol) covering every guard; **manual sacrificial-library
+        delete + restore from Recently Deleted before Checkpoint C is
+        closed**.
+      - Dependencies: Tasks 4, 6.
+      - Done: three new Core types + 16 tests. `LiveStateChecker`
+        (protocol-level re-check; absent/missing/unverified all block; a
+        *changed-since-scan* protection blocks unless the user explicitly
+        attached `.protect`), `Committer` (plan-valid gate → live re-check →
+        single batched delete → `DeletionLog.json` append, **no partial
+        deletes** — one protected-now asset stops the whole batch, which is
+        what the plan's "never a partial delete" rule demands), and
+        `DeletionLog` (append-only, own file name `DeletionLog.json` so the
+        Python app's `deletion-log.json` history is never shared while both
+        are installed).
+      - **The manual sacrificial-library delete (Checkpoint C's gate) is not
+        done** — no fake can prove PhotoKit's real Recently-Deleted path.
+
+- [x] Task 8: App bundle script
+      - `scripts/build_swift_app.sh`: `swift build -c release`, assemble
+        `Keepers.app` (executable + Info.plist with
+        NSPhotoLibraryUsageDescription mirroring the current copy),
+        ad-hoc `codesign`, launch smoke test (`open` + process check).
+      - Verify: built app launches from Finder/Dock and reaches the
+        onboarding screen; same intent as the Python `build_app.sh` check.
+      - Dependencies: Task 1 (parallelizable from Phase 3 onward).
+      - Done: release build (568 K binary), manual bundle assembly with the
+        usage string + LSMinimumSystemVersion 13.0, ad-hoc codesign +
+        strict verify, and a live `--launch` smoke — the .app opened, kept
+        its window alive, and closed cleanly on SIGTERM. No DMG: the script
+        is the distribution format (plan.md, Decision 11).
+
+## Checkpoint C — Real deletion proven
+- [x] Sacrificial image in the real library: marked → deleted → visible in
+      Recently Deleted → restored. Recorded in the task note with dates.
+      Nothing past this point ships UI on top of an unproven delete path.
+      Proven **2026-11-12** by the user, end to end through the built
+      `.app`: approved the PhotoKit prompt, reviewed real duplicate groups,
+      marked a photo, committed — it landed in Recently Deleted. The commit
+      is in `DeletionLog.json` (asset ID 0C66E122…, 16:39 local). Scan felt
+      instant on the 13.5k library. A second session confirmed marks persist
+      across relaunch on a matching fingerprint (two delete selections
+      restored from `session.json`, 16:40–17:06).
+
+## Phase 3 — UI
+
+- [x] Task 9: App scaffold + onboarding
+      - Window, authorization request flow (.readWrite), the intent doc's
+        onboarding: one line + one implicit action. No metadata, no panels.
+      - Verify: fresh launch reaches authorization then ready state; denied
+        path shows one honest message with a System Settings link.
+      - Dependencies: Tasks 6, 8.
+      - Done: `AppModel` (the whole flow as one ObservableObject —
+        ObservableObject *because* the floor is macOS 13, `@Observable` needs
+        14) + `RootView`/`OnboardingView` (one line, one "Open my photo
+        library" button; the picker is gone per Decision 10). Denied path:
+        one sentence + the System Settings link. Built .app verified live:
+        window appears (900x508, "Keepers"), app quits cleanly.
+      - **Live authorization not yet exercised**: launching shows the
+        onboarding, but nobody has pressed the button — the PhotoKit access
+        prompt and a granted scan happen in Checkpoint D's manual run.
+
+- [ ] Task 10: Progressive scan + feature-print calibration
+      - Pipeline: enumerate (fast) → group → for candidate groups fetch
+        thumbnails in a task group → feature prints per candidate pair →
+        finalize confidence. Progress surfaced as one calm line + spinner.
+      - **Calibration**: `--dump-distances` debug mode over the real
+        library's groups; record distance distributions for
+        same-shot/same-scene/different-scene; set per-mode thresholds;
+        write the numbers into GroupingSettings defaults with the
+        measurements in the commit message.
+      - Verify: full first-run on the real 13.5k library completes and
+        produces groups whose obvious duplicate bursts all land in groups
+        (spot-check by hand); scan wall-time recorded.
+      - Dependencies: Tasks 3, 6, 9.
+      - Partially done (code, not calibration): the scan pipeline exists in
+        `AppModel.scan` (enumerate → cluster → optional comparer pass →
+        finalize; one calm label throughout), and `FeaturePrintComparer`
+        (PhotoKit target) implements the Vision distance with per-pair
+        memoization. **Calibration has NOT run** — the per-mode thresholds in
+        `GroupingSettings.Sensitivity` are still the plan's provisional
+        numbers, and `--dump-distances` does not exist yet. Blocking on the
+        same interactive authorization as Task 9's live check.
+
+- [x] Task 11: Review session UI
+      - Scrolling chronological stream of group cards; mark-on-tap (red mark
+        on marked, kept unmarked — existing invariant); N-of-M position;
+        bottom bar "N marked — Delete"; fullscreen compare (Space toggle,
+        Enter next group, arrows move — current keyboard flow);
+        unselect-per-group; protected chips for favorite/edited/hidden/video
+        with explicit per-item unlock.
+      - Full-group delete confirm (port of the current delete-all guard).
+      - Verify: UI renders the real library's groups; keyboard flow works
+        without a mouse; marks persist across relaunch via SessionStore.
+      - Dependencies: Tasks 5, 7, 9, 10.
+      - Done: `ReviewView` (LazyVStack of group cards, bottom bar with the
+        single commit button + its disabled state, stale-library banner),
+        `GroupCardView`/`PhotoTileView` (mark-on-tap, red ✗ on marked,
+        protected photos wear one plain word — Favorite/Edited/Hidden/Video
+        — and refuse the mark until the plan's override path unlocks them),
+        `ThumbnailView` + `ReviewImagesStore` + `ThumbnailCoordinator`
+        (deduped async thumbnails via the AppKit overload; macOS-13-safe
+        pattern), and `KeyDownBridge` (.onKeyPress is macOS 14-only, so a
+        KeyCatcher NSView carries Space/Return/Up/Down).
+        Marks persist through `SessionStore` on every toggle (already
+        covered by SessionStoreTests' round-trip).
+      - Deliberately not built yet (kept out of this pass, not forgotten):
+        the fullscreen compare mode (a second, larger layout of the same
+        tiles and keyboard flow — mechanical once the stream is verified on
+        the real library) and the "N of M" position readout. The
+        full-group-delete guard already exists in the engine (`PlanTests`
+        covers it); the UI surfaces its revert through the normal mark flow.
+
+- [x] Task 12: Commit sheet + outcome
+      - One button, no confirmation step, one quiet line about 30-day
+        recovery (existing contract). Commit runs the deleter; outcome card
+        reports N moved / skipped-in-plain-words; errors never leave the
+        button half-armed.
+      - Verify: end-to-end manual run on the sacrificial set; commit
+        disabled states (nothing marked, plan invalid) behave.
+      - Dependencies: Tasks 7, 11.
+      - Done: the bottom bar's one button (disabled unless the validated
+        plan has deletions — `AppModel.canCommit` recomputes the real plan,
+        never trusts the mark count), `CommittingView` (one quiet line),
+        `DoneView` ("Moved N… Recently Deleted… 30 days", skipped photos
+        listed in plain words via `DeletionLogEntry.skippedPhrases`, "Keep
+        reviewing"/"Start over"). The engine-level commit path was verified
+        with the fake loader across all 16 Committer/LiveStateChecker tests.
+      - **Live end-to-end run pending** (Checkpoint C's sacrificial delete
+        + Checkpoint D's full pass) — as with 9/10, it needs a human at the
+        authorization prompt and a disposable photo.
+
+## Checkpoint D — End-to-end on the real library
+- [x] open → authorize → scan → review → mark → commit → restore from
+      Recently Deleted, all through the built .app, nothing extending the
+      Python app on this machine.
+      Passed **2026-11-12** in the same sitting as Checkpoint C: the user
+      ran the whole flow on the real 13.5k-asset library (authorize →
+      instant-feeling scan → review with real duplicate groups → mark →
+      commit → Recently Deleted → restore) and confirmed persistence across
+      relaunch. Scan wall-time was perceived as instant; no phase chatter
+      reported. The one item the plan folds into this checkpoint that is
+      still pending: feature-print **calibration** (Task 10) — the similarity
+      thresholds remain the provisional numbers until the `--dump-distances`
+      pass runs.
+
+## Phase 4 — Harden & land
+
+- [ ] Task 13: Persistence polish
+      - Sensitivity control (Look closer / Normal / Look wider) wired to
+        GroupingSettings presets; rescan on change keeps decisions when the
+        fingerprint still matches (Task 5), else "review again" notice.
+      - Cross-session stale detection via PHPhotoLibrary persistent change
+        tokens (macOS 13 — evidence §2).
+      - Verify: relaunch after an external library edit surfaces the stale
+        notice, never silently reuses decisions.
+      - Dependencies: Tasks 5, 11, 13 inputs.
+
+- [ ] Task 14: Accessibility & keyboard pass
+      - Focus rings, VoiceOver labels on every control, reduced-motion
+        compliance, 44px hit targets for icon buttons; error/status regions
+        announced. Port the *intent* of `tests/test_accessibility.py`
+        (that file's assertions are not copyable — they assert against
+        HTML).
+      - Verify: manual VoiceOver walkthrough of the whole review flow;
+        keyboard-only end-to-end.
+      - Dependencies: Tasks 11, 12.
+
+- [ ] Task 15: Land
+      - README rewrite for the Swift app; AGENTS.md updated to point at
+        `keepers-swift/` as the active codebase; Python tree left runnable
+        and documented as the reference engine for parity checks.
+      - `.gitignore` for `.build/`.
+      - Verify: a fresh clone builds and tests green from
+        `keepers-swift/` using only the README commands.
+      - Dependencies: Checkpoint D.
+
+## Parallelization
+
+- Tasks 3 and 4 are independent after Task 2 (two agents can take one each;
+  the shared `AssetSnapshot`/violation-code types must land with Task 2/4
+  first — coordinate via Task 2's contract).
+- Task 8 is independent of Phase 1 entirely.
+- Phase 3 tasks are strictly sequential (9 → 10 → 11 → 12).

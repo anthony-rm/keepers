@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Build Keepers.app from the Swift package (tasks/swift-rewrite/todo.md Task 8).
+#
+# Pipeline (plan.md, Decision 11): swift build -c release, assemble the .app
+# by hand (executable + Info.plist), ad-hoc codesign. No Developer ID, no
+# notarization, permanently — this script *is* the distribution format.
+#
+# Usage: scripts/build_swift_app.sh [--launch]
+#   --launch: open the built app after a successful build (smoke test).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PKG_DIR="${ROOT_DIR}/keepers-swift"
+BUILD_DIR="${PKG_DIR}/.build/release"
+DIST_DIR="${ROOT_DIR}/dist"
+APP_PATH="${DIST_DIR}/Keepers.app"
+
+fail() { echo "error: $*" >&2; exit 1; }
+
+# --- release build ----------------------------------------------------------
+# Bounded retry on the known CLT macro-plugin flake (see verify_swift.sh for
+# the signature); a real compile error surfaces in full and stops the script.
+log="$(mktemp -t keepers-swift-release)"
+trap 'rm -f "${log}"' EXIT
+
+build_ok=0
+for attempt in 1 2 3; do
+  if ( cd "${PKG_DIR}" && swift build -c release ) >"${log}" 2>&1; then
+    build_ok=1
+    break
+  fi
+  if grep -q 'TestingMacros.*could not be found' "${log}" && [ "${attempt}" -lt 3 ]; then
+    echo "note: CLT macro-plugin flake (attempt ${attempt}) — retrying"
+    continue
+  fi
+  cat "${log}" >&2
+  fail "swift build -c release failed"
+done
+[ "${build_ok}" -eq 1 ] || fail "swift build -c release failed"
+grep -E 'warning:' "${log}" | grep -v 'ld: warning: search path' || true
+
+BINARY="${BUILD_DIR}/KeepersApp"
+[ -x "${BINARY}" ] || fail "release binary missing at ${BINARY}"
+
+# --- assemble the bundle -----------------------------------------------------
+rm -rf "${APP_PATH}"
+mkdir -p "${APP_PATH}/Contents/MacOS" "${APP_PATH}/Contents/Resources"
+
+cp "${BINARY}" "${APP_PATH}/Contents/MacOS/Keepers"
+BIN_SIZE="$(du -h "${APP_PATH}/Contents/MacOS/Keepers" | cut -f1)"
+
+cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Keepers</string>
+    <key>CFBundleDisplayName</key>
+    <string>Keepers</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.keepers.desktop</string>
+    <key>CFBundleVersion</key>
+    <string>0.1.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleExecutable</key>
+    <string>Keepers</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Keepers looks through your photo library to find groups of near-duplicate photos so you can choose which copies to keep. Photos you delete are moved to Recently Deleted, where you can restore them for 30 days.</string>
+    <key>NSSupportsAutomaticTermination</key>
+    <false/>
+    <key>NSSupportsSuddenTermination</key>
+    <false/>
+</dict>
+</plist>
+PLIST
+
+# --- ad-hoc signing (permanent state, by user decision — evidence.md §7) ------
+codesign --force --sign - "${APP_PATH}" >/dev/null 2>&1 \
+  || fail "ad-hoc codesign failed"
+codesign --verify --strict "${APP_PATH}" >/dev/null 2>&1 \
+  || fail "signature does not verify"
+
+# --- launch smoke test (optional) ---------------------------------------------
+if [ "${1:-}" = "--launch" ]; then
+  open "${APP_PATH}"
+  sleep 2
+  pgrep -x Keepers >/dev/null || fail "launched app is not running after 2 s"
+  echo "Smoke test: app is running."
+fi
+
+echo "Built ${APP_PATH} (binary: ${BIN_SIZE}, ad-hoc signed)."

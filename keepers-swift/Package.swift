@@ -1,0 +1,34 @@
+// swift-tools-version: 5.9
+import PackageDescription
+
+// Keepers — native macOS rewrite (tasks/swift-rewrite/plan.md, Decision 1).
+//
+// Three targets, in dependency order:
+//   KeepersCore     pure Foundation. The ported engine (grouping, plan,
+//                   session fingerprint) plus the contracts the PhotoKit layer
+//                   fulfils. No Photos, no AppKit, no SwiftUI — enforced by
+//                   scripts/verify_swift.sh so the engine stays unit-testable
+//                   on its own, the way triphotos/ is today.
+//   KeepersPhotoKit the only target allowed to import Photos.
+//   KeepersApp      SwiftUI shell. Thin by design.
+//
+// macOS 13 (Ventura) minimum — Decision 2; persistent change tokens need it.
+let package = Package(
+    name: "Keepers",
+    platforms: [.macOS(.v13)],
+    products: [
+        .library(name: "KeepersCore", targets: ["KeepersCore"]),
+        .library(name: "KeepersPhotoKit", targets: ["KeepersPhotoKit"]),
+        .executable(name: "KeepersApp", targets: ["KeepersApp"]),
+    ],
+    targets: [
+        .target(name: "KeepersCore"),
+        .target(name: "KeepersPhotoKit", dependencies: ["KeepersCore"]),
+        .executableTarget(
+            name: "KeepersApp",
+            dependencies: ["KeepersCore", "KeepersPhotoKit"]
+        ),
+        .testTarget(name: "KeepersCoreTests", dependencies: ["KeepersCore"]),
+        .testTarget(name: "KeepersPhotoKitTests", dependencies: ["KeepersPhotoKit"]),
+    ]
+)
