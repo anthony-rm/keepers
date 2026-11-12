@@ -339,6 +339,17 @@ public final class AppModel: ObservableObject {
         compareIndex = 0
     }
 
+    /// Enter in compare mode: the group counts as reviewed (its key joins
+    /// `reviewedGroupKeys`, which the stream renders as the quiet green ring)
+    /// and the sheet closes.
+    public func validateCompareGroup(onClose: () -> Void) {
+        if let group = compareGroup {
+            markGroupReviewed(group)
+        }
+        closeCompare()
+        onClose()
+    }
+
     /// Inside compare mode: the identifier currently shown full-size.
     public var compareIdentifier: String? {
         guard let group = compareGroup,

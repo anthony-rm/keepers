@@ -112,20 +112,10 @@ struct ReviewView: View {
         .background(
             KeyDownBridge(
                 onSpace: { model.toggleFocusedMark() },
-                onAdvance: {
-                    if model.compareGroup != nil {
-                        model.advanceWithinFocusedGroup()
-                    } else {
-                        model.focusNext()
-                    }
-                },
-                onBack: {
-                    if model.compareGroup != nil {
-                        model.retreatWithinFocusedGroup()
-                    } else {
-                        model.focusPrevious()
-                    }
-                }
+                onUp: { model.focusPrevious() },
+                onDown: { model.focusNext() },
+                // Return in the stream = same as Down: next photo.
+                onReturn: { model.focusNext() }
             )
             .frame(width: 0, height: 0)
         )

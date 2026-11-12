@@ -19,9 +19,16 @@ public enum ThumbnailStore {
     }()
 
     /// `pixelSize` is the longest edge in pixels the caller wants: tiles ask
-    /// ~240, compare asks ~1400. A previously cached small image is *not*
-    /// reused for a bigger ask — PhotoKit re-serves at the higher resolution,
-    /// which is what keeps compare sharp.
+    /// ~240, compare asks ~1400.
+    ///
+    /// Delivery mode depends on the ask — this is the low-resolution bug's
+    /// root: with `.opportunistic`, PhotoKit fires the handler twice
+    /// (a *degraded* low-res frame first, the real one second), and a caller
+    /// that takes the first delivery shows a blurry photo. Small tile
+    /// requests keep `.opportunistic` (the degraded frame fills the stream
+    /// instantly and the sharp one lands in the cache behind it); large
+    /// compare requests use `.highQualityFormat`, which delivers **once**,
+    /// at full quality — compare never renders a degraded frame.
     public static func image(for identifier: String, pixelSize: CGFloat = 240) async -> NSImage? {
         let size = CGSize(width: pixelSize, height: pixelSize)
         if let cached = cache.object(forKey: identifier as NSString),
@@ -32,31 +39,37 @@ public enum ThumbnailStore {
         return await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = true
-            options.deliveryMode = .opportunistic
             options.resizeMode = .fast
+            // Large (compare) requests: .highQualityFormat delivers exactly
+            // once, at full quality — a single resume is all that happens.
+            // Small (tile) requests: .opportunistic may deliver a degraded
+            // frame first; resume on the first delivery so the stream fills
+            // instantly, and cache the full frame when the second arrives.
+            let largeRequest = pixelSize > 600
+            options.deliveryMode = largeRequest ? .highQualityFormat : .opportunistic
             var resumed = false
             manager.requestImage(
                 for: asset, targetSize: size, contentMode: .aspectFit,
                 options: options
             ) { image, info in
-                // The handler can fire twice (degraded then full). Continue
-                // once: the degraded image is what the stream shows while the
-                // full one lands; a second resume would crash. The full image
-                // still lands in the cache for later views.
                 let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                guard !resumed else {
-                    if let image, !degraded {
-                        cache.setObject(image, forKey: identifier as NSString)
-                    }
-                    return
+                // Always bank a full frame when it shows up (second callback
+                // in the opportunistic flow; the only callback in the
+                // high-quality flow).
+                if let image, !degraded {
+                    cache.setObject(image, forKey: identifier as NSString)
                 }
-                resumed = true
+                guard !resumed else { return }
                 if let image {
-                    if !degraded {
-                        cache.setObject(image, forKey: identifier as NSString)
-                    }
+                    resumed = true
                     continuation.resume(returning: image)
-                } else {
+                    // (also reached for a degraded first frame: the sharp
+                    // replacement is already cached above)
+                } else if let info, info[PHImageErrorKey] != nil {
+                    // A terminal failure: nothing is coming. Resume with nil
+                    // (the tile renders its quiet gray frame) rather than
+                    // parking the spinner forever.
+                    resumed = true
                     continuation.resume(returning: nil)
                 }
             }

@@ -64,8 +64,12 @@ struct CompareView: View {
         .background(
             KeyDownBridge(
                 onSpace: { model.handleTileTap(identifier) },
-                onAdvance: { model.advanceWithinFocusedGroup() },
-                onBack: { model.retreatWithinFocusedGroup() }
+                onLeft: { model.retreatWithinFocusedGroup() },
+                onRight: { model.advanceWithinFocusedGroup() },
+                onUp: { model.retreatWithinFocusedGroup() },
+                onDown: { model.advanceWithinFocusedGroup() },
+                onReturn: { model.validateCompareGroup(onClose: onClose) },
+                onEscape: { model.closeCompare() }
             )
             .frame(width: 0, height: 0)
         )
