@@ -111,6 +111,19 @@ public final class AppModel: ObservableObject {
     /// depends on similarity, so the sensitivity picker only changes how
     /// *strictly* time-far-walking groups are formed and how much corroboration
     /// the confidence needs — never the safety rules.
+    ///
+    /// Switching modes is cheap by design: the loaded library is reused
+    /// while PhotoKit reports it unchanged (change-token gate below), and
+    /// the shared comparer's memoized distances survive across switches —
+    /// a re-pick costs a re-cluster, not a full rescan.
+    ///
+    /// Loaded assets + the library state they came from, and one shared
+    /// comparer per app run (its memoized pair distances are the expensive
+    /// part of a scan: thumbnail fetch + Vision per photo).
+    private var loadedAssets: [AssetSnapshot]?
+    private var loadedAssetsToken: String?
+    private let sharedComparer = FeaturePrintComparer()
+
     public func scan(sensitivity: GroupingSettings.Sensitivity = .normal,
                      comparer: ImageComparer? = nil) async {
         guard authorization == .granted else { return }
@@ -120,14 +133,24 @@ public final class AppModel: ObservableObject {
         self.sensitivity = sensitivity
 
         do {
-            let assets = try await loader.loadAll()
+            // Reuse the loaded library when PhotoKit still reports it
+            // unchanged since the load. The change token is the same gate
+            // the staleness banner uses; a new photo anywhere forces a
+            // genuine re-enumeration.
+            let token = LibraryChangeGate.captureToken()
+            if loadedAssets == nil || token != loadedAssetsToken {
+                let assets = try await loader.loadAll()
+                loadedAssets = assets
+                loadedAssetsToken = token
+            }
+            guard let assets = loadedAssets else { return }
             assetsByIdentifier = Dictionary(uniqueKeysWithValues:
                 assets.map { ($0.localIdentifier, $0) })
             scanProgress = 0.3
             scanLabel = "Finding similar photos"
 
             let settings = sensitivity.settings
-            let effectiveComparer = comparer ?? FeaturePrintComparer()
+            let effectiveComparer = comparer ?? sharedComparer
             // Off the main actor: the whole run (thumbnail fetches for
             // prints + pairing) is background work; a main-thread call gets
             // nil = uncomparable by the comparer's own guard.
@@ -147,6 +170,8 @@ public final class AppModel: ObservableObject {
             // A failed scan is a quiet, honest stop: no partial groups, no
             // silent retry. The screen still says one calm line.
             groups = []
+            loadedAssets = nil
+            loadedAssetsToken = nil
             phase = .onboarding
             scanLabel = "Could not read your photo library"
         }
@@ -419,6 +444,12 @@ public final class AppModel: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         staleSessionDetected = false
+        // "Start over" means from zero: drop the cached library so the next
+        // scan re-enumerates (the shared comparer keeps its distances —
+        // they are per-photo facts, not per-scan state, and the library is
+        // re-checked by the change token anyway).
+        loadedAssets = nil
+        loadedAssetsToken = nil
     }
 
     // MARK: - Persistence
