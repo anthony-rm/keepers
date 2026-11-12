@@ -18,8 +18,14 @@ public enum ThumbnailStore {
         return cache
     }()
 
-    public static func image(for identifier: String) async -> NSImage? {
-        if let cached = cache.object(forKey: identifier as NSString) {
+    /// `pixelSize` is the longest edge in pixels the caller wants: tiles ask
+    /// ~240, compare asks ~1400. A previously cached small image is *not*
+    /// reused for a bigger ask — PhotoKit re-serves at the higher resolution,
+    /// which is what keeps compare sharp.
+    public static func image(for identifier: String, pixelSize: CGFloat = 240) async -> NSImage? {
+        let size = CGSize(width: pixelSize, height: pixelSize)
+        if let cached = cache.object(forKey: identifier as NSString),
+           cached.size.width >= pixelSize * 0.9 {
             return cached
         }
         guard let asset = fetchAsset(identifier) else { return nil }
@@ -28,7 +34,6 @@ public enum ThumbnailStore {
             options.isNetworkAccessAllowed = true
             options.deliveryMode = .opportunistic
             options.resizeMode = .fast
-            let size = CGSize(width: 240, height: 240)
             var resumed = false
             manager.requestImage(
                 for: asset, targetSize: size, contentMode: .aspectFit,
@@ -36,7 +41,8 @@ public enum ThumbnailStore {
             ) { image, info in
                 // The handler can fire twice (degraded then full). Continue
                 // once: the degraded image is what the stream shows while the
-                // full one lands; a second resume would crash.
+                // full one lands; a second resume would crash. The full image
+                // still lands in the cache for later views.
                 let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
                 guard !resumed else {
                     if let image, !degraded {

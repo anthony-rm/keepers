@@ -37,9 +37,12 @@ struct CompareView: View {
             model.handleTileTap(identifier)
         } label: {
             ZStack(alignment: .topTrailing) {
-                ThumbnailView(identifier: identifier, store: images)
+                // Fullscreen: fit (whole photo visible), expanded, and
+                // ~1400 px requested so the photo is sharp, not an upscaled
+                // review tile.
+                ThumbnailView(identifier: identifier, store: images,
+                              pointSize: 600, fit: true, expands: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .aspectRatio(contentMode: .fit)
                 if marked {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 48))

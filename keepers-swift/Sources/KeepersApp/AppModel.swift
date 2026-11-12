@@ -79,7 +79,6 @@ public final class AppModel: ObservableObject {
     }
 
     // MARK: - Sensitivity
-
     /// The three named sensitivities (plan.md, Decision 6) are the only way
     /// clustering settings change — no raw numbers ever reach the UI.
     ///
@@ -101,11 +100,17 @@ public final class AppModel: ObservableObject {
 
     /// Load the library, group it, and restore any decisions that still match.
     ///
-    /// Similarity runs as a second pass in `ProgressiveScanner`-style stages:
-    /// cluster first (membership never depends on similarity — only confidence
-    /// does), then compare pairs, then finalize. The comparer is computed from
-    /// the *candidate* pairs so calibration cannot change membership, only
-    /// confidence tiers.
+    /// The Vision feature-print comparer is **always** part of the scan —
+    /// without it, "similar" is never computed and the three sensitivity
+    /// modes degrade to pure time-window tweaks, which the user rightly
+    /// noticed as "no effect" (the photos' similarity signal pays off only
+    /// in confidence, but it must be *measured* for that to happen).
+    ///
+    /// Order: enumerate → cluster (membership) → measure pair distances →
+    /// finalize confidence with the mode's threshold. Membership never
+    /// depends on similarity, so the sensitivity picker only changes how
+    /// *strictly* time-far-walking groups are formed and how much corroboration
+    /// the confidence needs — never the safety rules.
     public func scan(sensitivity: GroupingSettings.Sensitivity = .normal,
                      comparer: ImageComparer? = nil) async {
         guard authorization == .granted else { return }
@@ -122,15 +127,15 @@ public final class AppModel: ObservableObject {
             scanLabel = "Finding similar photos"
 
             let settings = sensitivity.settings
-            let result = groupAssets(assets, settings: settings)
-            scanProgress = 0.7
+            let effectiveComparer = comparer ?? FeaturePrintComparer()
+            // Off the main actor: the whole run (thumbnail fetches for
+            // prints + pairing) is background work; a main-thread call gets
+            // nil = uncomparable by the comparer's own guard.
+            let finalResult = await Task.detached(priority: .userInitiated) {
+                groupAssets(assets, settings: settings, comparer: effectiveComparer)
+            }.value
+            scanProgress = 0.9
 
-            let finalResult: GroupingResult
-            if let comparer {
-                finalResult = groupAssets(assets, settings: settings, comparer: comparer)
-            } else {
-                finalResult = result
-            }
             groups = finalResult.groups
             scanProgress = 1
             scanLabel = ""
