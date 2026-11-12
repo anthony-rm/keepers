@@ -30,5 +30,11 @@ let package = Package(
         ),
         .testTarget(name: "KeepersCoreTests", dependencies: ["KeepersCore"]),
         .testTarget(name: "KeepersPhotoKitTests", dependencies: ["KeepersPhotoKit"]),
+        // Task 10's calibration tool: measures real feature-print distances
+        // over the library's groups so thresholds are set from data.
+        .executableTarget(
+            name: "KeepersCalibrate",
+            dependencies: ["KeepersCore", "KeepersPhotoKit"]
+        ),
     ]
 )

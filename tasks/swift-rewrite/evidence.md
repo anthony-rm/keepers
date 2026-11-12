@@ -160,6 +160,19 @@ in probe7. `PHImageRequestOptions.isNetworkAccessAllowed`, `.deliveryMode`,
   race (Swift 6.4.2 + CLT only), not a source problem.
   `scripts/verify_swift.sh` retries both build and test steps (max 3 attempts)
   on exactly that signature and fails normally on anything else.
+- **SwiftUI's `@State` does not compile with this CLT at all.** In SDK 27's
+  SwiftUICore interface, `@State` is declared as a macro
+  (`#externalMacro(module: "SwiftUIMacros", type: "StateMacro")`), and the
+  plugin dylib that implements it ships with full Xcode — it is absent from
+  the CLT (verified: `libSwiftUIMacros` exists nowhere on this machine).
+  Any `@State` therefore fails with
+  *"external macro implementation type 'SwiftUIMacros.StateMacro' could not
+  be found"*, deterministically, not as a flake. `@StateObject` and
+  `@Published` are property wrappers, not macros, and compile fine.
+  Architectural consequence, already applied: **no `@State` exists anywhere
+  in the app target** — all view-local mutable state rides `AppModel`
+  (`compareGroup`, `compareIndex`) or the injected stores. Record this in
+  any new view before it costs you an hour.
 
 - `xcodebuild` exists on PATH, but only the CLT is installed
   (`xcode-select -p` → `/Library/Developer/CommandLineTools`). **Unverified**:

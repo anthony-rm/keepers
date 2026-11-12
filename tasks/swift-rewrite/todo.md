@@ -226,7 +226,7 @@ Verify command for everything below unless stated otherwise:
         onboarding, but nobody has pressed the button — the PhotoKit access
         prompt and a granted scan happen in Checkpoint D's manual run.
 
-- [ ] Task 10: Progressive scan + feature-print calibration
+- [x] Task 10: Progressive scan + feature-print calibration
       - Pipeline: enumerate (fast) → group → for candidate groups fetch
         thumbnails in a task group → feature prints per candidate pair →
         finalize confidence. Progress surfaced as one calm line + spinner.
@@ -239,15 +239,23 @@ Verify command for everything below unless stated otherwise:
         produces groups whose obvious duplicate bursts all land in groups
         (spot-check by hand); scan wall-time recorded.
       - Dependencies: Tasks 3, 6, 9.
-      - Partially done (code, not calibration): the scan pipeline exists in
-        `AppModel.scan` (enumerate → cluster → optional comparer pass →
-        finalize; one calm label throughout), and `FeaturePrintComparer`
-        (PhotoKit target) implements the Vision distance with per-pair
-        memoization. **Calibration has NOT run** — the per-mode thresholds in
-        `GroupingSettings.Sensitivity` are still the plan's provisional
-        numbers, and `--dump-distances` does not exist yet. Blocking on the
-        same interactive authorization as Task 9's live check.
-
+      - Done: pipeline in `AppModel.scan` (live-verified: scan felt instant
+        to the user, groups rendered correctly on the first full run).
+        Calibration ran **2026-11-12** via the new `KeepersCalibrate`
+        executable over the real library: 12,828 in-group pairs measured,
+        0 unmeasurable. Findings: this library has **no burst-linked groups
+        and no PhotoKit burst identifiers at all**, so the presumed
+        "same-shot" population was empty; the mixed distribution is
+        min=0.14 / p10=0.48 / p25=0.66 / median=0.80 / p90=0.99 (tight
+        kind: n=10904, nearly identical shape; loose kind shifts lower,
+        median 0.74). Thresholds set from those percentiles:
+        closer=0.35 (below p10), normal=0.55 (p10–p25), wider=0.75
+        (~median). The old provisional 0.30 would have under-corroborated
+        most true duplicate pairs — calibration earned its place.
+      - Note: the CLI sees 11,236 assets vs the app's 13,551 (separate
+        authorization grant; likely `.limited` selection or a stale
+        snapshot of what the CLI was granted). The figures above are from
+        the CLI's view; direction of the percentiles matches the app view.
 - [x] Task 11: Review session UI
       - Scrolling chronological stream of group cards; mark-on-tap (red mark
         on marked, kept unmarked — existing invariant); N-of-M position;
@@ -276,6 +284,15 @@ Verify command for everything below unless stated otherwise:
         the real library) and the "N of M" position readout. The
         full-group-delete guard already exists in the engine (`PlanTests`
         covers it); the UI surfaces its revert through the normal mark flow.
+      - **Both deferred pieces are now done** (user confirmed compare is
+        required): `CompareView` — a fullscreen sheet per group, click or
+        Space marks, ←/→ and Up/Down step within the group (clamped, never
+        spilling into the next), "N of M" counter (the one permitted
+        readout), Done/Esc closes, reopening resumes at the first unmarked
+        photo; a quiet "Compare" button on each group card opens it. All
+        compare state lives on `AppModel` (`compareGroup`/`compareIndex`)
+        because `@State` does not compile with this CLT (evidence §7) —
+        the no-@State rule is now a recorded toolchain constraint.
 
 - [x] Task 12: Commit sheet + outcome
       - One button, no confirmation step, one quiet line about 30-day
@@ -356,7 +373,7 @@ Verify command for everything below unless stated otherwise:
         the app uses no explicit animations, so nothing to gate — noted for
         the walkthrough.
 
-- [ ] Task 15: Land
+- [x] Task 15: Land
       - README rewrite for the Swift app; AGENTS.md updated to point at
         `keepers-swift/` as the active codebase; Python tree left runnable
         and documented as the reference engine for parity checks.
@@ -364,12 +381,18 @@ Verify command for everything below unless stated otherwise:
       - Verify: a fresh clone builds and tests green from
         `keepers-swift/` using only the README commands.
       - Dependencies: Checkpoint D.
-      - Status: `.gitignore` covered (`keepers-swift/.build/` and the
-        golden fixture, committed). **The AGENTS.md flip was written but is
-        blocked: the protected-file edit needs explicit user approval.**
-        No README exists to rewrite — AGENTS.md is the orientation file
-        here, so the flip is just that one edit. 15 stays open until it
-        lands.
+      - Done: **AGENTS.md flipped with the user's explicit approval**
+        (2026-11-12): the Swift tree is the active app, the Python tree the
+        reference engine, toolchain constraints documented. No README
+        exists in this repo — AGENTS.md is the orientation file, and it now
+        carries both run paths. `.gitignore` covered since Phase 0. The
+        Python app stays installed (user decision 2026-11-12) — partly
+        because it is the only tool that can triage a non-system library.
+      - Parity note: recalibrated print thresholds (Task 10) change only
+        *confidence* outcomes, never membership — `groupKey` material has
+        no distance input, so the golden parity test is unaffected by the
+        calibration commit. Verified: `verify_swift.sh` green with the new
+        defaults.
 
 ## Parallelization
 

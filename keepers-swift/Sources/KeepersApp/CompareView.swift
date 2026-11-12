@@ -1,0 +1,85 @@
+import KeepersCore
+import SwiftUI
+
+/// Fullscreen compare for one group (Task 11's deferred piece; the user
+/// confirmed it is required).
+///
+/// One photo fills the sheet; Space or click marks the shown photo; ←/→ (and
+/// Up/Down via the review screen's key bridge) step through the group; Done or
+/// Esc closes. The only chrome is the "N of M" position — the one counter the
+/// UX contract allows — and the same red-mark language as the stream.
+///
+/// All mutable state lives on `AppModel`, not `@State`: the CLT does not ship
+/// SwiftUI's State macro plugin, so `@State` does not compile on this machine.
+struct CompareView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var images: ReviewImagesStore
+    let group: KeepersCore.Group
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            photoArea
+            footer
+        }
+        .frame(minWidth: 640, minHeight: 640)
+        .background(.background)
+        .onDisappear { model.closeCompare() }
+    }
+
+    private var identifier: String {
+        model.compareIdentifier ?? group.assetIdentifiers.first ?? ""
+    }
+
+    private var photoArea: some View {
+        let marked = model.isMarked(identifier)
+        return Button {
+            model.handleTileTap(identifier)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                ThumbnailView(identifier: identifier, store: images)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .aspectRatio(contentMode: .fit)
+                if marked {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(.red)
+                        .padding(20)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(24)
+        // VoiceOver parity with the stream tile (Task 14 rules).
+        .accessibilityLabel(Text(marked ? "Marked for deletion" : "Photo"))
+        .accessibilityHint(Text("Marks this photo for deletion"))
+        .accessibilityAddTraits(marked ? [.isSelected] : [])
+        .focusable()
+        // macOS 13 keyboard: .onKeyPress is 14+, so key events ride the same
+        // KeyDownBridge pattern as ReviewView. This bridge defers to the
+        // model's compare-mode movement, which clamps within the group.
+        .background(
+            KeyDownBridge(
+                onSpace: { model.handleTileTap(identifier) },
+                onAdvance: { model.advanceWithinFocusedGroup() },
+                onBack: { model.retreatWithinFocusedGroup() }
+            )
+            .frame(width: 0, height: 0)
+        )
+    }
+
+    private var footer: some View {
+        HStack {
+            // "N of M": the one counter the UX contract permits.
+            Text("\(model.compareIndex + 1) of \(group.assetIdentifiers.count)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            Spacer()
+            Button("Done") { onClose() }
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
+    }
+}

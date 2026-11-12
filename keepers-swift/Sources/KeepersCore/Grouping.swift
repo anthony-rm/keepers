@@ -26,7 +26,7 @@ public struct GroupingSettings: Hashable, Sendable {
         tightSeconds: Double = 10,
         looseSeconds: Double = 60,
         gpsMaxMeters: Double = 100,
-        featurePrintMaxDistance: Float = 0.30,
+        featurePrintMaxDistance: Float = 0.55,
         featurePrintPairRatio: Double = 0.5
     ) {
         self.tightSeconds = tightSeconds
@@ -395,13 +395,13 @@ extension GroupingSettings {
             switch self {
             case .closer:
                 return GroupingSettings(tightSeconds: 4, looseSeconds: 20,
-                                        featurePrintMaxDistance: 0.20)
+                                        featurePrintMaxDistance: 0.35)
             case .normal:
                 return GroupingSettings(tightSeconds: 10, looseSeconds: 60,
-                                        featurePrintMaxDistance: 0.30)
+                                        featurePrintMaxDistance: 0.55)
             case .wider:
                 return GroupingSettings(tightSeconds: 30, looseSeconds: 240,
-                                        featurePrintMaxDistance: 0.42)
+                                        featurePrintMaxDistance: 0.75)
             }
         }
     }

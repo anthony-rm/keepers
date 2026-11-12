@@ -33,6 +33,11 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var scanLabel: String = ""
     @Published public private(set) var sensitivity: GroupingSettings.Sensitivity = .normal
     @Published public private(set) var staleSessionDetected = false
+    /// The group whose fullscreen compare sheet is open, and which member is
+    /// showing. Lives on the model — not `@State` — because this CLT cannot
+    /// expand SwiftUI's State macro (no plugin dylib in the CLT).
+    @Published public var compareGroup: Group?
+    @Published public var compareIndex: Int = 0
 
     /// identifier → the user's mark. Absent = kept (the UX contract: kept is
     /// the default, marks are the exception).
@@ -266,6 +271,50 @@ public final class AppModel: ObservableObject {
             focusedGroupKey = previous.groupKey
             focusedIdentifier = previous.assetIdentifiers.last
         }
+    }
+
+    // MARK: - Compare-mode movement (fullscreen, one group at a time)
+
+    /// Step forward inside the compare group only; clamps at the group's end
+    /// (fullscreen compare never spills into the next group).
+    public func advanceWithinFocusedGroup() {
+        guard let group = compareGroup,
+              group.assetIdentifiers.indices.contains(compareIndex) else { return }
+        let next = compareIndex + 1
+        guard group.assetIdentifiers.indices.contains(next) else { return }
+        compareIndex = next
+        focusedIdentifier = group.assetIdentifiers[next]
+    }
+
+    public func retreatWithinFocusedGroup() {
+        guard let group = compareGroup,
+              group.assetIdentifiers.indices.contains(compareIndex) else { return }
+        let previous = compareIndex - 1
+        guard group.assetIdentifiers.indices.contains(previous) else { return }
+        compareIndex = previous
+        focusedIdentifier = group.assetIdentifiers[previous]
+    }
+
+    public func openCompare(_ group: Group) {
+        compareGroup = group
+        focusedGroupKey = group.groupKey
+        // Resume at the first unmarked member — reopening a group lands where
+        // the deciding actually happens.
+        compareIndex = group.assetIdentifiers.firstIndex { !isMarked($0) } ?? 0
+        focusedIdentifier = group.assetIdentifiers[compareIndex]
+    }
+
+    public func closeCompare() {
+        compareGroup = nil
+        compareIndex = 0
+    }
+
+    /// Inside compare mode: the identifier currently shown full-size.
+    public var compareIdentifier: String? {
+        guard let group = compareGroup,
+              group.assetIdentifiers.indices.contains(compareIndex)
+        else { return nil }
+        return group.assetIdentifiers[compareIndex]
     }
 
     private func clearFocus() {

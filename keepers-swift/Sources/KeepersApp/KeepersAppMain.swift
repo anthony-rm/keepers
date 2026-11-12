@@ -98,7 +98,8 @@ struct ReviewView: View {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     ForEach(model.groups) { group in
-                        GroupCardView(model: model, images: images, group: group)
+                        GroupCardView(model: model, images: images, group: group,
+                                      onCompare: { model.openCompare(group) })
                     }
                 }
                 .padding(16)
@@ -111,11 +112,32 @@ struct ReviewView: View {
         .background(
             KeyDownBridge(
                 onSpace: { model.toggleFocusedMark() },
-                onAdvance: { model.focusNext() },
-                onBack: { model.focusPrevious() }
+                onAdvance: {
+                    if model.compareGroup != nil {
+                        model.advanceWithinFocusedGroup()
+                    } else {
+                        model.focusNext()
+                    }
+                },
+                onBack: {
+                    if model.compareGroup != nil {
+                        model.retreatWithinFocusedGroup()
+                    } else {
+                        model.focusPrevious()
+                    }
+                }
             )
             .frame(width: 0, height: 0)
         )
+        .sheet(isPresented: Binding(
+            get: { model.compareGroup != nil },
+            set: { if !$0 { model.compareGroup = nil } }
+        )) {
+            if let group = model.compareGroup {
+                CompareView(model: model, images: images, group: group,
+                            onClose: { model.closeCompare() })
+            }
+        }
     }
 
     private var staleBanner: some View {
@@ -175,6 +197,7 @@ struct GroupCardView: View {
     /// `KeepersCore.Group` — SwiftUI's own `Group` makes the bare name
     /// ambiguous in an app target that imports both.
     let group: KeepersCore.Group
+    var onCompare: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -183,6 +206,15 @@ struct GroupCardView: View {
                     PhotoTileView(model: model, images: images, identifier: identifier)
                 }
             }
+            // Compare opens fullscreen for this group (Task 11).
+            Button {
+                onCompare()
+            } label: {
+                Label("Compare", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .font(.callout)
+            }
+            .buttonStyle(.borderless)
+            .padding(.top, 2)
         }
         .padding(12)
         .background(
