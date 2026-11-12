@@ -322,10 +322,44 @@ Verify command for everything below unless stated otherwise:
       instant-feeling scan → review with real duplicate groups → mark →
       commit → Recently Deleted → restore) and confirmed persistence across
       relaunch. Scan wall-time was perceived as instant; no phase chatter
-      reported. The one item the plan folds into this checkpoint that is
-      still pending: feature-print **calibration** (Task 10) — the similarity
-      thresholds remain the provisional numbers until the `--dump-distances`
-      pass runs.
+      reported. Calibration, which this note previously listed as pending,
+      has since run — see Task 10.
+
+## Post-plan fixes (user acceptance testing)
+
+The plan's 15 tasks are done; these records capture defects found while
+*using* the shipped app, which is what the last three commits were.
+
+- [x] **Compare initially tiny + low-resolution**: `ThumbnailView` was
+      hardcoded 132 pt requesting 240 px, and — the real resolution bug —
+      `.opportunistic` delivery made PhotoKit call back with a degraded
+      low-res frame first, which the loader resumed on. Fixed: request size
+      scales with drawn size (compare asks ~1400 px); large requests use
+      `.highQualityFormat` (one delivery, full quality); a `PHImageError`
+      resumes nil instead of hanging the spinner.
+- [x] **Sensitivity modes had no effect**: every scan ran with *no image
+      comparer* (the `requestAccessThenScan` path never passed one), so the
+      modes differed only by time window. Fixed: every scan measures
+      feature-print distances on a background task. Verified against the
+      real library via `scripts/check_mode_effect.py`: 2919 / 3161 / 3260
+      groups across the three modes.
+- [x] **Mode switch re-scanned from zero**: each picker tap re-enumerated
+      and re-measured the whole library. Fixed with two caches keyed to
+      correctness, not time: the loaded library is reused while PhotoKit's
+      change token reports it unchanged (the same gate the staleness
+      banner trusts), and one shared comparer keeps its memoized distances
+      for the app's lifetime. A switch now costs one re-cluster.
+- [x] **Compare keyboard flow** (user-specified contract): arrows step
+      within the group, Space/click marks, **Enter validates the review of
+      the group** (group key joins `reviewedGroupKeys` → green ring, sheet
+      closes), **Esc closes without validating**. KeyDownBridge now reports
+      raw key roles and captures first-responder in `viewDidMoveToWindow`
+      (the construction-time capture never fired — this is why compare
+      keys did not arrive at all in the first build).
+- [ ] **Still owed by the user, not blocking**: one observation that the
+      fixed compare renders sharp on the real display; the Task 13
+      external-edit relaunch check; a VoiceOver skim (Task 14's manual
+      half). None gate any shipped behavior.
 
 ## Phase 4 — Harden & land
 
