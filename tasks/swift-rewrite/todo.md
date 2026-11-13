@@ -361,6 +361,60 @@ The plan's 15 tasks are done; these records capture defects found while
       external-edit relaunch check; a VoiceOver skim (Task 14's manual
       half). None gate any shipped behavior.
 
+## Post-review pass (review findings, fixes, features)
+
+A full-codebase review found a class of defect the shipped app could reach:
+the plan engine knew things the UI never said. All of these are fixed, and
+the flow now lives in `KeepersCore/KeepersFlow.swift` so the fake-loader
+suite covers the real state machine (the old `AppModel` had no tests).
+
+- [x] **Protected photos can be unlocked.** The old `toggleOverride` had no
+      call site: marking a favorite disabled the whole commit button with no
+      explanation. Now a protected tile's tap installs the matching override
+      (`.protect` / `.video`) *and* marks — an explicit press, never silent.
+- [x] **The commit button counts the plan, not raw marks.** Button title and
+      enabled state derive from `currentPlan()`; a full-group revert shows a
+      faded undo glyph on the reverted tiles and one plain line explains the
+      one-kept-per-group rule.
+- [x] **Blocking violations are explained in words** above the button
+      ("Tap the labeled photo first — a favorite is marked"), replacing a
+      silently disabled control.
+- [x] **Keyboard focus is visible** in the stream (accent ring), so Space
+      no longer marks a photo the user cannot see.
+- [x] **Group cards wrap** (adaptive LazyVGrid) instead of overflowing.
+- [x] **Two staleness facts, two notices**: change-token mismatch says "your
+      library changed", fingerprint mismatch says "these groups changed".
+- [x] **No post-commit ghosts**: moved photos leave their groups, emptied
+      groups disappear, `hasMoreToReview` is honest.
+- [x] **Thumbnail cache is cost-limited** (~256 MB) rather than 600 counts —
+      compare-size images were the unbounded part.
+- [x] **Scan failure is visible** ("Could not read your photo library." on
+      onboarding); unused `clearFocus`/`refreshAuthorizationStatus` removed;
+      the Calibrate warning fixed.
+- [x] **Overrides survive a relaunch** (restore used to drop them).
+- [x] **Compare requests depend on the display's scale**, not a fixed 1400 px.
+
+Features added:
+
+- [x] Next-unfinished-group navigation (⌥⌘N) and an "Unfinished only" filter —
+      view-state only, no metadata shown.
+- [x] Cmd+Z undoes the last review action (mark, unmark, unlock, group
+      finished), surfaced through the standard Edit menu.
+- [x] Screenshot duplicate pass: time-free Vision clustering over leftover
+      screenshots, behind an "Include screenshots" toggle and **off by
+      default** so the Python parity fixture is untouched. Fingerprint
+      includes the flag.
+- [x] Returning launches with access already granted go straight to the
+      scan; the onboarding button is for the first ask only.
+- [x] Review stream is newest-first (the engine keeps its chronological
+      order; ordering parity is unchanged).
+
+Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **105 tests
+in 9 suites**; `./scripts/build_swift_app.sh` builds and ad-hoc signs the
+`.app`, which launched and stayed up. Golden parity still exact with the
+screenshot pass off.
+
+
 ## Phase 4 — Harden & land
 
 - [x] Task 13: Persistence polish

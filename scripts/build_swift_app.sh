@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-PKG_DIR="${ROOT_DIR}/keepers-swift"
+PKG_DIR="${ROOT_DIR}"
 BUILD_DIR="${PKG_DIR}/.build/release"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_PATH="${DIST_DIR}/Keepers.app"

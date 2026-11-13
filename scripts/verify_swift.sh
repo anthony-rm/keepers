@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-PKG_DIR="${ROOT_DIR}/keepers-swift"
+PKG_DIR="${ROOT_DIR}"
 
 if [ ! -d "${PKG_DIR}" ]; then
   echo "error: ${PKG_DIR} does not exist" >&2

@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 APP_SUPPORT = Path.home() / "Library/Application Support/Keepers"
-OUT = Path(__file__).resolve().parent.parent / "keepers-swift/Tests/Fixtures/golden-grouping.json"
+OUT = Path(__file__).resolve().parent.parent / "Tests/Fixtures/golden-grouping.json"
 
 
 def main() -> int:

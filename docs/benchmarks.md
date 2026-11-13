@@ -1,14 +1,12 @@
 # Performance Benchmarks & Scale Assessment
 
+> Historical record. The Python-era tooling these numbers were measured with
+> (`scripts/bench.py`, the Flask review model) is no longer in the tree; the
+> Swift app's own numbers live in `tasks/swift-rewrite/todo.md`. Kept for the
+> 100k-asset scaling analysis, which still informs the Swift engine.
+
 This document records measured performance numbers for the Keepers product across real Apple Photos libraries and synthetic 100k-asset workloads, running on Apple Silicon (M1/M2/M3 class, macOS 14+).
 
-Run the automated suite at any time via:
-
-```bash
-python scripts/bench.py
-```
-
----
 
 ## Benchmark Environment
 
