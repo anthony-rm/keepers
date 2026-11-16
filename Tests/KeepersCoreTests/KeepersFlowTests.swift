@@ -139,35 +139,23 @@ struct KeepersFlowTests {
     // MARK: - Plan honesty (the lying button)
 
     @Test func buttonTitleCountsWhatThePlanWillActuallyMove() async {
-        // A three-photo group, all marked: the plan reverts them all to keep
-        // (full-group rule), so nothing is executable and the button must not
-        // promise three deletions.
+        // A three-photo group, all marked: with the full-group rule gone this
+        // is a valid plan — the button promises exactly three deletions and
+        // commit is armed. (The old rule reverted the group and disabled the
+        // button; removed 2026-11-16 by user decision.)
         let (flow, _, _) = makeFlow(assets: [
             photo("a", at: 0), photo("b", at: 3), photo("c", at: 6),
+            photo("d", at: 500),   // a second, unmarked pair: the library
+            photo("e", at: 503),   // never reaches noAssetSurvives here
         ])
         await flow.requestAccessThenScan()
         for id in ["a", "b", "c"] { flow.handleTileTap(id) }
 
-        #expect(flow.groups[0].size == 3)
-        #expect(flow.commitButtonTitle == "Review when ready")
-        #expect(!flow.canCommit)
-        // And the user is told why, in words.
-        #expect(flow.commitBlockerMessage?.contains("one per group") == true)
-    }
-
-    @Test func revertedMarksAreVisibleAsReverted() async {
-        let (flow, _, _) = makeFlow(assets: [
-            photo("a", at: 0), photo("b", at: 3), photo("c", at: 6),
-        ])
-        await flow.requestAccessThenScan()
-        for id in ["a", "b", "c"] { flow.handleTileTap(id) }
-        #expect(flow.isRevertedByPlan("a"))
-        #expect(flow.isRevertedByPlan("c"))
-
-        // Fixing it (unmarking one) clears the revert on the rest.
-        flow.handleTileTap("c")
+        #expect(flow.groups.contains { $0.size == 3 })
+        #expect(flow.commitButtonTitle == "Delete 3 photos")
+        #expect(flow.canCommit)
+        #expect(flow.commitBlockerMessage == nil)
         #expect(!flow.isRevertedByPlan("a"))
-        #expect(flow.commitButtonTitle == "Delete 2 photos")
     }
 
     @Test func blockingProtectionIsExplainedInPlainWords() async {

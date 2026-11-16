@@ -6,12 +6,17 @@ import Foundation
 /// Everything the commit screen shows is recomputed from the plan, never from
 /// UI state (the Python app's hard rule, kept). Protection rules:
 ///
-/// * a group may never be deleted in full, unless the user sets an explicit
-///   `.deleteAll` override on one of its members;
 /// * a favorite / hidden / edited asset needs an explicit `.protect` override;
 /// * a video needs an explicit `.video` override;
 /// * every identifier must exist and belong to a reviewed group;
-/// * at least one asset must survive the whole plan.
+/// * at least one asset must survive the whole plan (the library-level rule —
+///   about nuking the entire library, not about any one group).
+///
+/// The former per-group "never delete a group in full" rule was removed
+/// 2026-11-16 by user decision: a duplicate group is extra copies the user
+/// marked, not a set containing an essential member, and its escape hatch
+/// (the `.deleteAll` override) had no UI path — so the rule could only ever
+/// silently spare one photo nobody asked to keep.
 public enum PlanAction: String, Hashable, Sendable, Codable {
     case keep
     case delete
@@ -20,13 +25,18 @@ public enum PlanAction: String, Hashable, Sendable, Codable {
 public enum OverrideCode: String, Hashable, Sendable, CaseIterable, Codable {
     case protect
     case video
-    /// Deliberately delete an entire group. Never inferred, always explicit.
+    /// Legacy of the removed full-group rule (2026-11-16). Kept so old
+    /// session files decode as a recognized override instead of a parse
+    /// failure; nothing acts on it.
     case deleteAll = "delete_all"
 }
 
 public enum ViolationCode: String, Hashable, Sendable {
     case unknownIdentifier = "unknown_uuid"
     case notInGroup = "not_in_group"
+    /// Legacy of the removed full-group rule: buildPlan no longer emits it.
+    /// Old deletion-log entries carrying it decode fine — the code is simply
+    /// never produced and never blocks.
     case deleteAllInGroup = "delete_all_in_group"
     case deleteFavorite = "delete_favorite"
     case deleteEdited = "delete_edited"
@@ -38,13 +48,6 @@ public enum ViolationCode: String, Hashable, Sendable {
     case unknownOverride = "unknown_override"
 
     /// Violations that make the plan unexecutable.
-    ///
-    /// `.deleteAllInGroup` is deliberately absent: a whole-group selection is
-    /// *reverted* to keep, so that group is already safe, and a full-group slip
-    /// in one group must never block deleting superseded photos in the rest.
-    /// This rule has its own regression test in the Python suite
-    /// (`test_delete_all_does_not_block_valid_deletions_in_other_groups`) and is
-    /// ported as such.
     public var isBlocking: Bool {
         switch self {
         case .unknownIdentifier, .notInGroup, .noAssetSurvives, .unknownOverride,
@@ -162,12 +165,10 @@ public func buildPlan(
     var items: [String: PlanItem] = [:]
 
     var groupOf: [String: String] = [:]
-    var groupMembers: [String: [String]] = [:]
     for group in groups {
         for identifier in group.assetIdentifiers {
             groupOf[identifier] = group.groupId
         }
-        groupMembers[group.groupId] = group.assetIdentifiers
     }
 
     // Sorted so violations come out in a stable order across runs — the Python
@@ -257,25 +258,12 @@ public func buildPlan(
         }
     }
 
-    // -- group-level rules ---------------------------------------------------
-    for group in groups {
-        let members = groupMembers[group.groupId] ?? []
-        let deletes = members.filter { items[$0]?.action == .delete }
-        guard !members.isEmpty, deletes.count == members.count else { continue }
-        if !members.contains(where: { overrides[$0]?.contains(.deleteAll) == true }) {
-            violations.append(Violation(
-                code: .deleteAllInGroup,
-                message: "group \(group.groupId) would be deleted in full; at least one asset must be kept",
-                groupId: group.groupId
-            ))
-            for identifier in deletes {
-                items[identifier]?.action = .keep
-                items[identifier]?.reason = "reverted: full-group deletion blocked"
-            }
-        }
-    }
-
     // -- library-level rule --------------------------------------------------
+    // (The former per-group "never delete a group in full" rule was removed
+    // 2026-11-16 by user decision — see this file's header. What remains is
+    // the library-level guard: a plan that would delete every asset in the
+    // library is refused, which is about nuking the whole library, not about
+    // sparing one photo per group.)
     if !items.isEmpty && !items.values.contains(where: { $0.action == .keep }) {
         violations.append(Violation(
             code: .noAssetSurvives,

@@ -9,10 +9,10 @@ import pytest
 
 from triphotos.grouping import Group, GroupSignals, group_assets
 from triphotos.plan import (
-    DELETE, KEEP, OVERRIDE_DELETE_ALL, OVERRIDE_PROTECT, OVERRIDE_VIDEO,
-    PlanRejected, V_BAD_OVERRIDE, V_DELETE_ALL, V_DELETE_VIDEO, V_LAST_KEEPER,
-    V_NOT_IN_GROUP, V_PROTECTED_EDITED, V_PROTECTED_FAVORITE, V_PROTECTED_HIDDEN,
-    V_UNKNOWN_UUID, build_plan,
+    DELETE, KEEP, KNOWN_OVERRIDES, OVERRIDE_DELETE_ALL, OVERRIDE_PROTECT,
+    OVERRIDE_VIDEO, PlanRejected, V_BAD_OVERRIDE, V_DELETE_ALL, V_DELETE_VIDEO,
+    V_LAST_KEEPER, V_NOT_IN_GROUP, V_PROTECTED_EDITED, V_PROTECTED_FAVORITE,
+    V_PROTECTED_HIDDEN, V_UNKNOWN_UUID, build_plan,
 )
 from triphotos.reader import Asset
 
@@ -69,25 +69,26 @@ def test_unselected_group_members_are_kept(scene):
     assert plan.items["a"].reason == "not selected"
 
 
-def test_delete_all_is_reverted_but_does_not_block_other_deletions():
-    # The whole group is selected for delete -> reverted to KEEP.  The plan
-    # stays executable so other valid deletions across the library still run.
-    assets = [photo("a"), photo("b", 2), photo("c", 4)]
+def test_full_group_selection_deletes_every_marked_photo():
+    # The full-group rule was removed 2026-11-16: marking every photo in a
+    # group is a valid, executable plan. (Previously the group was reverted
+    # to keep with a delete_all_in_group violation.) A second, unmarked
+    # group keeps the library-level no_asset_survives rule out of the way —
+    # it is about nuking the whole library, not one group.
+    assets = [photo("a"), photo("b", 2), photo("c", 4),
+              photo("x", 900), photo("y", 903)]
     by_uuid = {a.uuid: a for a in assets}
-    plan = build_plan([make_group(["a", "b", "c"])], by_uuid,
+    plan = build_plan([make_group(["a", "b", "c"], "g1"),
+                       make_group(["x", "y"], "g2")], by_uuid,
                       {"a": DELETE, "b": DELETE, "c": DELETE})
-    assert codes(plan) == [V_DELETE_ALL]
-    # the violation is reported but does not block execution (the group was
-    # reverted to KEEP, so it is safe; nothing is actually deleted)
     assert plan.ok
-    assert plan.delete_uuids == []
-    assert all(i.action == KEEP for i in plan.items.values())
-    assert plan.items["a"].reason == "reverted: full-group deletion blocked"
+    assert plan.delete_uuids == ["a", "b", "c"]
+    assert not any(v.code == V_DELETE_ALL for v in plan.violations)
 
 
-def test_delete_all_does_not_block_valid_deletions_in_other_groups():
-    """The user's report: a full-group slip in one group must not block
-    deleting superseded photos in other groups."""
+def test_partial_group_deletions_still_work_alongside_a_full_one():
+    """Unrelated to any former full-group rule: deleting one group entirely
+    must not interact with valid partial deletions in other groups."""
     assets = [photo("a", 0, width=4032, height=3024, file_size=3_000_000),
               photo("b", 2, width=3000, height=2000, file_size=2_000_000),
               photo("c", 4, width=2000, height=1500, file_size=1_000_000),
@@ -97,27 +98,18 @@ def test_delete_all_does_not_block_valid_deletions_in_other_groups():
     by_uuid = {a.uuid: a for a in assets}
     groups = [make_group(["a", "b", "c"], "g1"),
               make_group(["x", "y", "z"], "g2")]
-    # g1: delete a, b, c (full group slip) -> reverted to keep
-    # g2: delete x and y, keep z (valid partial deletion)
+    # g1: delete all three; g2: delete x and y, keep z
     plan = build_plan(groups, by_uuid,
                       {"a": DELETE, "b": DELETE, "c": DELETE,
                        "x": DELETE, "y": DELETE, "z": KEEP})
     assert plan.ok
-    assert sorted(plan.delete_uuids) == ["x", "y"]      # the valid ones survive
-    # the full-group slip is reverted and reported
-    assert any(v.code == V_DELETE_ALL for v in plan.violations)
-    assert plan.items["a"].action == KEEP
-    assert plan.items["b"].action == KEEP
-    assert plan.items["c"].action == KEEP
-    # the valid deletions are still planned
-    assert plan.items["x"].action == DELETE
-    assert plan.items["y"].action == DELETE
+    assert sorted(plan.delete_uuids) == ["a", "b", "c", "x", "y"]
     assert plan.items["z"].action == KEEP
 
 
-def test_delete_all_of_a_group_with_a_favorite_reports_the_favorite_first(scene):
-    """Cascade: protection fires before the full-group rule, so the group is
-    no longer fully deleted by the time that rule is evaluated."""
+def test_protection_still_fires_in_a_fully_marked_group(scene):
+    """The protection cascade is untouched by the full-group removal: the
+    favorite still blocks and reverts, the rest of the group still deletes."""
     groups, by_uuid = scene
     plan = build_plan(groups, by_uuid, {"a": DELETE, "b": DELETE, "fav": DELETE})
     assert codes(plan) == [V_PROTECTED_FAVORITE]
@@ -125,14 +117,24 @@ def test_delete_all_of_a_group_with_a_favorite_reports_the_favorite_first(scene)
     assert set(plan.delete_uuids) == {"a", "b"}
 
 
-def test_delete_all_allowed_with_explicit_group_override(scene):
-    groups, by_uuid = scene
-    plan = build_plan(groups, by_uuid,
-                      {"a": DELETE, "b": DELETE, "fav": DELETE},
-                      overrides={u: {OVERRIDE_DELETE_ALL, OVERRIDE_PROTECT}
-                                 for u in ("a", "b", "fav")})
-    assert V_DELETE_ALL not in codes(plan)
-    assert set(plan.delete_uuids) == {"a", "b", "fav"}
+def test_legacy_delete_all_override_decodes_but_does_nothing():
+    """A session saved before 2026-11-16 may carry the delete_all override.
+    It decodes as recognized (the string stays in KNOWN_OVERRIDES) and is
+    inert: with the full-group rule gone nothing reads it. The second,
+    unmarked group keeps the library-level no_asset_survives rule out of
+    the way."""
+    assets = [photo("a"), photo("b", 2), photo("fav", 4, favorite=True),
+              photo("x", 900), photo("y", 903)]
+    by_uuid = {a.uuid: a for a in assets}
+    plan = build_plan(
+        [make_group(["a", "b", "fav"], "g1"), make_group(["x", "y"], "g2")],
+        by_uuid,
+        {"a": DELETE, "b": DELETE, "fav": DELETE},
+        overrides={u: {"delete_all", "protect"} for u in ("a", "b", "fav")},
+    )
+    assert plan.ok
+    assert plan.delete_uuids == ["a", "b", "fav"]
+    assert OVERRIDE_DELETE_ALL in KNOWN_OVERRIDES
 
 
 def test_delete_favorite_without_override_is_blocked(scene):

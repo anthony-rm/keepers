@@ -66,22 +66,28 @@ private struct Scene {
     #expect(plan.items["a"]?.reason == "not selected")
 }
 
-@Test func fullGroupSelectionIsRevertedButDoesNotBlockOtherDeletions() {
-    let assets = [photo("a"), photo("b", at: 2), photo("c", at: 4)]
+@Test func fullGroupSelectionDeletesEveryMarkedPhoto() {
+    // The full-group rule was removed 2026-11-16 by user decision: marking
+    // every photo in a group is a valid, executable plan. A second,
+    // unmarked group keeps the library-level noAssetSurvives rule out of
+    // the way — that rule is about nuking the whole library, not one group.
+    let assets = ["a": 0, "b": 2, "c": 4, "x": 900, "y": 903]
+        .map { photo($0.key, at: $0.value) }
     let byId = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
-    let plan = buildPlan(groups: [planGroup(["a", "b", "c"])], assetsByIdentifier: byId,
-                         selections: ["a": .delete, "b": .delete, "c": .delete])
-    #expect(codes(plan) == ["delete_all_in_group"])
-    // Reported, but not blocking: the group was reverted, so it is safe.
+    let plan = buildPlan(
+        groups: [planGroup(["a", "b", "c"], id: "g1"), planGroup(["x", "y"], id: "g2")],
+        assetsByIdentifier: byId,
+        selections: ["a": .delete, "b": .delete, "c": .delete]
+    )
     #expect(plan.ok)
-    #expect(plan.deleteIdentifiers.isEmpty)
-    #expect(plan.items.values.allSatisfy { $0.action == .keep })
-    #expect(plan.items["a"]?.reason == "reverted: full-group deletion blocked")
+    #expect(plan.deleteIdentifiers == ["a", "b", "c"])
+    #expect(!plan.violationsByCode.contains(.deleteAllInGroup))
 }
 
-/// The regression the Python suite pins: a full-group slip in one group must
-/// never block deleting superseded photos in the others.
-@Test func fullGroupSlipDoesNotBlockValidDeletionsElsewhere() {
+/// Deleting one group entirely must not interact with valid partial
+/// deletions in other groups (the shape the old revert test pinned, minus
+/// the revert).
+@Test func partialDeletionsWorkAlongsideAFullOne() {
     let assets = ["a", "b", "c", "x", "y", "z"].enumerated().map { index, id in
         photo(id, at: Double(index) * 2)
     }
@@ -93,20 +99,13 @@ private struct Scene {
                      "x": .delete, "y": .delete, "z": .keep]
     )
     #expect(plan.ok)
-    #expect(plan.deleteIdentifiers == ["x", "y"])
-    #expect(plan.violationsByCode.contains(.deleteAllInGroup))
-    #expect(plan.items["a"]?.action == .keep)
-    #expect(plan.items["b"]?.action == .keep)
-    #expect(plan.items["c"]?.action == .keep)
-    #expect(plan.items["x"]?.action == .delete)
-    #expect(plan.items["y"]?.action == .delete)
+    #expect(plan.deleteIdentifiers == ["a", "b", "c", "x", "y"])
     #expect(plan.items["z"]?.action == .keep)
 }
 
-@Test func protectionFiresBeforeTheFullGroupRule() {
-    // Cascade check: because the favorite is reverted first, the group is no
-    // longer fully deleted when the group rule runs, so only the favorite
-    // violation is reported.
+@Test func protectionStillFiresInAFullyMarkedGroup() {
+    // The protection cascade is untouched by the full-group removal: the
+    // favorite still blocks and reverts, the rest of the group still deletes.
     let scene = Scene()
     let plan = buildPlan(groups: scene.groups, assetsByIdentifier: scene.assets,
                          selections: ["a": .delete, "b": .delete, "fav": .delete])
@@ -115,16 +114,25 @@ private struct Scene {
     #expect(Set(plan.deleteIdentifiers) == ["a", "b"])
 }
 
-@Test func fullGroupDeleteIsAllowedWithAnExplicitOverride() {
+@Test func legacyDeleteAllOverrideDecodesButDoesNothing() {
+    // A session saved before the full-group removal may carry .deleteAll.
+    // It decodes as a recognized override and is inert: nothing reads it.
+    // The second, unmarked group keeps the library-level noAssetSurvives
+    // rule out of the way.
     let scene = Scene()
+    let extra = [photo("x", at: 900), photo("y", at: 903)]
+    var assets = scene.assets
+    for p in extra { assets[p.localIdentifier] = p }
+    let groups = scene.groups + [planGroup(["x", "y"], id: "g2")]
     let plan = buildPlan(
-        groups: scene.groups,
-        assetsByIdentifier: scene.assets,
+        groups: groups,
+        assetsByIdentifier: assets,
         selections: ["a": .delete, "b": .delete, "fav": .delete],
         overrides: ["a": [.deleteAll, .protect], "b": [.deleteAll, .protect], "fav": [.deleteAll, .protect]]
     )
-    #expect(!codes(plan).contains("delete_all_in_group"))
+    #expect(plan.ok)
     #expect(Set(plan.deleteIdentifiers) == ["a", "b", "fav"])
+    #expect(!plan.violationsByCode.contains(.deleteAllInGroup))
 }
 
 @Test func deletingAFavoriteWithoutAnOverrideIsBlocked() {

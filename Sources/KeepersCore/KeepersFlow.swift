@@ -474,10 +474,13 @@ public final class KeepersFlow: ObservableObject {
             guard !parts.isEmpty else { return "Some photos cannot be deleted." }
             return "Tap the labeled photo first — " + parts.joined(separator: "; ") + "."
         }
-        // Plan fine but marks produce no deletions while marks exist.
+        // Plan fine but marks produce no deletions while marks exist — with
+        // the full-group rule gone this is reachable only through protection
+        // edge shapes that re-derive below; keep the honest-revert message
+        // generic rather than claiming a rule the plan no longer has.
         let revertCount = marks.values.filter { $0 == .delete }.count - plan.deleteIdentifiers.count
         if revertCount > 0 {
-            return "Marked photos in a group can't all be deleted — one per group is kept."
+            return "Some marked photos will not be deleted — tap them to see why."
         }
         return nil
     }

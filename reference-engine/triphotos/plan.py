@@ -3,10 +3,10 @@
 Turns UI selections into a validated ``plan.json``.  Everything the commit
 screen shows is recomputed from the plan itself, never from UI state.
 
-Protection rules (Decision 5/9, hardened in Task 13):
+Protection rules (Decision 5/9, hardened in Task 13; the full-group rule was
+removed 2026-11-16 by user decision — a duplicate group has no member that
+must be spared, and the ``delete_all`` override for it had no UI path):
 
-* a group may never be deleted in full (unless the user sets an explicit
-  ``delete_all`` override for that group),
 * a favorite / hidden / edited asset can only be deleted with an explicit
   ``protect`` override,
 * a video can only be deleted with an explicit ``video`` override,
@@ -29,12 +29,18 @@ DELETE = "delete"
 #: override codes the user can attach to an asset
 OVERRIDE_PROTECT = "protect"
 OVERRIDE_VIDEO = "video"
+# OVERRIDE_DELETE_ALL was the escape hatch of the removed full-group rule
+# (2026-11-16). The string stays in KNOWN_OVERRIDES so session files that
+# carry the old code decode as a recognized-but-inert override instead of a
+# hard parse failure; nothing acts on it.
 OVERRIDE_DELETE_ALL = "delete_all"
 KNOWN_OVERRIDES = frozenset({OVERRIDE_PROTECT, OVERRIDE_VIDEO, OVERRIDE_DELETE_ALL})
 
 #: violation codes
 V_UNKNOWN_UUID = "unknown_uuid"
 V_NOT_IN_GROUP = "not_in_group"
+# V_DELETE_ALL belonged to the removed full-group rule; kept as a named
+# constant for history/decode only — build_plan no longer emits it.
 V_DELETE_ALL = "delete_all_in_group"
 V_PROTECTED_FAVORITE = "delete_favorite"
 V_PROTECTED_EDITED = "delete_edited"
@@ -91,10 +97,9 @@ class DeletionPlan:
     #:  - structural errors (unknown/misgrouped assets, bad actions),
     #:  - deliberate protected-item deletions (favorite / edited / hidden /
     #:    video) chosen without an override.
-    #: ``V_DELETE_ALL`` is deliberately NOT here: a whole-group selection is
-    #: reverted to KEEP by build_plan, so the group is safe and the *other*
-    #: groups' valid deletions must still execute — a full-group slip in one
-    #: group must never block deleting superseded photos in the rest.
+    #: ``V_DELETE_ALL`` (the removed full-group rule's code) is not listed:
+    #: build_plan no longer emits it. Old ``deletion-log.json`` entries that
+    #: carry it decode fine — an unlisted code simply never blocks.
     BLOCKING_VIOLATIONS = frozenset({
         V_UNKNOWN_UUID, V_NOT_IN_GROUP, V_BAD_OVERRIDE, V_LAST_KEEPER,
         V_PROTECTED_FAVORITE, V_PROTECTED_EDITED, V_PROTECTED_HIDDEN,
@@ -251,21 +256,12 @@ def build_plan(groups: Iterable,
                                    reason=reasons.get(uuid, "not selected"),
                                    file_size=asset.file_size if asset else None)
 
-    # -- group-level rules ----------------------------------------------
-    for group in groups:
-        members = group_members[group.group_id]
-        deletes = [u for u in members if items.get(u) and items[u].action == DELETE]
-        if members and len(deletes) == len(members):
-            if not _has_group_override(overrides, members, OVERRIDE_DELETE_ALL):
-                violations.append(Violation(
-                    V_DELETE_ALL,
-                    f"group {group.group_id} would be deleted in full; at least one "
-                    f"asset must be kept", group_id=group.group_id))
-                for u in deletes:
-                    items[u].action = KEEP
-                    items[u].reason = "reverted: full-group deletion blocked"
-
     # -- library-level rule ---------------------------------------------
+    # (The former group-level "never delete a group in full" rule was removed
+    # 2026-11-16 by user decision: a duplicate group is extra copies the user
+    # chose to mark, not a set with an essential member, and its escape
+    # hatch — the delete_all override — had no UI path, so the rule could
+    # only ever silently spare one photo no one asked to keep.)
     if items and not any(i.action == KEEP for i in items.values()):
         violations.append(Violation(V_LAST_KEEPER,
                                     "the plan would delete every asset; refusing"))
@@ -275,17 +271,3 @@ def build_plan(groups: Iterable,
     if strict and plan.violations:
         raise PlanRejected(plan.violations)
     return plan
-
-
-def _has_group_override(overrides: Dict[str, Set[str]], members: Sequence[str],
-                        code: str) -> bool:
-    return any(code in overrides.get(u, set()) for u in members)
-
-
-def _all_groups_overridden(overrides: Dict[str, Set[str]], groups: Iterable,
-                           code: str) -> bool:
-    """Every group in the plan carries the override — a deliberate full delete."""
-    for group in groups:
-        if not _has_group_override(overrides, group.asset_uuids, code):
-            return False
-    return True
