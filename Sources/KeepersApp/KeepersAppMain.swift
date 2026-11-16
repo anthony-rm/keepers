@@ -416,8 +416,9 @@ struct KeepersDesktopApp: App {
             access: adapter,
             tokens: adapter,
             loader: adapter,
-            // One comparer per app run: its memoized distances are the
-            // expensive part of a scan, so mode switches stay cheap.
+            // One comparer per app run. It serves the opt-in screenshot pass;
+            // the scan's membership pass never consults it (nothing user-facing
+            // consumes similarity), so mode switches cost a re-cluster only.
             comparer: FeaturePrintComparer()
         ))
     }

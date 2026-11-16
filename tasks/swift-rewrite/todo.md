@@ -368,6 +368,61 @@ the plan engine knew things the UI never said. All of these are fixed, and
 the flow now lives in `KeepersCore/KeepersFlow.swift` so the fake-loader
 suite covers the real state machine (the old `AppModel` had no tests).
 
+## Large-library scan speed (2026-11-13)
+
+The user asked how to cut the wait before review on huge libraries. The
+measured facts: pure grouping was already 0.58 s (Task 3), enumeration is
+PhotoKit's and fast — but every scan derived a Vision feature print for
+every grouped photo, serially, inside the first `distance()` call of each
+pair, before anything reached the screen. That was the dominant cost, and it
+re-paid on every launch (the memo was process-lifetime only; plan.md line
+111's "revisit if scan proves slow" clause had fired).
+
+- [x] **Membership publishes without measuring similarity.**
+      `groupAssets(..., measureSimilarity:)` (default `true`, so every
+      existing caller — golden parity, calibration, all ported tests — is
+      unchanged). `KeepersFlow.scan` passes `false`: the scan now waits only
+      for enumerate + cluster. Membership, group keys, the plan, and the
+      session fingerprint are provably untouched — `ScanSpeedTests` pins
+      measured-vs-unmeasured equality of membership, keys, kinds, and
+      fingerprint, and the golden suite still passes (it runs with
+      measurement on).
+      Why this is safe, in one line: nothing user-facing consumes confidence
+      (hard invariant 6 forbids showing it), and similarity never decides
+      membership. The comparer still serves the opt-in screenshot pass,
+      whose clustering needs prints — that pass measures regardless of the
+      flag (also test-pinned).
+      Considered and rejected along the way: *staged* progressive reveal
+      (publish groups unmeasured, refine confidence in the background). The
+      background pass would re-call `distance()` from anywhere, and the
+      comparer's thread guard (nil on main, semaphore hop otherwise) is not
+      thread-safe for that shape today — it would have needed the comparer
+      redesigned and a `groups` diff channel added to the flow. Skipped work
+      beats scheduled work: `measureSimilarity: false` skips it outright.
+- [x] The stalled task note that previously recorded the *staged* design
+      (keep `groupAssets` sync, thread a flag through, background-refine via
+      TaskGroup, order newest-first, skip when a scan starts) is superseded
+      by the above.
+
+- [ ] **If a future feature wants similarity again** (e.g. surfacing
+      "these look alike" hints without numbers), revisit: parallel print
+      derivation (TaskGroup, newest-first), then a durable print cache keyed
+      to the PhotoKit change token (the same gate `LibraryChangeGate`
+      already trusts), in that order.
+
+Measured: `./scripts/verify_swift.sh` green — boundaries ok, build ok,
+**109 tests in 10 suites**. `./scripts/build_swift_app.sh` rebuilt
+`dist/Keepers.app` (1.3M, ad-hoc signed). The live feel on the real library
+is the user's next hands-on check: scans should now feel instant at any
+library size, since the wait no longer scales with grouped-photo count.
+
+## Post-review pass (review findings, fixes, features)
+
+A full-codebase review found a class of defect the shipped app could reach:
+the plan engine knew things the UI never said. All of these are fixed, and
+the flow now lives in `KeepersCore/KeepersFlow.swift` so the fake-loader
+suite covers the real state machine (the old `AppModel` had no tests).
+
 - [x] **Protected photos can be unlocked.** The old `toggleOverride` had no
       call site: marking a favorite disabled the whole commit button with no
       explanation. Now a protected tile's tap installs the matching override

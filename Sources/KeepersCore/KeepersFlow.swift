@@ -164,15 +164,19 @@ public final class KeepersFlow: ObservableObject {
 
     /// Load the library, group it, and restore any decisions that still match.
     ///
-    /// Order: enumerate → cluster (membership) → measure pair distances →
-    /// finalize confidence with the mode's threshold. Membership never depends
-    /// on similarity, so the sensitivity picker only changes how *strictly*
-    /// time-far-walking groups are formed — never the safety rules.
+    /// Order: enumerate → cluster (membership) → review. Membership never
+    /// depends on similarity, so the sensitivity picker only changes how
+    /// *strictly* time-far-walking groups are formed — never the safety rules.
+    ///
+    /// Feature-print measurement is deliberately not part of the scan: nothing
+    /// user-facing consumes it (the UX contract allows no confidence surface),
+    /// and deriving one print per grouped photo was the dominant scan cost on
+    /// large libraries. The comparer still runs for the opt-in screenshot
+    /// pass, whose clustering needs it, and for calibration/parity tooling.
     ///
     /// Switching modes is cheap by design: the loaded library is reused while
-    /// PhotoKit reports it unchanged, and the shared comparer's memoized
-    /// distances survive across switches — a re-pick costs a re-cluster, not
-    /// a full rescan.
+    /// PhotoKit reports it unchanged — a re-pick costs a re-cluster, not a
+    /// full rescan.
     public func scan() async {
         guard authorization == .granted else { return }
         phase = .scanning
@@ -195,11 +199,14 @@ public final class KeepersFlow: ObservableObject {
 
             let settings = currentSettings
             let effectiveComparer = comparer
-            // Off the main actor: the whole run (thumbnail fetches for
-            // prints + pairing) is background work; a main-thread call gets
-            // nil = uncomparable by the comparer's own guard.
+            // Off the main actor: clustering is background work, and a
+            // main-thread comparer call gets nil = uncomparable by the
+            // comparer's own guard. measureSimilarity: false keeps the wait
+            // proportional to enumeration + clustering, not to the number of
+            // grouped photos.
             let finalResult = await Task.detached(priority: .userInitiated) {
-                groupAssets(assets, settings: settings, comparer: effectiveComparer)
+                groupAssets(assets, settings: settings, comparer: effectiveComparer,
+                            measureSimilarity: false)
             }.value
 
             groups = finalResult.groups

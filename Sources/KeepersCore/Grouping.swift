@@ -132,12 +132,20 @@ public enum Geo {
 /// 2. **loose** — assets left over as singletons, chained within
 ///    `looseSeconds`, yielding lower-confidence groups.
 ///
+/// `measureSimilarity: false` skips the comparer for the time-clustered
+/// groups: membership is identical (similarity never decides it) and
+/// `imagesSimilar` stays nil — the "not yet measured" reading. The scan path
+/// uses this because nothing user-facing consumes the confidence it would
+/// compute, and deriving a print per grouped photo was the scan's dominant
+/// cost. The screenshot pass always measures: its clustering needs the prints.
+///
 /// Output is deterministic: input is sorted by (capture time, identifier)
 /// before clustering, and no signal depends on dictionary iteration order.
 public func groupAssets(
     _ assets: [AssetSnapshot],
     settings: GroupingSettings = GroupingSettings(),
-    comparer: ImageComparer = NoImageComparer()
+    comparer: ImageComparer = NoImageComparer(),
+    measureSimilarity: Bool = true
 ) -> GroupingResult {
     let items = assets.filter { $0.creationDate != nil }
         .sorted { lhs, rhs in
@@ -158,13 +166,17 @@ public func groupAssets(
     let inLoose = Set(looseClusters.flatMap { $0.map(\.localIdentifier) })
 
     var groups: [Group] = []
+    // Time-clustered groups consult the comparer only for the similarity
+    // signal; with measurement off they get a nil-returning one, which
+    // signalReport already reads as "this pair cannot be compared".
+    let signalComparer = measureSimilarity ? comparer : NoImageComparer()
     for cluster in tightClusters {
         groups.append(makeGroup(index: groups.count + 1, kind: .tight, members: cluster,
-                                settings: settings, comparer: comparer))
+                                settings: settings, comparer: signalComparer))
     }
     for cluster in looseClusters {
         groups.append(makeGroup(index: groups.count + 1, kind: .loose, members: cluster,
-                                settings: settings, comparer: comparer))
+                                settings: settings, comparer: signalComparer))
     }
 
     // Screenshots are the one class the time anchor genuinely cannot see: the
