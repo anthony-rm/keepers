@@ -8,21 +8,22 @@ import SwiftUI
 /// `ReviewImagesStore` / `ThumbnailCoordinator`.
 ///
 /// `pointSize` drives both the drawn frame and the *pixel* count of the
-/// thumbnail request: tiles ask for 240 px, fullscreen compare asks for
-/// ~1400 px, so compare shows real pixels instead of an upscaled tile.
+/// thumbnail request, so growing the tiles (View > Bigger) automatically asks
+/// PhotoKit for more pixels — there is no separate resolution control, and
+/// there should not be: any lower ask would only degrade the drawn size.
 struct ThumbnailView: View {
     let identifier: String
     /// identifier → loaded image, owned by `ReviewImagesStore` (injected).
     @ObservedObject var store: ReviewImagesStore
-    /// Drawn frame: 132 pt for review tiles; compare passes its own.
+    /// Drawn frame: the review's current tile size; compare passes its own.
     var pointSize: CGFloat = 132
     /// Fill (square tiles, cropped) or fit (compare, whole photo visible).
     var fit: Bool = false
     /// Let the image take all offered space beyond `pointSize` (compare).
     var expands: Bool = false
-    /// The display's scale, for pixel-count math. Compare passes the real
-    /// `\.displayScale`; tiles keep the default (their 2× rule already covers
-    /// the common scales).
+    /// The display's scale, for pixel-count math. Every caller passes the real
+    /// `\.displayScale`: a hardcoded 2 under-requests on a 3× panel (blurry)
+    /// and over-requests on a 1× one.
     var displayScale: CGFloat = 2
 
     var body: some View {
@@ -56,15 +57,28 @@ struct ThumbnailView: View {
         // photo (new identifier, same view identity), so an onAppear-driven
         // request fired only for the FIRST photo of a group and the rest
         // rendered at tile resolution (the exact bug reported).
-        .task(id: identifier) {
-            ThumbnailCoordinator.shared.request(identifier, pixelSize: pixelRequest)
+        //
+        // The pixel ask is part of the identity too: growing the tiles must
+        // re-request bigger pixels for photos already on screen.
+        .task(id: requestKey) {
+            ThumbnailCoordinator.shared.request(
+                identifier,
+                pixelSize: pixelRequest,
+                fit: fit ? .fit : .fill
+            )
         }
     }
 
-    /// Pixels to request. Compare asks for screen-class pixels — longest
+    /// Identity for the load task: the photo *and* the pixel ask it needs.
+    private var requestKey: String {
+        "\(identifier)|\(Int(pixelRequest))|\(fit ? "fit" : "fill")"
+    }
+
+    /// Pixels to request: the drawn size at the display's scale, never below
+    /// the tile floor. Compare asks for screen-class pixels — longest
     /// plausible edge (a window can be tall) × the display's scale.
     private var pixelRequest: CGFloat {
-        guard expands else { return max(240, pointSize * 2) }
+        guard expands else { return max(240, pointSize * max(1, displayScale)) }
         return 700 * max(1, displayScale)
     }
 }
@@ -90,32 +104,43 @@ final class ReviewImagesStore: ObservableObject {
 /// Requests are *size-aware*: the largest pixel size requested for an
 /// identifier wins, and a bigger request replaces a smaller cached image —
 /// that is what makes fullscreen compare sharp over an already-shown tile.
+/// They are also *mode-aware*: a fit box and a fill crop are different images
+/// and never satisfy each other's request.
 @MainActor
 final class ThumbnailCoordinator {
     static let shared = ThumbnailCoordinator()
 
-    private var inFlight: [String: CGFloat] = [:]
-    /// The pixel size already delivered per identifier.
-    private var delivered: [String: CGFloat] = [:]
+    private struct Key: Hashable {
+        let identifier: String
+        let fill: Bool
+    }
+
+    private var inFlight: [Key: CGFloat] = [:]
+    /// The pixel size already delivered per key.
+    private var delivered: [Key: CGFloat] = [:]
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
 
-    func request(_ identifier: String, pixelSize: CGFloat) {
-        if let have = delivered[identifier], have >= pixelSize {
+    func request(_ identifier: String, pixelSize: CGFloat,
+                 fit: ThumbnailFit = .fill) {
+        let key = Key(identifier: identifier, fill: fit == .fill)
+        if let have = delivered[key], have >= pixelSize {
             return   // the store already holds an image at least this large
         }
-        if let flying = inFlight[identifier], flying >= pixelSize {
+        if let flying = inFlight[key], flying >= pixelSize {
             return   // a request at least this large is already running
         }
-        inFlight[identifier] = max(pixelSize, inFlight[identifier] ?? 0)
-        let requested = inFlight[identifier]!
+        inFlight[key] = max(pixelSize, inFlight[key] ?? 0)
+        let requested = inFlight[key]!
         Task {
-            let image = await ThumbnailStore.image(for: identifier, pixelSize: requested)
+            let image = await ThumbnailStore.image(for: identifier,
+                                                   pixelSize: requested,
+                                                   fit: fit)
             if let image {
-                delivered[identifier] = requested
+                delivered[key] = requested
                 destination?.install(image, for: identifier)
             }
-            inFlight[identifier] = nil
+            inFlight[key] = nil
         }
     }
 }

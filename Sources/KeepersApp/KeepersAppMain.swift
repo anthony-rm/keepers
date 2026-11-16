@@ -99,6 +99,9 @@ struct ScanningView: View {
 struct ReviewView: View {
     @ObservedObject var model: KeepersFlow
     var images: ReviewImagesStore
+    /// Real display scale, passed down to every tile: the pixel request must
+    /// match the panel (a 3× panel needs 3× the pixels).
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,6 +112,8 @@ struct ReviewView: View {
                 LazyVStack(spacing: 16) {
                     ForEach(model.visibleGroups) { group in
                         GroupCardView(model: model, images: images, group: group,
+                                      tileSize: model.tilePointSize,
+                                      displayScale: displayScale,
                                       onCompare: { model.openCompare(group) })
                     }
                 }
@@ -172,20 +177,28 @@ struct ReviewView: View {
             }
 
             HStack(spacing: 12) {
-                Picker("View", selection: Binding(
-                    get: { model.sensitivity },
-                    set: { newValue in
-                        Task { await model.changeSensitivity(to: newValue) }
-                    }
-                )) {
-                    ForEach([GroupingSettings.Sensitivity.closer,
-                             .normal,
-                             .wider], id: \.self) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
+                // Sensitivity: five stops, ends named, no numbers (invariant 6).
+                // The drag writes a draft index; the re-cluster happens once,
+                // on edit end — each stop costs a full re-cluster.
+                HStack(spacing: 6) {
+                    Text("Closer")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: $model.sensitivityDragIndex,
+                        in: 0...Double(GroupingSettings.Sensitivity.allCases.count - 1),
+                        step: 1,
+                        onEditingChanged: { editing in
+                            guard !editing else { return }
+                            Task { await model.commitSensitivityDrag() }
+                        }
+                    )
+                    .frame(width: 110)
+                    .accessibilityLabel("How widely to look for similar photos")
+                    Text("Wider")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .pickerStyle(.menu)
-                .frame(width: 130)
 
                 Toggle("Include screenshots", isOn: Binding(
                     get: { model.screenshotsEnabled },
@@ -222,17 +235,26 @@ struct GroupCardView: View {
     /// `KeepersCore.Group` — SwiftUI's own `Group` makes the bare name
     /// ambiguous in an app target that imports both.
     let group: KeepersCore.Group
+    var tileSize: Double = 132
+    var displayScale: CGFloat = 2
     var onCompare: () -> Void = {}
 
     /// Adaptive, not a fixed HStack: a ten-photo burst must wrap instead of
-    /// running off the card (the overflow defect).
-    private let columns = [GridItem(.adaptive(minimum: 132, maximum: 132), spacing: 12)]
+    /// running off the card (the overflow defect). The minimum tracks the
+    /// user's chosen tile size, so View > Bigger widens the tiles and the
+    /// grid reflows to fewer per row.
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: tileSize, maximum: tileSize), spacing: 12)]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 ForEach(group.assetIdentifiers, id: \.self) { identifier in
-                    PhotoTileView(model: model, images: images, identifier: identifier)
+                    PhotoTileView(model: model, images: images,
+                                  identifier: identifier,
+                                  pointSize: tileSize,
+                                  displayScale: displayScale)
                 }
             }
             Button {
@@ -267,6 +289,8 @@ struct PhotoTileView: View {
     @ObservedObject var model: KeepersFlow
     @ObservedObject var images: ReviewImagesStore
     let identifier: String
+    var pointSize: Double = 132
+    var displayScale: CGFloat = 2
 
     var body: some View {
         let asset = model.assetsByIdentifier[identifier]
@@ -278,7 +302,8 @@ struct PhotoTileView: View {
         Button {
             model.handleTileTap(identifier)
         } label: {
-            ThumbnailView(identifier: identifier, store: images)
+            ThumbnailView(identifier: identifier, store: images,
+                          pointSize: pointSize, displayScale: displayScale)
                 .overlay(alignment: .topTrailing) {
                     if marked {
                         Image(systemName: reverted
@@ -403,6 +428,42 @@ struct DoneView: View {
     }
 }
 
+// MARK: - UI preferences
+
+/// UI preferences that must survive a relaunch but are not analysis state:
+/// they never enter the session fingerprint (changing the zoom must not make
+/// the user's marks read as stale).
+enum UIPreferences {
+    private static let tileSizeKey = "KeepersTilePointSize"
+    private static let sensitivityKey = "KeepersSensitivity"
+
+    static func registerDefaults() {
+        UserDefaults.standard.register(defaults: [
+            tileSizeKey: TileZoom.defaultSize,
+            sensitivityKey: GroupingSettings.Sensitivity.normal.rawValue,
+        ])
+    }
+
+    static var tilePointSize: Double {
+        get { TileZoom.snapped(UserDefaults.standard.double(forKey: tileSizeKey)) }
+        set { UserDefaults.standard.set(newValue, forKey: tileSizeKey) }
+    }
+
+    /// The last sensitivity stop the user settled on. Restored before the
+    /// first scan so a relaunch reproduces the saved session's fingerprint —
+    /// without this, moving off "Normal" once meant every later launch read
+    /// "these groups changed" and dropped the restored marks.
+    static var sensitivity: GroupingSettings.Sensitivity {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: sensitivityKey),
+                  let stop = GroupingSettings.Sensitivity(rawValue: raw)
+            else { return .normal }
+            return stop
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sensitivityKey) }
+    }
+}
+
 // MARK: - Entry point
 
 @main
@@ -411,22 +472,45 @@ struct KeepersDesktopApp: App {
     @StateObject private var images = ReviewImagesStore()
 
     init() {
+        UIPreferences.registerDefaults()
         let adapter = PhotoKitLibraryAdapter()
-        _model = StateObject(wrappedValue: KeepersFlow(
+        let flow = KeepersFlow(
             access: adapter,
             tokens: adapter,
             loader: adapter,
             // One comparer per app run. It serves the opt-in screenshot pass;
             // the scan's membership pass never consults it (nothing user-facing
             // consumes similarity), so mode switches cost a re-cluster only.
-            comparer: FeaturePrintComparer()
-        ))
+            comparer: FeaturePrintComparer(),
+            preferredSensitivity: UIPreferences.sensitivity
+        )
+        flow.tilePointSize = UIPreferences.tilePointSize
+        _model = StateObject(wrappedValue: flow)
     }
 
     var body: some Scene {
         WindowGroup {
             RootView(model: model, images: images)
                 .onAppear { ThumbnailCoordinator.shared.destination = images }
+                // View-state persistence: zoom and sensitivity are UI
+                // preferences, written only when they actually change.
+                .onChange(of: model.tilePointSize) { newValue in
+                    UIPreferences.tilePointSize = newValue
+                }
+                .onChange(of: model.sensitivity) { newValue in
+                    UIPreferences.sensitivity = newValue
+                }
+                // One alert for the one destructive housekeeping action.
+                // (Commit deliberately has none — the button is the action.)
+                .alert("Forget saved decisions?",
+                       isPresented: $model.forgetConfirmationPresented) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Forget", role: .destructive) {
+                        try? model.discardSavedDecisions()
+                    }
+                } message: {
+                    Text("Your marks for this scan will be cleared. Photos already moved to Recently Deleted stay recoverable.")
+                }
         }
         .windowResizability(.contentMinSize)
         .commands {
@@ -444,6 +528,50 @@ struct KeepersDesktopApp: App {
                 }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(model.phase != .review)
+            }
+
+            // The library commands. File, per macOS convention for
+            // open/close/reload of what the window is showing.
+            CommandGroup(after: .newItem) {
+                Button("Refresh Scan") {
+                    Task { await model.refreshScan() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(model.phase != .review)
+
+                Button("Close Library") {
+                    model.closeLibrary()
+                }
+                // No Cmd+W: that belongs to the window, and hijacking it
+                // would surprise anyone closing the window to quit.
+                .disabled(model.phase == .onboarding || model.phase == .scanning)
+            }
+
+            CommandGroup(after: .saveItem) {
+                Button("Forget Saved Decisions…") {
+                    model.forgetConfirmationPresented = true
+                }
+                .disabled(!model.hasSavedSession)
+            }
+
+            // Tile zoom: no on-screen control (review-controls plan,
+            // decision 5). The View menu is where macOS users look for it.
+            CommandGroup(after: .toolbar) {
+                Button("Bigger Photos") {
+                    if let next = TileZoom.bigger(than: model.tilePointSize) {
+                        model.tilePointSize = next
+                    }
+                }
+                .keyboardShortcut("=", modifiers: .command)
+                .disabled(TileZoom.bigger(than: model.tilePointSize) == nil)
+
+                Button("Smaller Photos") {
+                    if let next = TileZoom.smaller(than: model.tilePointSize) {
+                        model.tilePointSize = next
+                    }
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(TileZoom.smaller(than: model.tilePointSize) == nil)
             }
         }
     }

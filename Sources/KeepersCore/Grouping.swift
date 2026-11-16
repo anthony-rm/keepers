@@ -476,12 +476,17 @@ private func confidence(kind: Group.Kind, signals: GroupSignals) -> Group.Confid
 // MARK: - Presets
 
 extension GroupingSettings {
-    /// The three named sensitivities (plan.md, Decision 6). Raw numbers never
-    /// reach the UI: exposing them was the one place the old UI broke its own
-    /// no-jargon contract.
+    /// The five sensitivity stops: the three Task-10 calibrated anchors plus
+    /// one interpolated stop between each pair (review-controls plan, 2026).
+    /// Raw numbers never reach the UI: exposing them was the one place the
+    /// old UI broke its own no-jargon contract. The anchors keep their
+    /// original raw values so existing sessions and deletion-log entries
+    /// decode unchanged.
     public enum Sensitivity: String, Sendable, CaseIterable {
         case closer
+        case slightlyCloser = "slightly-closer"
         case normal
+        case slightlyWider = "slightly-wider"
         case wider
 
         public var settings: GroupingSettings {
@@ -489,13 +494,29 @@ extension GroupingSettings {
             case .closer:
                 return GroupingSettings(tightSeconds: 4, looseSeconds: 20,
                                         featurePrintMaxDistance: 0.35)
+            case .slightlyCloser:
+                return GroupingSettings(tightSeconds: 6, looseSeconds: 35,
+                                        featurePrintMaxDistance: 0.44)
             case .normal:
                 return GroupingSettings(tightSeconds: 10, looseSeconds: 60,
                                         featurePrintMaxDistance: 0.55)
+            case .slightlyWider:
+                return GroupingSettings(tightSeconds: 17, looseSeconds: 120,
+                                        featurePrintMaxDistance: 0.64)
             case .wider:
                 return GroupingSettings(tightSeconds: 30, looseSeconds: 240,
                                         featurePrintMaxDistance: 0.75)
             }
+        }
+
+        /// Position on the review bar's slider, 0 = closest. `allCases` order
+        /// is the slider's left-to-right order.
+        public var sliderIndex: Int {
+            Self.allCases.firstIndex(of: self) ?? 0
+        }
+
+        public static func atSliderIndex(_ index: Int) -> Sensitivity {
+            allCases[min(max(index, 0), allCases.count - 1)]
         }
     }
 }

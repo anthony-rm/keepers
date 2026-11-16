@@ -34,10 +34,19 @@ delete-safety rules). The UI is allowed to show only:
 - the photos
 - a minimal "N of M" position
 - one commit button
+- one controls cluster in the review bar: how widely to look for similar
+  photos (a five-stop slider with worded ends), and two checkboxes
+  (screenshots, unfinished only)
+
+The controls cluster is a 2026 amendment: the bar already carried the
+sensitivity picker and both toggles, so the rule was describing something the
+app no longer was. It stays a *cluster* — sliders and checkboxes, no panel, no
+numbers, no values printed beside a control.
 
 ## Out of scope
 
-- No separate confirmation modal
+- No separate confirmation modal (except the one destructive housekeeping
+  action, "Forget saved decisions")
 - No dry-run
 - No per-item override toggles
 - No visible settings panel

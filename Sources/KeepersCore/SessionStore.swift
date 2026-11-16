@@ -183,6 +183,13 @@ public struct SessionStore: Sendable {
         _ = try FileManager.default.replaceItemAt(target, withItemAt: tmp)
     }
 
+    /// Remove the saved session file (the review bar's "forget" action).
+    /// The deletion log is a separate file and is never touched here — it is
+    /// the append-only recovery audit.
+    public func deleteSession() throws {
+        try FileManager.default.removeItem(at: fileURL)
+    }
+
     /// Compare a saved fingerprint against the current analysis.
     public func freshness(of state: SessionState,
                           against current: SessionFingerprint) -> SessionFreshness {

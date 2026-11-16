@@ -4,6 +4,22 @@ import KeepersCore
 import Photos
 import Vision
 
+/// How a thumbnail is fitted into the square the caller asked for.
+///
+/// A neutral twin of PhotoKit's `PHImageContentMode`, because `KeepersApp`
+/// must not import Photos (module boundary) yet must tell the store how it is
+/// going to draw the image.
+public enum ThumbnailFit: Sendable {
+    /// Whole photo inside the square (compare mode draws `.fit`).
+    case fit
+    /// Center-crop filling the square (review tiles draw `.fill`).
+    case fill
+
+    var contentMode: PHImageContentMode {
+        self == .fit ? .aspectFit : .aspectFill
+    }
+}
+
 /// Thumbnail loading for the review stream.
 ///
 /// `PHImageManager` + the AppKit overload (evidence.md §5: the NSImage variant
@@ -22,20 +38,46 @@ public enum ThumbnailStore {
         return cache
     }()
 
-    /// `pixelSize` is the longest edge in pixels the caller wants: tiles ask
-    /// ~240, compare asks ~1400.
+    /// `pixelSize` is the longest edge in pixels the caller wants.
     ///
-    /// Delivery mode depends on the ask — this is the low-resolution bug's
-    /// root: with `.opportunistic`, PhotoKit fires the handler twice
-    /// (a *degraded* low-res frame first, the real one second), and a caller
-    /// that takes the first delivery shows a blurry photo. Small tile
-    /// requests keep `.opportunistic` (the degraded frame fills the stream
-    /// instantly and the sharp one lands in the cache behind it); large
-    /// compare requests use `.highQualityFormat`, which delivers **once**,
-    /// at full quality — compare never renders a degraded frame.
-    public static func image(for identifier: String, pixelSize: CGFloat = 240) async -> NSImage? {
+    /// `contentMode` must match how the caller *draws* the image. Review tiles
+    /// crop to a square (`aspectRatio(fill)`), so they request `.aspectFill`:
+    /// PhotoKit then returns a true center-crop at the full requested
+    /// resolution. Requesting `.aspectFit` for a fill-drawn square hands back
+    /// a fit box (264×198 for a 4:3 photo) that the square then upscales on
+    /// its short edge. Compare draws `.aspectRatio(fit)`, so it keeps
+    /// `.aspectFit`.
+    ///
+    /// Delivery is **one frame, at full requested quality** — never
+    /// `.opportunistic`. The opportunistic mode delivers a degraded low-res
+    /// frame first and the sharp frame only in a second callback; a caller
+    /// that displays the first delivery (which is the whole point of showing
+    /// *anything* fast) paints the degraded frame and the sharp replacement
+    /// lands where the UI never re-reads it. That was the stream's permanent
+    /// blur: tiles rendered the intentionally low-quality preview forever.
+    /// `LazyVStack` keeps the request count bounded to what is on screen, so
+    /// the instant-fill of the degraded frame buys nothing worth the blur.
+    public static func image(
+        for identifier: String,
+        pixelSize: CGFloat = 240,
+        contentMode: PHImageContentMode = .aspectFill
+    ) async -> NSImage? {
+        await image(for: identifier, pixelSize: pixelSize,
+                    fit: contentMode == .aspectFill ? .fill : .fit)
+    }
+
+    public static func image(
+        for identifier: String,
+        pixelSize: CGFloat = 240,
+        fit: ThumbnailFit
+    ) async -> NSImage? {
+        let contentMode = fit.contentMode
         let size = CGSize(width: pixelSize, height: pixelSize)
-        if let cached = cache.object(forKey: identifier as NSString),
+        // Mode is part of the key: a fit image is not a fill image. Serving a
+        // 240×180 fit box to a square fill tile would upscale on the short
+        // edge — exactly the blur this request mode exists to fix.
+        let cacheKey = "\(identifier)|\(contentMode == .aspectFill ? "fill" : "fit")" as NSString
+        if let cached = cache.object(forKey: cacheKey),
            cached.size.width >= pixelSize * 0.9 {
             return cached
         }
@@ -44,31 +86,17 @@ public enum ThumbnailStore {
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = true
             options.resizeMode = .fast
-            // Large (compare) requests: .highQualityFormat delivers exactly
-            // once, at full quality — a single resume is all that happens.
-            // Small (tile) requests: .opportunistic may deliver a degraded
-            // frame first; resume on the first delivery so the stream fills
-            // instantly, and cache the full frame when the second arrives.
-            let largeRequest = pixelSize > 600
-            options.deliveryMode = largeRequest ? .highQualityFormat : .opportunistic
+            options.deliveryMode = .highQualityFormat
             var resumed = false
             manager.requestImage(
-                for: asset, targetSize: size, contentMode: .aspectFit,
+                for: asset, targetSize: size, contentMode: contentMode,
                 options: options
             ) { image, info in
-                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                // Always bank a full frame when it shows up (second callback
-                // in the opportunistic flow; the only callback in the
-                // high-quality flow).
-                if let image, !degraded {
-                    cache.setObject(image, forKey: identifier as NSString, cost: Self.cost(of: image))
-                }
                 guard !resumed else { return }
                 if let image {
                     resumed = true
+                    cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image))
                     continuation.resume(returning: image)
-                    // (also reached for a degraded first frame: the sharp
-                    // replacement is already cached above)
                 } else if let info, info[PHImageErrorKey] != nil {
                     // A terminal failure: nothing is coming. Resume with nil
                     // (the tile renders its quiet gray frame) rather than
@@ -174,7 +202,10 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
             let group = DispatchGroup()
             group.enter()
             Task {
-                box.image = await ThumbnailStore.image(for: identifier)
+                // .aspectFit pinned: the feature print must see the same
+                // full-frame image it always has, not the tiles' center crop —
+                // the screenshot pass's clustering depends on it.
+                box.image = await ThumbnailStore.image(for: identifier, fit: .fit)
                 group.leave()
             }
             group.wait()

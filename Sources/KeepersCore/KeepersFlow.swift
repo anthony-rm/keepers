@@ -78,6 +78,41 @@ public final class KeepersFlow: ObservableObject {
     /// View-state only; never persisted, never touches the plan.
     @Published public var showOnlyUnfinished = false
 
+    /// True when there is a saved session on disk (drives the "forget saved
+    /// decisions" menu item). Maintained where the file's existence changes:
+    /// restore notices it, `persist` (re)creates it, forgetting removes it.
+    @Published public private(set) var hasSavedSession = false
+
+    /// The size of the review stream's tiles, in points. View state, not
+    /// analysis state: it never touches grouping, the plan, or the session —
+    /// the app layer persists it in UserDefaults.
+    @Published public var tilePointSize: Double = 132
+
+    /// The sensitivity slider's live drag position, committed to
+    /// `sensitivity` only when the drag ends. Each stop costs a re-cluster, so
+    /// applying per tick would queue a scan for every pixel of the drag.
+    @Published public var sensitivityDragIndex: Double =
+        Double(GroupingSettings.Sensitivity.normal.sliderIndex)
+
+    /// Commit the slider's dragged position. Called on drag end.
+    public func commitSensitivityDrag() async {
+        let stop = GroupingSettings.Sensitivity
+            .atSliderIndex(Int(sensitivityDragIndex.rounded()))
+        sensitivityDragIndex = Double(stop.sliderIndex)
+        await changeSensitivity(to: stop)
+    }
+
+    /// Whether the "forget saved decisions" alert is up. Lives on the model
+    /// because `@State` does not compile in an `App` struct with this CLT
+    /// (evidence.md §7) — same reason `compareGroup` does.
+    @Published public var forgetConfirmationPresented = false
+
+    /// Set by "Close Library": `OnboardingView.task` re-runs
+    /// `resumeIfPossible()` whenever its view appears, and access is still
+    /// granted, so without this flag closing the library would instantly
+    /// reopen it.
+    @Published public private(set) var resumeSuppressed = false
+
     /// One calm line when a scan fails. Set only on failure; the onboarding
     /// view renders it under the button.
     @Published public private(set) var scanFailureMessage: String?
@@ -111,6 +146,7 @@ public final class KeepersFlow: ObservableObject {
         loader: LibraryLoader,
         store: SessionStore = .defaultStore(),
         comparer: ImageComparer = NoImageComparer(),
+        preferredSensitivity: GroupingSettings.Sensitivity = .normal,
         committerFactory: @escaping (LibraryLoader, String) -> Committer = {
             Committer(loader: $0, log: DeletionLog.defaultLog(), sensitivity: $1)
         }
@@ -120,6 +156,8 @@ public final class KeepersFlow: ObservableObject {
         self.loader = loader
         self.store = store
         self.comparer = comparer
+        self.sensitivity = preferredSensitivity
+        self.sensitivityDragIndex = Double(preferredSensitivity.sliderIndex)
         self.committerFactory = committerFactory
     }
 
@@ -152,8 +190,9 @@ public final class KeepersFlow: ObservableObject {
 
     /// A returning launch: if access is already granted, go straight to the
     /// scan — the onboarding button is for the first ask, not a ritual.
+    /// Skipped after an explicit Close Library (see `resumeSuppressed`).
     public func resumeIfPossible() async {
-        guard phase == .onboarding else { return }
+        guard phase == .onboarding, !resumeSuppressed else { return }
         authorization = await access.currentStatus()
         if authorization == .granted {
             await scan()
@@ -180,6 +219,9 @@ public final class KeepersFlow: ObservableObject {
     public func scan() async {
         guard authorization == .granted else { return }
         phase = .scanning
+        // A menu-triggered scan can fire while a compare sheet is open; the
+        // memberships it is about to rebuild must not stay on screen.
+        closeCompare()
         scanLabel = "Preparing your library"
 
         do {
@@ -229,6 +271,7 @@ public final class KeepersFlow: ObservableObject {
     }
 
     public func changeSensitivity(to sensitivity: GroupingSettings.Sensitivity) async {
+        sensitivityDragIndex = Double(sensitivity.sliderIndex)
         guard sensitivity != self.sensitivity, authorization == .granted else { return }
         self.sensitivity = sensitivity
         await scan()
@@ -238,6 +281,40 @@ public final class KeepersFlow: ObservableObject {
         guard authorization == .granted else { return }
         screenshotsEnabled.toggle()
         await scan()
+    }
+
+    /// The "Refresh Scan" menu action: a genuine re-enumeration, not the
+    /// cheap re-cluster a settings change already performs. New and deleted
+    /// photos are picked up by the re-read; staleness still rides the change
+    /// token/`refreshSessionIfFresh` gates.
+    public func refreshScan() async {
+        guard authorization == .granted, phase == .review else { return }
+        loadedAssets = nil
+        loadedAssetsToken = nil
+        await scan()
+    }
+
+    /// The "Close Library" menu action: back to onboarding with the cached
+    /// enumeration dropped — same state as "Start over", plus the
+    /// auto-resume suppression onboarding needs to not instantly reopen.
+    /// The session file stays: marks are recoverable, deliberate.
+    public func closeLibrary() {
+        restart()
+        resumeSuppressed = true
+    }
+
+    /// The "Forget saved decisions" menu action: delete the session file and
+    /// the in-memory decisions it backed, while keeping the current groups
+    /// on screen (no rescan, no banner). The deletion log is a different
+    /// file and is never touched.
+    public func discardSavedDecisions() throws {
+        try store.deleteSession()
+        marks = [:]
+        overrides = [:]
+        reviewedGroupKeys = []
+        invalidatePlan()
+        hasSavedSession = false
+        restoreNotice = nil
     }
 
     /// Apply the saved session only when it matches this scan *and* the
@@ -254,6 +331,7 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         restoreNotice = nil
+        hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
 
         guard let saved = try? store.load() else { return }
         if !tokens.isUnchanged(since: saved.libraryChangeToken) {
@@ -730,17 +808,28 @@ public final class KeepersFlow: ObservableObject {
             reviewedGroupKeys: reviewedGroupKeys.sorted(),
             libraryChangeToken: loadedAssetsToken ?? tokens.captureToken()
         )
-        try? store.save(state)
+        do {
+            try store.save(state)
+            hasSavedSession = true
+        } catch {
+            // A failed write must not claim a session exists: the "Forget
+            // saved decisions" item would then be offered for a file that
+            // is not there.
+            hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
+        }
     }
 }
 
 extension GroupingSettings.Sensitivity {
-    /// The three user-facing names (plan.md, Decision 6). These words are the
-    /// whole settings surface — no numbers, no panel.
+    /// The end labels and the settled stops' names (plan.md, Decision 6).
+    /// Interpolated stops have no word of their own — calibration never
+    /// measured them — so the UI labels only the ends and the middle.
     public var displayName: String {
         switch self {
         case .closer: return "Look closer"
+        case .slightlyCloser: return "A little closer"
         case .normal: return "Normal"
+        case .slightlyWider: return "A little wider"
         case .wider: return "Look wider"
         }
     }

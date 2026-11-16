@@ -537,6 +537,55 @@ screenshot pass off.
         calibration commit. Verified: `verify_swift.sh` green with the new
         defaults.
 
+## Task 16 — Review controls (grilled & signed 2026-11-16)
+
+Full decisions: [`review-controls-plan.md`](review-controls-plan.md).
+
+- [x] **Library commands (File menu).** Refresh Scan (⌘R, review only) drops
+      the cached enumeration so it is a genuine re-read, not the cheap
+      re-cluster a settings change already does; Close Library returns to
+      onboarding with the session file kept and auto-resume suppressed (the
+      onboarding `.task` would otherwise reopen the still-granted library);
+      Forget Saved Decisions deletes `session.json` only, behind one alert,
+      and never touches `DeletionLog.json`. `scan()` now closes an open
+      compare sheet.
+- [x] **Sensitivity slider, 5 stops** replacing the 3-way picker. Anchors
+      keep their calibrated numbers and raw values (`closer`/`normal`/
+      `wider`); two log-interpolated stops sit between them
+      (`slightly-closer` 6/35/0.44, `slightly-wider` 17/120/0.64). Applied on
+      drag end only. **Fixed with it:** the stop now persists in UserDefaults
+      and is injected before the first scan — previously every launch reset to
+      normal, so anyone who moved off normal read "these groups changed" on
+      relaunch and lost their restored marks.
+- [x] **Tile zoom, no on-screen control.** View > Bigger (⌘=) / Smaller (⌘−),
+      ladder 96/132/168/216/264 pt, 132 default, disabled at the ends,
+      persisted (UserDefaults, never in the session fingerprint). Compare
+      ignores zoom.
+- [x] **The main-window blur, root-caused (two defects).** (1) Tiles asked
+      PhotoKit for an `.aspectFit` box and then drew it with a fill crop, so
+      every non-square photo was upscaled on its short edge (~75% of needed
+      pixels at 4:3, ~56% at 16:9); tiles also hardcoded displayScale 2.
+      (2) The tile path used `.opportunistic` delivery, whose *first*
+      callback is an intentionally degraded low-res frame — the stream
+      painted that frame and the sharp second frame only ever reached the
+      cache, so tiles stayed blurry no matter what was requested. Fix:
+      tiles request `.aspectFill` (true center crop at full resolution)
+      with `.highQualityFormat` (single sharp delivery, same as compare) and
+      pass the real display scale; cache and coordinator key on mode so a
+      fit image can never satisfy a fill tile. Compare keeps `.aspectFit`,
+      and the feature-print comparer pins `.fit` so the screenshot pass
+      sees the same image it always has. No resolution slider: the ask
+      follows the drawn size.
+- [x] UX intent doc amended (controls cluster allowed, destructive
+      housekeeping alert allowed); AGENTS.md invariant 6 says sliders carry
+      worded ends, never values.
+- Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **126
+      tests in 11 suites**; `./scripts/build_swift_app.sh --launch` builds,
+      signs, and smoke-launches the `.app`. Golden parity untouched (no
+      membership change; anchor settings identical).
+- **Owed by the user:** eyeball stream sharpness at each zoom step on the real
+  library, and try ⌘R / Close Library / Forget / the slider in the built app.
+
 ## Parallelization
 
 - Tasks 3 and 4 are independent after Task 2 (two agents can take one each;
