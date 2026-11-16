@@ -34,9 +34,9 @@ delete-safety rules). The UI is allowed to show only:
 - the photos
 - a minimal "N of M" position
 - one commit button
-- one controls cluster in the review bar: how widely to look for similar
-  photos (a five-stop slider with worded ends), and two checkboxes
-  (screenshots, unfinished only)
+   - one controls cluster in the review bar: how strictly to group similar
+     photos (a five-stop slider, "Grouping: Strict … Loose"), and two
+     checkboxes (screenshots, unfinished only)
 
 The controls cluster is a 2026 amendment: the bar already carried the
 sensitivity picker and both toggles, so the rule was describing something the

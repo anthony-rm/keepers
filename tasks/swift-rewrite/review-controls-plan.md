@@ -32,7 +32,9 @@ every "no technical metadata" rule stays).
    | 4 | 17 | 120 | 0.64 | `slightly-wider` |
    | 5 | 30 | 240 | 0.75 | `wider` (Look wider) |
 
-   GPS (100 m) and pair-ratio (0.5) constant. End labels "Closer"/"Wider",
+   GPS (100 m) and pair-ratio (0.5) constant. UI label "Grouping" with end
+   labels "Strict"/"Loose" (renamed from "Closer"/"Wider" — the old words
+   read as *distance to the subject*, which is not what the control does),
    no tick labels, no numbers (invariant 6). Applied on drag end, never
    per-tick. Stop cost is the same ~0.6 s re-cluster as the picker.
 

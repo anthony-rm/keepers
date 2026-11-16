@@ -102,9 +102,22 @@ public final class KeepersFlow: ObservableObject {
         await changeSensitivity(to: stop)
     }
 
-    /// Whether the "forget saved decisions" alert is up. Lives on the model
-    /// because `@State` does not compile in an `App` struct with this CLT
-    /// (evidence.md §7) — same reason `compareGroup` does.
+    /// True while a settings-triggered re-cluster is running with the review
+    /// still on screen. Interaction stays possible but *mutation* is paused:
+    /// marks are about to be reset by the restore pass, and a tap racing
+    /// that reset could attach to a membership that is changing under it.
+    /// The private setter is deliberate; the test target reaches it through
+    /// `@testable`-visible `setReclusterPendingForTests`.
+    @Published public internal(set) var reclusterPending = false
+
+    /// Test seam for the pending window, which only `scan(silent:)` opens.
+    func setReclusterPendingForTests(_ pending: Bool) {
+        reclusterPending = pending
+    }
+
+    /// The "forget saved decisions" alert lives on the model because `@State`
+    /// does not compile in an `App` struct with this CLT (evidence.md §7) —
+    /// same reason `compareGroup` does.
     @Published public var forgetConfirmationPresented = false
 
     /// Set by "Close Library": `OnboardingView.task` re-runs
@@ -216,13 +229,26 @@ public final class KeepersFlow: ObservableObject {
     /// Switching modes is cheap by design: the loaded library is reused while
     /// PhotoKit reports it unchanged — a re-pick costs a re-cluster, not a
     /// full rescan.
-    public func scan() async {
+    ///
+    /// `silent` keeps the review on screen while the re-cluster runs: a
+    /// settings change is a sub-second regroup of a library already loaded,
+    /// and yanking the whole screen away for it reads as a full rescan it
+    /// isn't. A non-silent scan (open, refresh, resume) still owns the screen.
+    public func scan(silent: Bool = false) async {
         guard authorization == .granted else { return }
-        phase = .scanning
-        // A menu-triggered scan can fire while a compare sheet is open; the
+        if !silent {
+            phase = .scanning
+            scanLabel = "Preparing your library"
+        } else if phase == .review {
+            // Keep the stream interactive but not mutable: marks are about to
+            // be reset by the restore pass, and a tap racing that reset could
+            // land on a group membership that is about to change under it.
+            reclusterPending = true
+        }
+        // A scan can fire while a compare sheet is open (menu-triggered); the
         // memberships it is about to rebuild must not stay on screen.
         closeCompare()
-        scanLabel = "Preparing your library"
+        invalidatePlan()
 
         do {
             // Reuse the loaded library when the library still reports itself
@@ -237,7 +263,7 @@ public final class KeepersFlow: ObservableObject {
             guard let assets = loadedAssets else { return }
             assetsByIdentifier = Dictionary(uniqueKeysWithValues:
                 assets.map { ($0.localIdentifier, $0) })
-            scanLabel = "Finding similar photos"
+            if !silent { scanLabel = "Finding similar photos" }
 
             let settings = currentSettings
             let effectiveComparer = comparer
@@ -257,14 +283,17 @@ public final class KeepersFlow: ObservableObject {
             restoreSessionIfFresh(result: finalResult, settings: settings,
                                   assetIdentifiers: Array(assetsByIdentifier.keys))
             undoStack = []
-            phase = .review
+            if !silent { phase = .review }
+            reclusterPending = false
         } catch {
             // A failed scan is a quiet, honest stop: no partial groups, no
-            // silent retry. The onboarding screen says one calm line.
+            // silent retry. The onboarding screen says one calm line. A silent
+            // scan that fails mid-flight falls back to that same honest stop.
             groups = []
             loadedAssets = nil
             loadedAssetsToken = nil
             undoStack = []
+            reclusterPending = false
             scanFailureMessage = "Could not read your photo library."
             phase = .onboarding
         }
@@ -274,13 +303,16 @@ public final class KeepersFlow: ObservableObject {
         sensitivityDragIndex = Double(sensitivity.sliderIndex)
         guard sensitivity != self.sensitivity, authorization == .granted else { return }
         self.sensitivity = sensitivity
-        await scan()
+        // Silent: the library is loaded, this is a sub-second re-cluster, and
+        // the whole-screen progress state is for reads that actually cost
+        // something (open, refresh).
+        await scan(silent: true)
     }
 
     public func toggleScreenshots() async {
         guard authorization == .granted else { return }
         screenshotsEnabled.toggle()
-        await scan()
+        await scan(silent: true)
     }
 
     /// The "Refresh Scan" menu action: a genuine re-enumeration, not the
@@ -331,6 +363,7 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         restoreNotice = nil
+        sensitivityDragIndex = Double(sensitivity.sliderIndex)
         hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
 
         guard let saved = try? store.load() else { return }
@@ -491,6 +524,7 @@ public final class KeepersFlow: ObservableObject {
     /// tap path here decides by override state.
     public func toggleMark(_ identifier: String) {
         guard marks[identifier] != nil || assetsByIdentifier[identifier] != nil else { return }
+        guard !reclusterPending else { return }   // a regroup is swapping membership
 
         if marks[identifier] == .delete {
             marks[identifier] = nil
@@ -553,7 +587,7 @@ public final class KeepersFlow: ObservableObject {
     /// Undo the last review action. Deliberately shallow: one level per
     /// action, no cross-scan history — a rescan already clears the stack.
     public func undoLast() {
-        guard let step = undoStack.popLast() else { return }
+        guard let step = undoStack.popLast(), !reclusterPending else { return }
         switch step.kind {
         case .mark(let id):
             marks[id] = nil
@@ -719,6 +753,7 @@ public final class KeepersFlow: ObservableObject {
     // MARK: - Commit
 
     public func commit() async {
+        guard !reclusterPending else { return }   // membership is mid-swap
         let plan = currentPlan()
         guard plan.ok, !plan.deleteIdentifiers.isEmpty else {
             phase = .done(CommitOutcome(movedCount: 0, skipped: [:],

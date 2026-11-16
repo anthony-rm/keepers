@@ -146,6 +146,62 @@ struct ReviewControlTests {
         #expect(flow.compareGroup == nil, "no stale-group sheet may survive a scan")
     }
 
+    @Test func settingsChangeKeepsTheReviewOnScreen() async {
+        let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
+        await flow.requestAccessThenScan()
+        #expect(flow.phase == .review)
+
+        await flow.changeSensitivity(to: .wider)
+        #expect(flow.phase == .review, "a re-cluster must not yank the screen away")
+        #expect(!flow.reclusterPending)
+        #expect(flow.groups.count == 1)
+
+        await flow.toggleScreenshots()
+        #expect(flow.phase == .review)
+    }
+
+    @Test func refreshStillOwnsTheScreen() async {
+        let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
+        await flow.requestAccessThenScan()
+        await flow.refreshScan()
+        // Refresh is a real re-read; it may show the scanning state.
+        #expect(flow.phase == .review)
+        #expect(!flow.reclusterPending)
+    }
+
+    @Test func marksAreFrozenWhileReclusterIsPending() async throws {
+        let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
+        await flow.requestAccessThenScan()
+        flow.handleTileTap("x-b")
+        #expect(flow.isMarked("x-b"))
+
+        // Simulate the pending window: the UI still shows review, marks and
+        // commit must refuse until membership settles.
+        flow.setReclusterPendingForTests(true)
+        flow.handleTileTap("x-b")   // would be an unmark
+        #expect(flow.isMarked("x-b"), "no mark mutation while membership is swapping")
+        flow.toggleMark("x-a")
+        #expect(!flow.isMarked("x-a"))
+        flow.undoLast()
+        #expect(flow.isMarked("x-b"), "undo must not run against changing groups")
+        await flow.commit()
+        #expect(flow.phase != .done(CommitOutcome(movedCount: 0, skipped: [:], error: nil)),
+                "commit must wait out a pending regroup")
+
+        flow.setReclusterPendingForTests(false)
+        #expect(flow.canCommit)
+    }
+
+    @Test func sliderCommitWithoutChangeDoesNotRescan() async {
+        let (flow, loader, _) = makeFlow(assets: pair(id: "x", at: 0))
+        await flow.requestAccessThenScan()
+        #expect(loader.loadAllCount == 1)
+        // Dropped on the same stop it was already on: no work, no enumeration.
+        await flow.commitSensitivityDrag()
+        #expect(loader.loadAllCount == 1)
+        #expect(flow.phase == .review)
+    }
+
     @Test func closeLibraryReturnsToOnboardingAndStaysThere() async {
         let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
         await flow.requestAccessThenScan()

@@ -119,6 +119,19 @@ struct ReviewView: View {
                 }
                 .padding(16)
             }
+            // A settings-triggered regroup keeps this screen up; this is the
+            // only sign it is running. No text — a quiet half-second of work
+            // does not need a sentence.
+            .overlay(alignment: .top) {
+                if model.reclusterPending {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(8)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
+                }
+            }
             bottomBar
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -177,11 +190,14 @@ struct ReviewView: View {
             }
 
             HStack(spacing: 12) {
-                // Sensitivity: five stops, ends named, no numbers (invariant 6).
+                // Grouping: five stops, ends named, no numbers (invariant 6).
                 // The drag writes a draft index; the re-cluster happens once,
                 // on edit end — each stop costs a full re-cluster.
                 HStack(spacing: 6) {
-                    Text("Closer")
+                    Text("Grouping")
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                    Text("Strict")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Slider(
@@ -194,8 +210,8 @@ struct ReviewView: View {
                         }
                     )
                     .frame(width: 110)
-                    .accessibilityLabel("How widely to look for similar photos")
-                    Text("Wider")
+                    .accessibilityLabel("How strictly to group similar photos")
+                    Text("Loose")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -218,7 +234,7 @@ struct ReviewView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(!model.canCommit)
+                .disabled(!model.canCommit || model.reclusterPending)
             }
             .padding(.horizontal, 24)
         }
