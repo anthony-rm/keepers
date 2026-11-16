@@ -629,6 +629,13 @@ Plan: [`usability-and-similarity-plan.md`](usability-and-similarity-plan.md).
       (126 → 145). `build_swift_app.sh` builds the icon-bearing 0.2.0
       `.app`, ad-hoc signed. Golden parity exact on all three slices
       (two opt-in passes off by default; anchor settings unchanged).
+- [x] **Post-ship crash fix (2026-11-16).** The first real "Include copies"
+      run crashed (`Keepers-2026-11-16-144403.ips`):
+      `UInt64.distance(to:)` is the numeric difference, not Hamming
+      distance — random hash pairs trap on Int overflow. Fixed to popcount
+      of XOR; the prefilter's pair logic is factored PhotoKit-free and
+      directly tested (the seam-level fakes could never have caught it).
+      Suite: 151 tests in 13 suites.
 - **Owed by the user:** hands-on run of the look-alike pass on the real
       library (toggle "Include copies", judge the groups it finds — cost
       should be minutes, bounded by one hash per leftover photo plus
