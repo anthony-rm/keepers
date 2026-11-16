@@ -35,13 +35,15 @@ delete-safety rules). The UI is allowed to show only:
 - a minimal "N of M" position
 - one commit button
    - one controls cluster in the review bar: how strictly to group similar
-     photos (a five-stop slider, "Grouping: Strict … Loose"), and two
-     checkboxes (screenshots, unfinished only)
+     photos (a five-stop slider, "Grouping: Strict … Loose"), and three
+     checkboxes (screenshots, copies, unfinished only)
 
 The controls cluster is a 2026 amendment: the bar already carried the
 sensitivity picker and both toggles, so the rule was describing something the
 app no longer was. It stays a *cluster* — sliders and checkboxes, no panel, no
-numbers, no values printed beside a control.
+numbers, no values printed beside a control. The 2026-11-16 amendment adds
+"Include copies" (the opt-in look-alike pass) to the same cluster under the
+same rules.
 
 ## Out of scope
 

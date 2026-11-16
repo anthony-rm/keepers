@@ -223,6 +223,13 @@ struct ReviewView: View {
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
 
+                Toggle("Include copies", isOn: Binding(
+                    get: { model.lookalikesEnabled },
+                    set: { _ in Task { await model.toggleLookalikes() } }
+                ))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+
                 Toggle("Unfinished only", isOn: $model.showOnlyUnfinished)
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
@@ -498,6 +505,9 @@ struct KeepersDesktopApp: App {
             // the scan's membership pass never consults it (nothing user-facing
             // consumes similarity), so mode switches cost a re-cluster only.
             comparer: FeaturePrintComparer(),
+            // The look-alike pass needs this to stay affordable at library
+            // scale; the screenshot pass deliberately runs without it.
+            prefilter: AHashPrefilter(),
             preferredSensitivity: UIPreferences.sensitivity
         )
         flow.tilePointSize = UIPreferences.tilePointSize

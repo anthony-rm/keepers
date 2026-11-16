@@ -53,6 +53,9 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var scanLabel: String = ""
     @Published public private(set) var sensitivity: GroupingSettings.Sensitivity = .normal
     @Published public private(set) var screenshotsEnabled = false
+    /// The look-alike pass: opt-in like screenshots, off by default (not part
+    /// of the Python engine; the parity fixture must stay untouched).
+    @Published public private(set) var lookalikesEnabled = false
     @Published public private(set) var restoreNotice: RestoreNotice?
 
     /// The group whose fullscreen compare sheet is open, and which member is
@@ -141,6 +144,10 @@ public final class KeepersFlow: ObservableObject {
     /// (the defect the acceptance pass fixed). Core cannot construct the
     /// Vision-backed comparer, so the app injects it; tests substitute a table.
     private let comparer: ImageComparer
+    /// The pair prefilter behind the opt-in look-alike pass. Nil means the
+    /// pass compares every pair — correct for tests and small libraries;
+    /// the app injects the hash prefilter that makes library scale affordable.
+    private let prefilter: PairPrefilter?
 
     public private(set) var assetsByIdentifier: [String: AssetSnapshot] = [:]
 
@@ -159,6 +166,7 @@ public final class KeepersFlow: ObservableObject {
         loader: LibraryLoader,
         store: SessionStore = .defaultStore(),
         comparer: ImageComparer = NoImageComparer(),
+        prefilter: PairPrefilter? = nil,
         preferredSensitivity: GroupingSettings.Sensitivity = .normal,
         committerFactory: @escaping (LibraryLoader, String) -> Committer = {
             Committer(loader: $0, log: DeletionLog.defaultLog(), sensitivity: $1)
@@ -169,6 +177,7 @@ public final class KeepersFlow: ObservableObject {
         self.loader = loader
         self.store = store
         self.comparer = comparer
+        self.prefilter = prefilter
         self.sensitivity = preferredSensitivity
         self.sensitivityDragIndex = Double(preferredSensitivity.sliderIndex)
         self.committerFactory = committerFactory
@@ -183,6 +192,7 @@ public final class KeepersFlow: ObservableObject {
     private var currentSettings: GroupingSettings {
         var settings = sensitivity.settings
         settings.clusterScreenshots = screenshotsEnabled
+        settings.clusterLookalikes = lookalikesEnabled
         return settings
     }
 
@@ -267,6 +277,7 @@ public final class KeepersFlow: ObservableObject {
 
             let settings = currentSettings
             let effectiveComparer = comparer
+            let effectivePrefilter = prefilter
             // Off the main actor: clustering is background work, and a
             // main-thread comparer call gets nil = uncomparable by the
             // comparer's own guard. measureSimilarity: false keeps the wait
@@ -274,6 +285,7 @@ public final class KeepersFlow: ObservableObject {
             // grouped photos.
             let finalResult = await Task.detached(priority: .userInitiated) {
                 groupAssets(assets, settings: settings, comparer: effectiveComparer,
+                            prefilter: effectivePrefilter,
                             measureSimilarity: false)
             }.value
 
@@ -312,6 +324,12 @@ public final class KeepersFlow: ObservableObject {
     public func toggleScreenshots() async {
         guard authorization == .granted else { return }
         screenshotsEnabled.toggle()
+        await scan(silent: true)
+    }
+
+    public func toggleLookalikes() async {
+        guard authorization == .granted else { return }
+        lookalikesEnabled.toggle()
         await scan(silent: true)
     }
 

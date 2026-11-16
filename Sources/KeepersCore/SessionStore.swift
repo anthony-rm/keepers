@@ -31,6 +31,13 @@ public struct SessionFingerprint: Hashable, Sendable {
         if !settings.screenshotPrintTracksMain {
             settingsParts.append("sprint=\(settings.screenshotPrintDistance)")
         }
+        // Same rule as the screenshot flag: the look-alike flag is analysis
+        // state (it adds groups), so it always fingerprints; its threshold
+        // joins only when diverged from the main print threshold.
+        settingsParts.append("alike=\(settings.clusterLookalikes)")
+        if !settings.lookalikePrintTracksMain {
+            settingsParts.append("lprint=\(settings.lookalikePrintDistance)")
+        }
         let settingsText = settingsParts.joined(separator: ",")
 
         let groupText = groups

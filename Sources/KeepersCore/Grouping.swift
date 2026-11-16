@@ -29,6 +29,14 @@ public struct GroupingSettings: Hashable, Sendable {
     /// existing one — the pass runs over leftovers only.
     public var clusterScreenshots: Bool
 
+    /// Run the time-free look-alike pass over the leftovers (see
+    /// `lookalikeClusters`).
+    ///
+    /// Same off-by-default rule as `clusterScreenshots`: not part of the
+    /// Python engine, can only add groups over assets the time passes did not
+    /// claim, and joins the session fingerprint when on.
+    public var clusterLookalikes: Bool
+
     /// Print-distance threshold for the screenshot pass's clustering.
     ///
     /// Unset tracks `featurePrintMaxDistance`, which is what the pass applied
@@ -49,6 +57,19 @@ public struct GroupingSettings: Hashable, Sendable {
     /// — tracking sessions fingerprint exactly as before this field existed.
     var screenshotPrintTracksMain: Bool { screenshotPrintDistanceOverride == nil }
 
+    /// Print-distance threshold for the look-alike pass's clustering.
+    /// Unset tracks `featurePrintMaxDistance` — same pattern as the
+    /// screenshot threshold: every existing path behaves byte-identically,
+    /// and the first caller that tunes look-alikes separately picks the
+    /// number (and joins the fingerprint by diverging).
+    public var lookalikePrintDistance: Float {
+        get { lookalikePrintDistanceOverride ?? featurePrintMaxDistance }
+        set { lookalikePrintDistanceOverride = newValue }
+    }
+    private var lookalikePrintDistanceOverride: Float?
+
+    var lookalikePrintTracksMain: Bool { lookalikePrintDistanceOverride == nil }
+
     public init(
         tightSeconds: Double = 10,
         looseSeconds: Double = 60,
@@ -56,7 +77,9 @@ public struct GroupingSettings: Hashable, Sendable {
         featurePrintMaxDistance: Float = 0.55,
         featurePrintPairRatio: Double = 0.5,
         clusterScreenshots: Bool = false,
-        screenshotPrintDistance: Float? = nil
+        screenshotPrintDistance: Float? = nil,
+        clusterLookalikes: Bool = false,
+        lookalikePrintDistance: Float? = nil
     ) {
         self.tightSeconds = tightSeconds
         self.looseSeconds = looseSeconds
@@ -65,6 +88,8 @@ public struct GroupingSettings: Hashable, Sendable {
         self.featurePrintPairRatio = featurePrintPairRatio
         self.clusterScreenshots = clusterScreenshots
         self.screenshotPrintDistanceOverride = screenshotPrintDistance
+        self.clusterLookalikes = clusterLookalikes
+        self.lookalikePrintDistanceOverride = lookalikePrintDistance
     }
 
     /// Throws-free validation, unlike the Python `__post_init__`: the three
@@ -96,6 +121,33 @@ public protocol ImageComparer: Sendable {
 public struct NoImageComparer: ImageComparer {
     public init() {}
     public func distance(between first: String, and second: String) -> Float? { nil }
+}
+
+/// Cheap pair prefilter for large time-free passes.
+///
+/// All-pairs Vision prints over a whole leftover population is O(n²) print
+/// derivations — hours at library scale. A prefilter cuts the pair list to
+/// plausible candidates first; the comparer then measures only those.
+public protocol PairPrefilter: Sendable {
+    /// The plausible candidate pairs, as index pairs into `identifiers`.
+    /// Every returned pair will be measured by the comparer; pairs not
+    /// returned are never measured.
+    func candidatePairs(for identifiers: [String]) -> [(Int, Int)]
+}
+
+/// Pass-everything prefilter: the "no prefilter" default.
+public struct AllPairsPrefilter: PairPrefilter {
+    public init() {}
+    public func candidatePairs(for identifiers: [String]) -> [(Int, Int)] {
+        var pairs: [(Int, Int)] = []
+        guard identifiers.count >= 2 else { return pairs }
+        for i in 0..<(identifiers.count - 1) {
+            for j in (i + 1)..<identifiers.count {
+                pairs.append((i, j))
+            }
+        }
+        return pairs
+    }
 }
 
 public struct GroupingResult: Sendable {
@@ -161,12 +213,21 @@ public enum Geo {
 /// compute, and deriving a print per grouped photo was the scan's dominant
 /// cost. The screenshot pass always measures: its clustering needs the prints.
 ///
+/// Three disjoint passes keep every asset in at most one group:
+///
+/// 1. **tight** — gaps within `tightSeconds`; these are the primary groups.
+/// 2. **loose** — assets left over as singletons, chained within
+///    `looseSeconds`, yielding lower-confidence groups.
+/// 3. **screenshot** / **lookalike** — time-free print clustering over the
+///    leftovers (opt-in; see `clusterScreenshots` / `clusterLookalikes`).
+///
 /// Output is deterministic: input is sorted by (capture time, identifier)
 /// before clustering, and no signal depends on dictionary iteration order.
 public func groupAssets(
     _ assets: [AssetSnapshot],
     settings: GroupingSettings = GroupingSettings(),
     comparer: ImageComparer = NoImageComparer(),
+    prefilter: PairPrefilter? = nil,
     measureSimilarity: Bool = true
 ) -> GroupingResult {
     let items = assets.filter { $0.creationDate != nil }
@@ -217,6 +278,29 @@ public func groupAssets(
         }
     }
 
+    // The look-alike pass: the same time-free matching for everything the
+    // time engine and (when on) the screenshot pass did not already claim —
+    // re-imported copies, saved-from-web duplicates, re-exports of edits.
+    // Re-composed screens are hash-resistant, which is exactly why the
+    // screenshot pass keeps its all-pairs Vision shape while this pass runs
+    // behind the cheap prefilter that makes whole-library scale affordable.
+    var claimed = inLooseOrTight
+    if settings.clusterScreenshots {
+        claimed.formUnion(items.filter {
+            $0.isScreenshot && !$0.isVideo && !inLooseOrTight.contains($0.localIdentifier)
+        }.map(\.localIdentifier))
+    }
+    if settings.clusterLookalikes {
+        let lookalikeLeftovers = items.filter {
+            !$0.isVideo && !claimed.contains($0.localIdentifier)
+        }
+        for cluster in lookalikeClusters(lookalikeLeftovers, settings: settings,
+                                         comparer: comparer, prefilter: prefilter) {
+            groups.append(makeGroup(index: groups.count + 1, kind: .lookalike, members: cluster,
+                                    settings: settings, comparer: comparer))
+        }
+    }
+
     // Chronological order; groupId breaks ties so the order is total.
     groups.sort { lhs, rhs in
         let l = lhs.start ?? .distantPast, r = rhs.start ?? .distantPast
@@ -227,8 +311,8 @@ public func groupAssets(
         .filter { !inTight.contains($0.localIdentifier) && !inLoose.contains($0.localIdentifier) }
         .map(\.localIdentifier).sorted()
 
-    // Screenshot-pass members are grouped too — the leftover list is "never in
-    // any group", not "missed by the time engine".
+    // Screenshot/lookalike members are grouped too — the leftover list is
+    // "never in any group", not "missed by the time engine".
     let groupedIdentifiers = Set(groups.flatMap { $0.assetIdentifiers })
 
     return GroupingResult(
@@ -272,6 +356,33 @@ private func screenshotClusters(
     settings: GroupingSettings,
     comparer: ImageComparer
 ) -> [[AssetSnapshot]] {
+    clusterByMeasuredPairs(
+        items, maxDistance: settings.screenshotPrintDistance,
+        comparer: comparer, prefilter: AllPairsPrefilter())
+}
+
+/// The look-alike pass: the screenshot pass generalized to every leftover
+/// photo. Same union-find shape, but whole-library scale demands the cheap
+/// prefilter (nil = every pair, which keeps small fixtures and tests honest)
+/// and its own threshold — the populations differ from screenshots.
+private func lookalikeClusters(
+    _ items: [AssetSnapshot],
+    settings: GroupingSettings,
+    comparer: ImageComparer,
+    prefilter: PairPrefilter?
+) -> [[AssetSnapshot]] {
+    clusterByMeasuredPairs(
+        items, maxDistance: settings.lookalikePrintDistance,
+        comparer: comparer, prefilter: prefilter ?? AllPairsPrefilter())
+}
+
+/// Union-find over measured pairs. Shared by both time-free passes.
+private func clusterByMeasuredPairs(
+    _ items: [AssetSnapshot],
+    maxDistance: Float,
+    comparer: ImageComparer,
+    prefilter: PairPrefilter
+) -> [[AssetSnapshot]] {
     guard items.count >= 2 else { return [] }
 
     var parent = Array(items.indices)
@@ -288,13 +399,12 @@ private func screenshotClusters(
         if ra != rb { parent[rb] = ra }
     }
 
-    for i in items.indices {
-        for j in (i + 1)..<items.count {
-            if let d = comparer.distance(between: items[i].localIdentifier,
-                                         and: items[j].localIdentifier),
-               d <= settings.screenshotPrintDistance {
-                union(i, j)
-            }
+    let identifiers = items.map(\.localIdentifier)
+    for (i, j) in prefilter.candidatePairs(for: identifiers) {
+        if let d = comparer.distance(between: identifiers[i],
+                                     and: identifiers[j]),
+           d <= maxDistance {
+            union(i, j)
         }
     }
 
@@ -491,6 +601,10 @@ private func confidence(kind: Group.Kind, signals: GroupSignals) -> Group.Confid
         // Every member pair in a screenshot cluster was measured close by the
         // comparer — that IS the corroboration — so the floor is medium, high
         // with GPS or dimensions agreement on top.
+        return signals.hasStrongCorroboration ? .high : .medium
+    case .lookalike:
+        // Same logic as the screenshot pass: membership came from measured
+        // pairs, so measured closeness is the baseline corroboration.
         return signals.hasStrongCorroboration ? .high : .medium
     }
 }

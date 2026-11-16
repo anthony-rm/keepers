@@ -14,6 +14,10 @@ public struct Group: Hashable, Sendable, Identifiable {
         /// on; the Python engine has no such pass, so the golden fixture has
         /// none of these).
         case screenshot
+        /// Time-free look-alikes over all leftovers (only when
+        /// `clusterLookalikes` is on) — re-imported copies, saved-from-web
+        /// duplicates, re-exports of edits.
+        case lookalike
     }
 
     public enum Confidence: String, Hashable, Sendable, CaseIterable {
