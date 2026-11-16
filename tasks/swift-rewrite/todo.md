@@ -636,6 +636,17 @@ Plan: [`usability-and-similarity-plan.md`](usability-and-similarity-plan.md).
       of XOR; the prefilter's pair logic is factored PhotoKit-free and
       directly tested (the seam-level fakes could never have caught it).
       Suite: 151 tests in 13 suites.
+- [x] **Full-delete rule removed (2026-11-16, user decision).** The
+      per-group "never delete a group in full" rule traced back to the
+      original PLAN.md's Task 7 acceptance criteria and the first engine
+      commit; the user says it was never intended. Its escape hatch
+      (`.deleteAll`) had no UI path, so the rule could only silently spare
+      one photo per fully marked group. Removed from BOTH engines to keep
+      parity (group keys/membership untouched; golden test green). The
+      code strings stay defined so old session files and logs decode as
+      recognized-but-inert. Library-level `no_asset_survives` kept — that
+      one is about nuking the whole library. Plan-side tests rewritten to
+      the new contract (Python 64, Swift 144 in 12).
 - **Owed by the user:** hands-on run of the look-alike pass on the real
       library (toggle "Include copies", judge the groups it finds — cost
       should be minutes, bounded by one hash per leftover photo plus
