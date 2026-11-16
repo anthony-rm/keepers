@@ -2,8 +2,8 @@
 # Build Keepers.app from the Swift package (tasks/swift-rewrite/todo.md Task 8).
 #
 # Pipeline (plan.md, Decision 11): swift build -c release, assemble the .app
-# by hand (executable + Info.plist), ad-hoc codesign. No Developer ID, no
-# notarization, permanently — this script *is* the distribution format.
+# by hand (executable + Info.plist + icon), ad-hoc codesign. No Developer ID,
+# no notarization, permanently — this script *is* the distribution format.
 #
 # Usage: scripts/build_swift_app.sh [--launch]
 #   --launch: open the built app after a successful build (smoke test).
@@ -15,6 +15,7 @@ PKG_DIR="${ROOT_DIR}"
 BUILD_DIR="${PKG_DIR}/.build/release"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_PATH="${DIST_DIR}/Keepers.app"
+ICON="${DIST_DIR}/AppIcon.icns"
 
 fail() { echo "error: $*" >&2; exit 1; }
 
@@ -50,6 +51,14 @@ mkdir -p "${APP_PATH}/Contents/MacOS" "${APP_PATH}/Contents/Resources"
 cp "${BINARY}" "${APP_PATH}/Contents/MacOS/Keepers"
 BIN_SIZE="$(du -h "${APP_PATH}/Contents/MacOS/Keepers" | cut -f1)"
 
+# --- icon ---------------------------------------------------------------------
+# The .icns is generated, not committed: scripts/make_app_icon.sh is its
+# reproducible source. A stale one is good enough — it never changes shape.
+if [ ! -f "${ICON}" ]; then
+  echo "note: no AppIcon.icns in dist/ — generating"
+  "${SCRIPT_DIR}/make_app_icon.sh" "${ICON}"
+fi
+
 cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -62,11 +71,13 @@ cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.keepers.desktop</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleExecutable</key>
     <string>Keepers</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -82,6 +93,10 @@ cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+
+if [ -f "${ICON}" ]; then
+  cp "${ICON}" "${APP_PATH}/Contents/Resources/AppIcon.icns"
+fi
 
 # --- ad-hoc signing (permanent state, by user decision — evidence.md §7) ------
 codesign --force --sign - "${APP_PATH}" >/dev/null 2>&1 \

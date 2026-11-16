@@ -32,7 +32,7 @@ public struct AHashPrefilter: PairPrefilter, @unchecked Sendable {
         guard identifiers.count >= 2 else { return [] }
         if Thread.isMainThread { return [] }   // same fail-safe as the comparer
 
-        var hashes: [UInt64?] = identifiers.map { Self.hash(of: $0) }
+        let hashes: [UInt64?] = identifiers.map { Self.hash(of: $0) }
         // Unhashable photos (iCloud-offline, corrupted) would be silently
         // dropped from every pair — an invisible hole in the pass. Pairing
         // them with everything is the fail-open direction for *candidates*:
