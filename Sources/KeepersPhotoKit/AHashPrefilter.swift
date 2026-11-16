@@ -33,27 +33,37 @@ public struct AHashPrefilter: PairPrefilter, @unchecked Sendable {
         if Thread.isMainThread { return [] }   // same fail-safe as the comparer
 
         let hashes: [UInt64?] = identifiers.map { Self.hash(of: $0) }
+        return Self.pairs(hashes: hashes, maxHamming: maxHamming)
+    }
+
+    /// The pair computation, isolated from PhotoKit so tests can prove it
+    /// without a library — the seam-level tests never reach this logic.
+    ///
+    /// The comparison is the Hamming distance — popcount of XOR — never the
+    /// numeric difference. `UInt64.distance(to:)` is the signed numeric gap:
+    /// for random hashes ~half of all pairs differ by more than `Int.max`,
+    /// and Swift traps ("Distance is not representable in Int" — the 0.2.0
+    /// crash). Semantically it is wrong too: one flipped high bit is a huge
+    /// numeric distance for an otherwise identical photo.
+    static func pairs(hashes: [UInt64?], maxHamming: Int) -> [(Int, Int)] {
         // Unhashable photos (iCloud-offline, corrupted) would be silently
         // dropped from every pair — an invisible hole in the pass. Pairing
         // them with everything is the fail-open direction for *candidates*:
         // the Vision comparer's nil contract still decides, fail-closed.
-        var unhashable: [Int] = []
-        for (i, hash) in hashes.enumerated() where hash == nil {
-            unhashable.append(i)
-        }
-
+        guard hashes.count >= 2 else { return [] }
         var pairs: [(Int, Int)] = []
-        for i in 0..<(identifiers.count - 1) {
+        for i in 0..<(hashes.count - 1) {
             guard let hi = hashes[i] else { continue }
-            for j in (i + 1)..<identifiers.count {
-                if let hj = hashes[j], hi.distance(to: hj) <= maxHamming {
+            for j in (i + 1)..<hashes.count {
+                if let hj = hashes[j],
+                   (hi ^ hj).nonzeroBitCount <= maxHamming {
                     pairs.append((i, j))
                 }
             }
         }
-        for u in unhashable {
-            for v in 0..<identifiers.count where v != u {
-                pairs.append((min(u, v), max(u, v)))
+        for i in 0..<hashes.count where hashes[i] == nil {
+            for j in 0..<hashes.count where j != i {
+                pairs.append((min(i, j), max(i, j)))
             }
         }
         return pairs.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
