@@ -402,6 +402,18 @@ re-paid on every launch (the memo was process-lifetime only; plan.md line
       derivation (TaskGroup, newest-first), then a durable print cache keyed
       to the PhotoKit change token (the same gate `LibraryChangeGate`
       already trusts), in that order.
+- [x] **Revisit slice 1: the screenshot pass has its own threshold
+      (2026-11-16).** `GroupingSettings.screenshotPrintDistance` tracks
+      `featurePrintMaxDistance` until a caller diverges it — week-apart
+      captures of one screen are a different distance population from
+      same-shot bursts, and one knob for both couples them. Tracking keeps
+      presets, calibration, the golden replay, and every saved session
+      exactly as before; a diverged threshold joins the session fingerprint
+      (the analysis genuinely changed) while a tracking one does not.
+      `ScreenshotThresholdTests` pins all of that. Nothing sets it yet —
+      the first consumer that tunes screenshots separately picks the
+      number. Parallel derivation and the durable cache above remain
+      future work, in that order.
 
 Measured: `./scripts/verify_swift.sh` green — boundaries ok, build ok,
 **109 tests in 10 suites**. `./scripts/build_swift_app.sh` rebuilt

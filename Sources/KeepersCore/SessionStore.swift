@@ -17,14 +17,21 @@ public struct SessionFingerprint: Hashable, Sendable {
     public init(settings: GroupingSettings, groups: [Group], assetIdentifiers: [String]) {
         // Canonical form: settings, then each group's (key, sorted members),
         // then the sorted asset list — mirrors analysis_fingerprint's payload.
-        let settingsText = [
+        // The screenshot threshold joins only when it has been diverged from
+        // the main print threshold; while it tracks, sessions fingerprint
+        // exactly as they did before the knob existed.
+        var settingsParts = [
             "tight=\(settings.tightSeconds)",
             "loose=\(settings.looseSeconds)",
             "gps=\(settings.gpsMaxMeters)",
             "print=\(settings.featurePrintMaxDistance)",
             "ratio=\(settings.featurePrintPairRatio)",
             "shots=\(settings.clusterScreenshots)",
-        ].joined(separator: ",")
+        ]
+        if !settings.screenshotPrintTracksMain {
+            settingsParts.append("sprint=\(settings.screenshotPrintDistance)")
+        }
+        let settingsText = settingsParts.joined(separator: ",")
 
         let groupText = groups
             .map { group in

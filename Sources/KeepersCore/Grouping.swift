@@ -29,13 +29,34 @@ public struct GroupingSettings: Hashable, Sendable {
     /// existing one — the pass runs over leftovers only.
     public var clusterScreenshots: Bool
 
+    /// Print-distance threshold for the screenshot pass's clustering.
+    ///
+    /// Unset tracks `featurePrintMaxDistance`, which is what the pass applied
+    /// before this knob existed — so every existing constructor path
+    /// (presets, calibration, the golden replay) behaves exactly as before,
+    /// and a sensitivity stop tunes the screenshot pass along with the time
+    /// windows for free. Set it to diverge: week-apart captures of the same
+    /// screen are a different population from same-shot bursts, with their
+    /// own distance statistics.
+    public var screenshotPrintDistance: Float {
+        get { screenshotPrintDistanceOverride ?? featurePrintMaxDistance }
+        set { screenshotPrintDistanceOverride = newValue }
+    }
+    private var screenshotPrintDistanceOverride: Float?
+
+    /// True while the screenshot threshold tracks `featurePrintMaxDistance`.
+    /// The session fingerprint encodes the threshold only when this is false
+    /// — tracking sessions fingerprint exactly as before this field existed.
+    var screenshotPrintTracksMain: Bool { screenshotPrintDistanceOverride == nil }
+
     public init(
         tightSeconds: Double = 10,
         looseSeconds: Double = 60,
         gpsMaxMeters: Double = 100,
         featurePrintMaxDistance: Float = 0.55,
         featurePrintPairRatio: Double = 0.5,
-        clusterScreenshots: Bool = false
+        clusterScreenshots: Bool = false,
+        screenshotPrintDistance: Float? = nil
     ) {
         self.tightSeconds = tightSeconds
         self.looseSeconds = looseSeconds
@@ -43,6 +64,7 @@ public struct GroupingSettings: Hashable, Sendable {
         self.featurePrintMaxDistance = featurePrintMaxDistance
         self.featurePrintPairRatio = featurePrintPairRatio
         self.clusterScreenshots = clusterScreenshots
+        self.screenshotPrintDistanceOverride = screenshotPrintDistance
     }
 
     /// Throws-free validation, unlike the Python `__post_init__`: the three
@@ -270,7 +292,7 @@ private func screenshotClusters(
         for j in (i + 1)..<items.count {
             if let d = comparer.distance(between: items[i].localIdentifier,
                                          and: items[j].localIdentifier),
-               d <= settings.featurePrintMaxDistance {
+               d <= settings.screenshotPrintDistance {
                 union(i, j)
             }
         }
