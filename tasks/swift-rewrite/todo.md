@@ -596,6 +596,47 @@ Full decisions: [`review-controls-plan.md`](review-controls-plan.md).
 - **Owed by the user:** eyeball stream sharpness at each zoom step on the real
   library, and try ⌘R / Close Library / Forget / the slider in the built app.
 
+## Task 17 — Usability & similarity (2026-11-16)
+
+Plan: [`usability-and-similarity-plan.md`](usability-and-similarity-plan.md).
+
+- [x] **Print source quality (Slice 1).** Prints were derived from the
+      display thumbnail's default request (240 px, `.fast` resize) — a
+      smeared measurement. Now a dedicated 768 px `.exact` fit request.
+      Real-library recalibration: 12,825 pairs, mixed distribution low tail
+      sharpened (p10 0.48 → 0.36) while the bulk held (median 0.80 → 0.78)
+      — measurement smear removed, not rescaled. Task-10 recipe re-applied
+      keeps anchors at 0.35/0.55/0.75: **validated, not changed**, so no
+      preset or fingerprint churn. `KeepersCalibrate` gained an
+      edited-adjacent ground-truth slice (n=428, median 0.66 vs mixed 0.78)
+      since this library has zero burst-linked groups to anchor the
+      same-shot population.
+- [x] **The look-alike pass (Slice 2).** Opt-in "Include copies" checkbox:
+      time-free print clustering over every leftover photo — re-imported
+      copies, saved-from-web duplicates, re-exports of edits; the known
+      duplicates the time anchor can never join. `PairPrefilter` seam +
+      `AHashPrefilter` (64-bit average hash, one 240 px request per photo,
+      unhashable photos pair-with-everything) bounds Vision to plausible
+      pairs; screenshot pass deliberately keeps all-pairs (re-composed
+      screens are hash-resistant). Off by default (parity untouched), in
+      the session fingerprint; `lookalikePrintDistance` tracks the main
+      threshold until diverged. Videos excluded (invariant 4). 10 tests.
+- [x] **Packaging (Slice 3).** App icon (`scripts/make_app_icon.sh`,
+      CoreGraphics-reproducible, no committed binaries), version 0.2.0,
+      GitHub Actions CI (`verify_swift.sh` + `build_swift_app.sh`; the
+      golden fixture self-skips off-machine by its `enabled(if:)` gate).
+- Verified: `verify_swift.sh` green throughout — **145 tests in 12 suites**
+      (126 → 145). `build_swift_app.sh` builds the icon-bearing 0.2.0
+      `.app`, ad-hoc signed. Golden parity exact on all three slices
+      (two opt-in passes off by default; anchor settings unchanged).
+- **Owed by the user:** hands-on run of the look-alike pass on the real
+      library (toggle "Include copies", judge the groups it finds — cost
+      should be minutes, bounded by one hash per leftover photo plus
+      prints for candidate pairs only), and a Dock look at the new icon.
+- **Rejected along the way:** macOS Photos' Duplicates album
+      (`smartAlbumDuplicates` is macOS 14+; the floor is 13 and the CLT
+      SDK has no such symbol) — the measured-population approach stands.
+
 ## Parallelization
 
 - Tasks 3 and 4 are independent after Task 2 (two agents can take one each;
