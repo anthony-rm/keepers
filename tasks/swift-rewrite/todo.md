@@ -361,13 +361,6 @@ The plan's 15 tasks are done; these records capture defects found while
       external-edit relaunch check; a VoiceOver skim (Task 14's manual
       half). None gate any shipped behavior.
 
-## Post-review pass (review findings, fixes, features)
-
-A full-codebase review found a class of defect the shipped app could reach:
-the plan engine knew things the UI never said. All of these are fixed, and
-the flow now lives in `KeepersCore/KeepersFlow.swift` so the fake-loader
-suite covers the real state machine (the old `AppModel` had no tests).
-
 ## Large-library scan speed (2026-11-13)
 
 The user asked how to cut the wait before review on huge libraries. The
@@ -552,8 +545,13 @@ Full decisions: [`review-controls-plan.md`](review-controls-plan.md).
 - [x] **Sensitivity slider, 5 stops** replacing the 3-way picker. Anchors
       keep their calibrated numbers and raw values (`closer`/`normal`/
       `wider`); two log-interpolated stops sit between them
-      (`slightly-closer` 6/35/0.44, `slightly-wider` 17/120/0.64). Applied on
-      drag end only. **Fixed with it:** the stop now persists in UserDefaults
+      `slightly-closer` 6/35/0.44, `slightly-wider` 17/120/0.64). Applied on
+      drag end only, and the scan it triggers is *silent*: the review stays
+      on screen (a small spinner in the corner is the only sign) while the
+      already-loaded library re-clusters; marks/undo/commit are frozen for
+      the sub-second window, because the restore pass is resetting marks
+      against the new membership. Open/refresh still own the whole screen.
+      **Fixed with it:** the stop now persists in UserDefaults
       and is injected before the first scan — previously every launch reset to
       normal, so anyone who moved off normal read "these groups changed" on
       relaunch and lost their restored marks.
