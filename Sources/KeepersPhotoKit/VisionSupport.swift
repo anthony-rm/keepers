@@ -69,7 +69,8 @@ public enum ThumbnailStore {
     public static func image(
         for identifier: String,
         pixelSize: CGFloat = 240,
-        fit: ThumbnailFit
+        fit: ThumbnailFit,
+        resize: PHImageRequestOptionsResizeMode = .fast
     ) async -> NSImage? {
         let contentMode = fit.contentMode
         let size = CGSize(width: pixelSize, height: pixelSize)
@@ -78,14 +79,14 @@ public enum ThumbnailStore {
         // edge — exactly the blur this request mode exists to fix.
         let cacheKey = "\(identifier)|\(contentMode == .aspectFill ? "fill" : "fit")" as NSString
         if let cached = cache.object(forKey: cacheKey),
-           cached.size.width >= pixelSize * 0.9 {
+           max(cached.size.width, cached.size.height) >= pixelSize * 0.9 {
             return cached
         }
         guard let asset = fetchAsset(identifier) else { return nil }
         return await withCheckedContinuation { continuation in
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = true
-            options.resizeMode = .fast
+            options.resizeMode = resize
             options.deliveryMode = .highQualityFormat
             var resumed = false
             manager.requestImage(
@@ -154,8 +155,18 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         return d
     }
 
-    /// Fetch (or derive) the feature print for one photo's thumbnail. Printed
-    /// from the image the review already shows — no original-file IO.
+    /// Feature prints are derived from a 768 px, exactly-resized frame — not
+    /// the 240 px `.fast` default a display thumbnail uses. The print is the
+    /// measurement; feeding it a small, cheaply-resized thumbnail measurably
+    /// smears the distances (the 2026-11-12 calibration's median in-group
+    /// distance of 0.80 is the smear, not the population), and thresholds
+    /// tuned on smeared measurements are guesses. Whole frame (`.fit`): the
+    /// print must see the full composition, never a display crop.
+    private static let printPixelSize: CGFloat = 768
+
+    /// Fetch (or derive) the feature print for one photo. Printed from a
+    /// full-resolution-enough frame — no original-file IO, but a real
+    /// measurement source rather than the review's leftover thumbnail.
     private func printObservation(_ identifier: String) -> VNFeaturePrintObservation? {
         lock.lock()
         if let known = prints[identifier] {
@@ -164,7 +175,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         }
         lock.unlock()
 
-        guard let nsImage = blockingThumbnail(identifier),
+        guard let nsImage = blockingPrintFrame(identifier),
               let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return nil }
         do {
@@ -186,7 +197,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// the `ImageComparer` protocol does not allow — so the call hops to a
     /// utility queue and blocks there. Callers run off-main (the grouping run
     /// is a background task), and the main thread never waits on this.
-    private func blockingThumbnail(_ identifier: String) -> NSImage? {
+    private func blockingPrintFrame(_ identifier: String) -> NSImage? {
         // Never block the main thread: a missing print degrades to
         // "uncomparable", which is the fail-safe direction.
         if Thread.isMainThread { return nil }
@@ -202,10 +213,12 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
             let group = DispatchGroup()
             group.enter()
             Task {
-                // .aspectFit pinned: the feature print must see the same
-                // full-frame image it always has, not the tiles' center crop —
-                // the screenshot pass's clustering depends on it.
-                box.image = await ThumbnailStore.image(for: identifier, fit: .fit)
+                // .aspectFit pinned: the feature print must see the
+                // whole frame, not the tiles' center crop — the screenshot
+                // pass's clustering depends on it.
+                box.image = await ThumbnailStore.image(
+                    for: identifier, pixelSize: Self.printPixelSize,
+                    fit: .fit, resize: .exact)
                 group.leave()
             }
             group.wait()

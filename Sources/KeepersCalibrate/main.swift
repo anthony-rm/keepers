@@ -72,8 +72,25 @@ struct KeepersCalibrate {
         var byConfidence: [Group.Confidence: [Float]] = [:]
         var sameShot: [Float] = []
         var mixed: [Float] = []
+        var editedAdjacent: [Float] = []
         var failures = 0
         var measured = 0
+
+        // This library has no burst-linked groups (Task 10), so bursts alone
+        // leave the same-shot population empty. Edited photos within one
+        // tight window of their twin stand in: an edit is a deliberate
+        // same-thing relationship, the closest thing to a same-shot label
+        // the library itself exposes.
+        let editedIds = Set(assets.filter(\.hasAdjustments).map(\.localIdentifier))
+        var nextGap: [String: Double] = [:]
+        var prevGap: [String: Double] = [:]
+        let dated = assets.filter { $0.creationDate != nil && !$0.isVideo }
+        for (a, b) in zip(dated, dated.dropFirst()) {
+            let gap = b.creationDate!.timeIntervalSince(a.creationDate!)
+            nextGap[a.localIdentifier] = min(nextGap[a.localIdentifier] ?? .infinity, gap)
+            prevGap[b.localIdentifier] = min(prevGap[b.localIdentifier] ?? .infinity, gap)
+        }
+        let tightWindow = settings.tightSeconds
 
         for group in result.groups {
             let photos = group.assetIdentifiers.filter { photoIds.contains($0) }
@@ -85,7 +102,18 @@ struct KeepersCalibrate {
                 measured += 1
                 byKind[group.kind, default: []].append(d)
                 byConfidence[group.confidence, default: []].append(d)
-                if group.signals.burstLinked { sameShot.append(d) } else { mixed.append(d) }
+                if group.signals.burstLinked {
+                    sameShot.append(d)
+                } else {
+                    mixed.append(d)
+                }
+                if editedIds.contains(a) || editedIds.contains(b) {
+                    let gaps = [nextGap[a] ?? .infinity, prevGap[a] ?? .infinity,
+                                nextGap[b] ?? .infinity, prevGap[b] ?? .infinity]
+                    if gaps.min()! <= tightWindow {
+                        editedAdjacent.append(d)
+                    }
+                }
             }
         }
 
@@ -110,6 +138,7 @@ struct KeepersCalibrate {
 
         print()
         report("burst-linked groups (presumed same shot)", sameShot)
+        report("edited-adjacent pairs (pseudo same shot)", editedAdjacent)
         report("non-burst groups (mixed population)", mixed)
         print()
         for kind in [Group.Kind.tight, .loose] {
