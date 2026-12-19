@@ -2,16 +2,10 @@ import Foundation
 
 /// One asset, reduced to exactly what the engine consumes.
 ///
-/// This is the Swift counterpart of `triphotos.reader.Asset`, with two
-/// deliberate differences (plan.md, porting map):
-///
-/// - `isScreenshot` comes from PhotoKit's own `mediaSubtypes.photoScreenshot`
-///   flag instead of the Python reader's UTI/filename heuristics — Apple's
-///   classification is strictly better and filenames are not exposed on macOS
-///   (evidence.md §1).
-/// - There is no `fileSize`. PhotoKit exposes no byte count on macOS, and the
-///   UX contract forbids showing one anyway. The plan model therefore carries
-///   no `estimated_bytes`.
+/// `isScreenshot` comes from PhotoKit's own `mediaSubtypes.photoScreenshot`
+/// flag — Apple's classification, since filenames are not exposed on macOS.
+/// There is no `fileSize`: PhotoKit exposes no byte count on macOS, and the UX
+/// contract forbids showing one anyway.
 ///
 /// Every field except `localIdentifier` is optional-in-effect: PhotoKit yields
 /// an asset with no capture date, no location, or zero dimensions, and the
@@ -21,7 +15,7 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
     public var creationDate: Date?
     public var latitude: Double?
     public var longitude: Double?
-    /// 0 when PhotoKit reports no pixels (the Python reader's `None`).
+    /// 0 when PhotoKit reports no pixels.
     public var pixelWidth: Int
     public var pixelHeight: Int
     public var isVideo: Bool

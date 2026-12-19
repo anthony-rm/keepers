@@ -1,20 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// User-tunable clustering parameters. The port of
-/// `triphotos.grouping.GroupingSettings`.
+/// User-tunable clustering parameters.
 ///
-/// The one signal that changes shape: the Python engine compared perceptual
-/// hashes (64-bit Hamming distance, `phashMaxDistance`), the rewrite compares
-/// Vision feature prints (Float embeddding distance, `featurePrintMaxDistance`).
-/// The *structure* of the signal is identical — a pair is "close" when its
-/// distance is under a threshold, and the group counts as corroborated when the
-/// fraction of close pairs clears `featurePrintPairRatio`.
+/// Similarity is measured as Vision feature prints (Float embedding distance,
+/// `featurePrintMaxDistance`). A pair is "close" when its distance is under a
+/// threshold, and the group counts as corroborated when the fraction of close
+/// pairs clears `featurePrintPairRatio`.
 ///
-/// The distance threshold is an unverified number until Task 10 calibrates it
-/// against the real library (plan.md, Decision 5); the default here is
-/// deliberately loose so an uncalibrated build over-groups rather than silently
-/// missing duplicates.
+/// The default threshold is deliberately loose so an uncalibrated build
+/// over-groups rather than silently missing duplicates; the KeepersCalibrate
+/// tool measures real print distances so thresholds can be set from data.
 public struct GroupingSettings: Hashable, Sendable, Codable {
     public var tightSeconds: Double
     public var looseSeconds: Double
@@ -23,27 +19,25 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
     public var featurePrintPairRatio: Double
     /// Run the time-free screenshot pass (see `screenshotGroups`).
     ///
-    /// Off by default because it is *not* part of the Python engine the golden
-    /// parity test replays: with it off, grouping output is byte-for-byte the
-    /// ported behaviour. Turning it on can only add groups, never change an
-    /// existing one — the pass runs over leftovers only.
+    /// Off by default. Turning it on can only add groups over leftovers,
+    /// never change an existing time group: the pass runs over assets the
+    /// time passes did not claim.
     public var clusterScreenshots: Bool
 
     /// Run the time-free look-alike pass over the leftovers (see
     /// `lookalikeClusters`).
     ///
-    /// Same off-by-default rule as `clusterScreenshots`: not part of the
-    /// Python engine, can only add groups over assets the time passes did not
-    /// claim, and joins the session fingerprint when on.
+    /// Same off-by-default rule as `clusterScreenshots`: it can only add
+    /// groups over assets the time passes did not claim, and joins the
+    /// session fingerprint when on.
     public var clusterLookalikes: Bool
 
     /// Print-distance threshold for the screenshot pass's clustering.
     ///
     /// Unset tracks `featurePrintMaxDistance`, which is what the pass applied
     /// before this knob existed — so every existing constructor path
-    /// (presets, calibration, the golden replay) behaves exactly as before,
-    /// and a sensitivity stop tunes the screenshot pass along with the time
-    /// windows for free. Set it to diverge: week-apart captures of the same
+    /// (presets, calibration) behaves exactly as before, and a sensitivity
+    /// stop tunes the screenshot pass along with the time windows for free. Set it to diverge: week-apart captures of the same
     /// screen are a different population from same-shot bursts, with their
     /// own distance statistics.
     public var screenshotPrintDistance: Float {
@@ -92,9 +86,9 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
         self.lookalikePrintDistanceOverride = lookalikePrintDistance
     }
 
-    /// Throws-free validation, unlike the Python `__post_init__`: the three
-    /// named sensitivities (plan.md, Decision 6) are the only way the app sets
-    /// these, so a rejected value can only come from restored state.
+    /// Throws-free validation: the three named sensitivities are the only way
+    /// the app sets these, so a rejected value can only come from restored
+    /// state.
     public var validationError: String? {
         if looseSeconds < tightSeconds { return "loose window must be >= tight window" }
         if tightSeconds < 0 { return "windows must be non-negative" }
@@ -106,7 +100,7 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
 
 /// The similarity seam: distance between two identifiers' feature prints.
 ///
-/// Implemented in `KeepersPhotoKit` over Vision (Task 10). `Grouping` calls it
+/// Implemented in `KeepersPhotoKit` over Vision. `Grouping` calls it
 /// only for pairs of photos inside a candidate cluster, and treats `nil`
 /// (no print available) as "this pair cannot be compared" rather than as
 /// "different" — an iCloud-optimized asset with no local pixels must not
@@ -116,8 +110,7 @@ public protocol ImageComparer: Sendable {
 }
 
 /// No-op comparer: no similarity signal at all. Groups then reach only the
-/// confidence their time/burst evidence supports, which is the history of the
-/// Python app before hashing ran.
+/// confidence their time/burst evidence supports.
 public struct NoImageComparer: ImageComparer {
     public init() {}
     public func distance(between first: String, and second: String) -> Float? { nil }
@@ -543,52 +536,42 @@ private func makeGroup(
 /// 12 hex chars of a SHA-1 over each member's identity and capture time.
 ///
 /// Stable across rescans for identical membership — the session fingerprint
-/// relies on that, and so does "which groups did I already review". The
-/// material is byte-identical to the Python engine's
-/// (`f"{uuid}:{date.isoformat()}"`), so group keys are comparable across the two
-/// implementations; that is what makes the golden parity test exact rather
-/// than approximate.
+/// relies on that, and so does "which groups did I already review". The key
+/// material is `<identifier>:<timestamp>` per member, joined with `|`.
 private func groupKey(for members: [AssetSnapshot]) -> String {
     let material = members
-        .map { "\($0.localIdentifier):\(pythonTimestamp($0.creationDate))" }
+        .map { "\($0.localIdentifier):\(groupKeyTimestamp($0.creationDate))" }
         .joined(separator: "|")
     let digest = Insecure.SHA1.hash(data: Data(material.utf8))
     return String(digest.map { String(format: "%02x", $0) }.joined().prefix(12))
 }
 
-/// `2024-07-14 15:00:00+00:00`, matching Python's `str(datetime)` — note the
-/// space, not `T`: `grouping.py` builds key material with
-/// `f"{a.uuid}:{a.date_created}"`, and `str()` is not `isoformat()`. Getting
-/// this wrong silently breaks group-key parity with the Python engine, which is
-/// exactly what the golden test caught.
+/// Deterministic UTC timestamp for group-key material: `2024-07-14 15:00:00+00:00`.
 ///
-/// Fractional seconds are rendered as microseconds when present, because
-/// `str()` does: `…:02.500000+00:00`. Truncating them would make two assets half
-/// a second apart hash to the same key material.
-private func pythonTimestamp(_ date: Date?) -> String {
+/// Fractional seconds are rendered as microseconds when present: truncating
+/// them would make two assets half a second apart hash to the same key
+/// material.
+private func groupKeyTimestamp(_ date: Date?) -> String {
     guard let date else { return "None" }
     let wholeSeconds = date.timeIntervalSince1970.rounded(.down)
     let fraction = date.timeIntervalSince1970 - wholeSeconds
     let whole = Date(timeIntervalSince1970: wholeSeconds)
 
-    // DateFormatter construction costs ~100 µs; the grouping run calls this
-    // once per member of every group (~10k times on the real library), so the
-    // formatter is cached — without this the pure engine blows its 2 s budget
-    // on formatter setup alone.
-    let formatter = PythonTimestamp.formatter
+    // DateFormatter construction costs ~100 µs; grouping calls this once per
+    // member of every group (~10k times on a large library), so the formatter
+    // is cached — without this the pure engine blows its time budget on
+    // formatter setup alone.
+    let formatter = GroupKeyTimestamp.formatter
     var text = formatter.string(from: whole)
     if fraction > 0.0000005 {
         let micros = Int((fraction * 1_000_000).rounded())
         text += String(format: ".%06d", micros)
     }
-    // The formatter is pinned to UTC (PhotoKit dates are absolute instants;
-    // Python's dates carry the library's UTC offset, which `str()` renders as
-    // `+00:00` for the values the engine sees).
     text += "+00:00"
     return text
 }
 
-private enum PythonTimestamp {
+private enum GroupKeyTimestamp {
     static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -720,12 +703,11 @@ private func confidence(kind: Group.Kind, signals: GroupSignals) -> Group.Confid
 // MARK: - Presets
 
 extension GroupingSettings {
-    /// The five sensitivity stops: the three Task-10 calibrated anchors plus
-    /// one interpolated stop between each pair (review-controls plan, 2026).
-    /// Raw numbers never reach the UI: exposing them was the one place the
-    /// old UI broke its own no-jargon contract. The anchors keep their
-    /// original raw values so existing sessions and deletion-log entries
-    /// decode unchanged.
+    /// The five sensitivity stops: three calibrated anchors plus one
+    /// interpolated stop between each pair. Raw numbers never reach the UI:
+    /// exposing them was the one place the old UI broke its own no-jargon
+    /// contract. The anchors keep their original raw values so existing
+    /// sessions and deletion-log entries decode unchanged.
     public enum Sensitivity: String, Sendable, CaseIterable {
         case closer
         case slightlyCloser = "slightly-closer"

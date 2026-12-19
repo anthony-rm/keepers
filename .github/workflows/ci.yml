@@ -8,10 +8,7 @@ on:
 jobs:
   verify:
     # The same gate a local change must pass: module boundaries + build +
-    # the full Swift Testing suite. The golden parity fixture is deliberately
-    # not committed (it contains the author's real library data), so the
-    # parity suite self-skips here — exactly what its enabled(if:) gate
-    # exists for.
+    # the full Swift Testing suite.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

@@ -57,8 +57,8 @@ struct AssetSnapshotTests {
         #expect(photo("L0/006") { $0.hasAdjustments = true }.isEdited)
     }
 
-    /// The scenario set the Python fixtures encode: a burst pair, a favorite,
-    /// a video, an edited copy and an undated asset.
+    /// The scenario set: a burst pair, a favorite, a video, an edited copy and
+    /// an undated asset.
     @Test func fixtureScenarioCoversEveryProtectionRule() {
         let assets = [
             photo("burst-1", at: 0) { $0.burstIdentifier = "BURST-A" },

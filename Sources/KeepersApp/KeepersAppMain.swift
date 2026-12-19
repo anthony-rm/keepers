@@ -1274,8 +1274,8 @@ struct KeepersDesktopApp: App {
                 }
             }
 
-            // Tile zoom: no on-screen control (review-controls plan,
-            // decision 5). The View menu is where macOS users look for it.
+            // Tile zoom: no on-screen control. The View menu is where macOS
+            // users look for it.
             CommandGroup(after: .toolbar) {
                 Button("Bigger Photos") {
                     if let next = TileZoom.bigger(than: model.tilePointSize) {

@@ -3,9 +3,9 @@ import Testing
 @testable import KeepersCore
 
 /// The screenshot pass's own print threshold (`screenshotPrintDistance`).
-/// Tracking-by-default keeps every existing path — presets, calibration, the
-/// golden replay — byte-identical; diverging it retunes only the screenshot
-/// pass and joins the session fingerprint (tracking sessions must not).
+/// Tracking-by-default keeps presets and calibration consistent; diverging it
+/// retunes only the screenshot pass and joins the session fingerprint
+/// (tracking sessions must not).
 
 private struct TableComparer: ImageComparer {
     let distances: [String: Float]

@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// The review-controls plan's Core additions: the 5-stop sensitivity ladder,
-/// the three flow commands (refresh / close / forget), and their guards.
-/// State-machine edges, covered before UI rides on them.
+/// Core review controls: the 5-stop sensitivity ladder, the three flow
+/// commands (refresh / close / forget), and their guards. State-machine
+/// edges, covered before UI rides on them.
 
 private struct FakeAccess: LibraryAccess {
     var status: LibraryAccessStatus = .granted

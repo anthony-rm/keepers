@@ -1,7 +1,6 @@
 import Foundation
 
-/// One commit, recorded. The port of the Python app's `deletion-log.json`
-/// entries — same accountability, one entry per commit, plain JSON.
+/// One commit, recorded. One entry per commit, plain JSON, append-only.
 public struct DeletionLogEntry: Codable, Sendable, Equatable {
     public var committedAt: Date
     public var deleted: [String]
@@ -41,9 +40,8 @@ public struct DeletionLogEntry: Codable, Sendable, Equatable {
     }
 }
 
-/// Append-only `DeletionLog.json` — the Swift-side twin of the Python app's
-/// `deletion-log.json`, but deliberately a *different file name* so the two
-/// apps never append to each other's history while both are installed.
+/// Append-only `DeletionLog.json` — every commit attempt is appended; history
+/// is never rewritten and the file is read tolerantly for display.
 public struct DeletionLog: Sendable {
     public var fileURL: URL
 
@@ -116,8 +114,7 @@ public struct CommitOutcome: Sendable, Equatable {
     }
 }
 
-/// The commit flow, orchestrated. The port of `keepers/deleter.py`'s `Committer`,
-/// reduced to its rule: plan → live re-check → delete → log.
+/// The commit flow, orchestrated: plan → live re-check → delete → log.
 ///
 /// Order matters and is deliberate:
 ///  1. the plan must be valid (`ok`) and non-empty;
@@ -150,7 +147,7 @@ public struct Committer: Sendable {
 
     /// Run one commit. Nothing is deleted unless the live re-check passed for
     /// every planned deletion — a partial slip (delete the safe ones, report
-    /// the rest) is exactly what the Python app's hard rules exist to prevent.
+    /// the rest) is exactly what the fail-closed rule exists to prevent.
     public func commit(plan: DeletionPlan) async throws -> CommitOutcome {
         guard plan.ok, !plan.deleteIdentifiers.isEmpty else {
             return CommitOutcome(movedCount: 0, skipped: [:],

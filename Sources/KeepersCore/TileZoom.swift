@@ -1,6 +1,6 @@
 import Foundation
 
-/// The zoom ladder for the review stream (review-controls plan, decision 5).
+/// The zoom ladder for the review stream.
 ///
 /// 132 pt — the size the stream shipped with — is the default. The ladder
 /// extends further up (264) than down (96) on purpose: the reported pain was

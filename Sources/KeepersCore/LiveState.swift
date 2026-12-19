@@ -2,11 +2,9 @@ import Foundation
 
 /// What the library says about an asset *right now*, re-read at commit time.
 ///
-/// The port of `keepers/live_state.py`, with the same fail-closed contract:
-/// anything other than `.verified` means protected, never "safe to delete".
-/// The rewritten app re-reads this in-process instead of spawning the Swift
-/// helper, so `.unverified` means PhotoKit itself did not answer — not that a
-/// subprocess failed (plan.md, Decision 4).
+/// Fail-closed contract: anything other than `.verified` means protected,
+/// never "safe to delete". `.unverified` means PhotoKit itself did not
+/// answer — not that a subprocess failed.
 public enum LiveState: Hashable, Sendable {
     /// Present in the library, with the flags the plan's protection rules use.
     case verified(LiveFlags)

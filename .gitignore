@@ -1,22 +1,12 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
 .DS_Store
 build/
 dist/
-*.egg-info/
-# Never commit library data
+.build/
+.swiftpm/
+# Never commit Apple Photos library data or app state
 *.photoslibrary
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
-analysis.json
-plan.json
-deletion-log.json
-# Swift package build products
-.build/
-# Golden parity fixture: contains the author's real asset UUIDs, dates and GPS
-# coordinates (library data). Regenerate locally with
-# scripts/export_golden_grouping.py; never commit.
-Tests/Fixtures/
+session.json
+DeletionLog.json

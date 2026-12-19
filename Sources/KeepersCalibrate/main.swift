@@ -2,13 +2,13 @@ import Foundation
 import KeepersCore
 import KeepersPhotoKit
 
-/// Task 10's calibration tool.
+/// Calibration tool.
 ///
 /// Groups the library exactly the way the app does (time-window anchor,
 /// similarity never affects membership), computes the real Vision
 /// feature-print distance for every photo pair inside every group, and
 /// prints the distribution — so the per-mode thresholds land on measurements
-/// instead of the plan's provisional numbers.
+/// instead of provisional defaults.
 ///
 /// Read-only: it never deletes. It is a separate *executable* because the
 /// main app's authorization identity differs from a CLI's — macOS asks for
@@ -76,11 +76,10 @@ struct KeepersCalibrate {
         var failures = 0
         var measured = 0
 
-        // This library has no burst-linked groups (Task 10), so bursts alone
-        // leave the same-shot population empty. Edited photos within one
-        // tight window of their twin stand in: an edit is a deliberate
-        // same-thing relationship, the closest thing to a same-shot label
-        // the library itself exposes.
+        // A library may have no burst-linked groups, leaving the same-shot
+        // population empty. Edited photos within one tight window of their
+        // twin stand in: an edit is a deliberate same-thing relationship, the
+        // closest thing to a same-shot label the library itself exposes.
         let editedIds = Set(assets.filter(\.hasAdjustments).map(\.localIdentifier))
         var nextGap: [String: Double] = [:]
         var prevGap: [String: Double] = [:]

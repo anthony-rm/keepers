@@ -4,7 +4,7 @@ import SwiftUI
 /// One photo's image, macOS 13 buildable, sized for its context.
 ///
 /// No `@State` anywhere in this view: the CLT does not ship SwiftUI's State
-/// macro plugin (evidence.md §7), so all mutable state lives in the injected
+/// macro plugin, so all mutable state lives in the injected
 /// `ReviewImagesStore` / `ThumbnailCoordinator`.
 ///
 /// `pointSize` drives both the drawn frame and the *pixel* count of the

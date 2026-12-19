@@ -8,7 +8,7 @@ Keepers is a free, open-source macOS app for clearing near-duplicate photos out 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 189](https://img.shields.io/badge/tests-189%20passing-brightgreen)
+![Tests: 186](https://img.shields.io/badge/tests-186%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -93,7 +93,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (189 tests, 17 suites) and covers grouping, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, localization-safe strings, and the Python parity fixture when present. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (186 tests, 16 suites) and covers grouping, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 ## How it's built
 
@@ -103,9 +103,9 @@ Three SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 - **`Sources/KeepersPhotoKit`** — the only code that imports Photos: the `LibraryLoader` / `LibraryAccess` / `LibraryChangeTokens` adapter, AppKit thumbnail store, Vision `FeaturePrint` comparer, aHash prefilter, persistent change-token observer, and the library-opener verifier (read-only SQLite check of `ZASSET` UUIDs so Keepers can prove PhotoKit switched libraries before anyone deletes anything).
 - **`Sources/KeepersApp`** — the SwiftUI shell: onboarding, scan, review stream, fullscreen compare, zoomable photo views, move history, keyboard bridge, VoiceOver/haptics, localized resources, and the `--demo` library.
 
-Data lives in `~/Library/Application Support/Keepers/` (`session.json`, `DeletionLog.json`). Nothing is uploaded anywhere. The reference Python engine lives in `reference-engine/` and keeps the Swift grouping engine honest via a golden parity test; the fixture is gitignored because it contains real library data — regenerate it locally with `scripts/export_golden_grouping.py`.
+Data lives in `~/Library/Application Support/Keepers/` (`session.json`, `DeletionLog.json`). Nothing is uploaded anywhere.
 
-More reading: [UX intent](docs/intent/keepers-ux.md), [review stream changes](docs/intent/review-stream-changes.md), [specs](docs/specs/keepers-ux-polish.md), [benchmarks](docs/benchmarks.md), [rewrite plan and task log](tasks/swift-rewrite/plan.md).
+More reading: [UX intent](docs/intent/keepers-ux.md), [review stream changes](docs/intent/review-stream-changes.md), [specs](docs/specs/keepers-ux-polish.md).
 
 ## Contributing
 

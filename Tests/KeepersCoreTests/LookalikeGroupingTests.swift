@@ -52,7 +52,7 @@ private let day = 86_400.0
     #expect(on.groups[0].confidence == .high)
     #expect(on.ungroupedIdentifiers.isEmpty)
 
-    // Off (the parity-compatible default): nothing groups.
+    // Off (the default): nothing groups.
     var off = settings
     off.clusterLookalikes = false
     let offResult = groupAssets(assets, settings: off, comparer: comparer)

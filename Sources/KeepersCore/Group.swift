@@ -2,17 +2,16 @@ import Foundation
 
 /// A cluster of assets that plausibly show the same thing.
 ///
-/// The port of `triphotos.grouping.Group`. `groupKey` is the part that survives
-/// a rescan (it hashes the earliest members' identity), while `groupId` is a
-/// display-order artifact of one scan — the session fingerprint keys on
-/// `groupKey` for exactly that reason.
+/// `groupKey` is the part that survives a rescan (it hashes the members'
+/// identity and capture time), while `groupId` is a display-order artifact of
+/// one scan — the session fingerprint keys on `groupKey` for exactly that
+/// reason.
 public struct Group: Hashable, Sendable, Identifiable, Codable {
     public enum Kind: String, Hashable, Sendable, Codable {
         case tight
         case loose
         /// Time-free screenshot duplicates (only when `clusterScreenshots` is
-        /// on; the Python engine has no such pass, so the golden fixture has
-        /// none of these).
+        /// on).
         case screenshot
         /// Time-free look-alikes over all leftovers (only when
         /// `clusterLookalikes` is on) — re-imported copies, saved-from-web
@@ -97,7 +96,7 @@ public struct GroupSignals: Hashable, Sendable, Codable {
     }
 
     /// The strongest evidence available. Only these can lift a group above the
-    /// time window's baseline tier (the Python engine's `_confidence`).
+    /// time window's baseline tier.
     public var hasStrongCorroboration: Bool {
         burstLinked || imagesSimilar == true
     }

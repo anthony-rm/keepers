@@ -3,12 +3,12 @@ import Foundation
 
 /// A fingerprint of the *analysis* a set of review decisions was made against.
 ///
-/// The port of `keepers/progress.analysis_fingerprint`. It captures exactly what
-/// decides the review queue — the grouping settings and the group membership —
-/// and nothing that changes on every scan (timestamps, thumbnails, float noise).
-/// Two scans of an unchanged library therefore share a fingerprint, so saved
-/// decisions survive a rescan; an added or removed photo changes it, so a
-/// mismatch is detectable rather than silently applied.
+/// It captures exactly what decides the review queue — the grouping settings
+/// and the group membership — and nothing that changes on every scan
+/// (timestamps, thumbnails, float noise). Two scans of an unchanged library
+/// therefore share a fingerprint, so saved decisions survive a rescan; an
+/// added or removed photo changes it, so a mismatch is detectable rather than
+/// silently applied.
 public struct SessionFingerprint: Hashable, Sendable {
     public var value: String
 
@@ -16,10 +16,9 @@ public struct SessionFingerprint: Hashable, Sendable {
 
     public init(settings: GroupingSettings, groups: [Group], assetIdentifiers: [String]) {
         // Canonical form: settings, then each group's (key, sorted members),
-        // then the sorted asset list — mirrors analysis_fingerprint's payload.
-        // The screenshot threshold joins only when it has been diverged from
-        // the main print threshold; while it tracks, sessions fingerprint
-        // exactly as they did before the knob existed.
+        // then the sorted asset list. The screenshot threshold joins only
+        // when it has been diverged from the main print threshold; while it
+        // tracks, sessions fingerprint as before.
         var settingsParts = [
             "tight=\(settings.tightSeconds)",
             "loose=\(settings.looseSeconds)",
@@ -71,9 +70,8 @@ public struct SavedSelection: Hashable, Codable, Sendable {
 
 /// Persisted review state for one library scan.
 ///
-/// Shape follows `keepers/progress.py` and the current `review.json`, with the
-/// addition this app needs: `groupId` completion is keyed by `groupKey` (stable
-/// across rescans), never by `groupId` (a display-order artifact).
+/// `groupId` completion is keyed by `groupKey` (stable across rescans), never
+/// by `groupId` (a display-order artifact).
 public struct SessionState: Codable, Sendable {
     /// Bump when the on-disk shape changes incompatibly.
     public static let currentVersion = 2
@@ -128,14 +126,13 @@ public enum SessionFreshness: Hashable, Sendable {
     /// Fingerprints match: decisions still describe this analysis.
     case fresh
     /// The library or settings changed: decisions are *not* applied, and the
-    /// caller must say so. Never silently reuse them (the Python app's contract).
+    /// caller must say so. Never silently reuse them.
     case stale(saved: String, current: String)
 }
 
 /// Load/save review state under Application Support.
 ///
-/// `directory` is injectable so tests never touch the real user directory — the
-/// same discipline the Python suite applies with `KEEPERS_DATA_DIR`.
+/// `directory` is injectable so tests never touch the real user directory.
 public struct SessionStore: Sendable {
     public var fileURL: URL
 

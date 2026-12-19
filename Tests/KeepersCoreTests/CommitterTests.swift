@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// Task 7's contract: commit-time live re-check, fail-closed on every path,
+/// Commit contract: commit-time live re-check, fail-closed on every path,
 /// deletion log accountability. All through the fake loader — the real
 /// PhotoKit path is a thin adapter over the same protocol.
 

@@ -22,10 +22,10 @@ public enum ThumbnailFit: Sendable {
 
 /// Thumbnail loading for the review stream.
 ///
-/// `PHImageManager` + the AppKit overload (evidence.md §5: the NSImage variant
-/// is only visible with `import AppKit`). `isNetworkAccessAllowed` covers
-/// iCloud-optimized assets; when nothing arrives the tile renders a plain
-/// frame — never a crash, never a hold (the plan's privacy risk row).
+/// `PHImageManager` + the AppKit overload (the `NSImage` variant needs
+/// `import AppKit`). `isNetworkAccessAllowed` covers iCloud-optimized assets;
+/// when nothing arrives the tile renders a plain frame — never a crash, never
+/// a hold.
 public enum ThumbnailStore {
     private static let manager = PHImageManager.default()
     /// Count is not the constraint that matters: a compare-mode image is
@@ -146,10 +146,10 @@ public enum ThumbnailStore {
     }
 }
 
-/// The Vision feature-print comparer behind `ImageComparer` (plan.md,
-/// Decision 5). Distances are memoized per identifier pair — the grouping run
-/// asks only for in-group pairs, so a session-sized table is bounded by the
-/// group sizes, not the library size.
+/// The Vision feature-print comparer behind `ImageComparer`. Distances are
+/// memoized per identifier pair — the grouping run asks only for in-group
+/// pairs, so a session-sized table is bounded by the group sizes, not the
+/// library size.
 public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private var distances: [String: Float] = [:]
     private var prints: [String: VNFeaturePrintObservation] = [:]

@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// Port of `tests/test_grouping.py`. Each Python case appears here with the
-/// same asset shapes and the same expectations; the pHash signal is replaced by
-/// a stubbed `ImageComparer` returning the equivalent distances.
+/// Grouping engine behavior: time windows, corroborating signals, group keys
+/// and confidence. Distances come from a stubbed `ImageComparer`.
 
 private func settings(
     tight: Double = 10, loose: Double = 60, gps: Double = 100,
@@ -14,7 +13,7 @@ private func settings(
                      featurePrintMaxDistance: printMax, featurePrintPairRatio: pairRatio)
 }
 
-/// Comparer backed by a plain table, standing in for the Python `phashes` dict.
+/// Comparer backed by a plain table of distances.
 private struct StubComparer: ImageComparer {
     var distances: [String: Float]
 
@@ -256,7 +255,7 @@ struct SeededGenerator: RandomNumberGenerator {
     let shifted = groupAssets([photo("a", at: 0), photo("b", at: 3)]).groups
     #expect(shifted[0].groupKey != run1[0].groupKey)
 
-    // Both keys stay 12 hex chars, matching the Python engine's format.
+    // Both keys stay 12 hex chars.
     #expect(run1[0].groupKey.count == 12)
     #expect(run1[0].groupKey.allSatisfy { $0.isHexDigit })
 }

@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// The screenshot pass (a Keepers-only addition; the Python engine has no such
-/// pass, which is why it is off by default and cannot touch the golden parity
-/// fixture).
+/// The screenshot pass: opt-in, off by default, and it never touches time
+/// groups the time passes already made.
 
 private struct TableComparer: ImageComparer {
     var table: [String: Float]
@@ -31,7 +30,7 @@ private func screenshot(_ id: String, at offset: Double) -> AssetSnapshot {
     #expect(on.groups[0].confidence == .high)
     #expect(on.ungroupedIdentifiers.isEmpty)
 
-    // Off (the parity-compatible default): nothing groups, nothing changes.
+    // Off (the default): nothing groups, nothing changes.
     var off = settings
     off.clusterScreenshots = false
     let offResult = groupAssets(assets, settings: off, comparer: comparer)

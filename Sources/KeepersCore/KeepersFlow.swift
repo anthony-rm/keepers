@@ -104,7 +104,7 @@ public struct ReviewCardBounds: Equatable, Sendable {
 }
 
 /// Display order of the review stream. Presentation only: the engine's own
-/// ordering (and the golden parity fixture) is untouched.
+/// chronological ordering is untouched.
 public enum GroupOrderMode: String, Equatable, Sendable, CaseIterable {
     case newest
     case oldest
@@ -127,8 +127,8 @@ public enum GroupOrderMode: String, Equatable, Sendable, CaseIterable {
 /// the exact class of bug the acceptance pass found (button count vs plan,
 /// dead unlock path, silent reverts) can never hide here again.
 ///
-/// ObservableObject rather than @Observable: the app floor is macOS 13
-/// (plan.md, Decision 2). `@MainActor` so every UI mutation lands on one
+/// ObservableObject rather than @Observable: the app floor is macOS 13.
+/// `@MainActor` so every UI mutation lands on one
 /// thread. Views observe this; nothing in it imports Photos — library access
 /// and change tokens arrive through `LibraryAccess` / `LibraryChangeTokens`.
 @MainActor
@@ -198,8 +198,7 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var scanLabel: String = ""
     @Published public private(set) var sensitivity: GroupingSettings.Sensitivity = .normal
     @Published public private(set) var screenshotsEnabled = false
-    /// The look-alike pass: opt-in like screenshots, off by default (not part
-    /// of the Python engine; the parity fixture must stay untouched).
+    /// The look-alike pass: opt-in like screenshots, off by default.
     @Published public private(set) var lookalikesEnabled = false
     @Published public private(set) var restoreNotice: RestoreNotice?
 
@@ -339,8 +338,8 @@ public final class KeepersFlow: ObservableObject {
     }
 
     /// The "forget saved decisions" alert lives on the model because `@State`
-    /// does not compile in an `App` struct with this CLT (evidence.md §7) —
-    /// same reason `compareGroup` does.
+    /// does not compile in an `App` struct with this CLT — same reason
+    /// `compareGroup` does.
     @Published public var forgetConfirmationPresented = false
 
     /// Set by "Close Library": `OnboardingView.task` re-runs
@@ -523,7 +522,7 @@ public final class KeepersFlow: ObservableObject {
     /// user-facing consumes it (the UX contract allows no confidence surface),
     /// and deriving one print per grouped photo was the dominant scan cost on
     /// large libraries. The comparer still runs for the opt-in screenshot
-    /// pass, whose clustering needs it, and for calibration/parity tooling.
+    /// pass, whose clustering needs it, and for calibration tooling.
     ///
     /// Switching modes is cheap by design: the loaded library is reused while
     /// PhotoKit reports it unchanged — a re-pick costs a re-cluster, not a
@@ -1624,11 +1623,10 @@ public final class KeepersFlow: ObservableObject {
         }
     }
 
-    /// Groups the review stream shows. The engine stays chronological (its
-    /// ordering is reference behaviour the parity fixture pins); the display
-    /// is presentation: newest first (or shuffled), with reviewed groups sunk
-    /// to the bottom at stable ordering moments, honoring the unfinished
-    /// filter.
+    /// Groups the review stream shows. The engine stays chronological; the
+    /// display is presentation: newest first (or shuffled), with reviewed
+    /// groups sunk to the bottom at stable ordering moments, honoring the
+    /// unfinished filter.
     public var visibleGroups: [Group] {
         let ordered = orderedGroups(order: groupOrder, seed: shuffleSeed,
                                     reviewed: appliedReviewedKeys)
@@ -2243,7 +2241,7 @@ public final class KeepersFlow: ObservableObject {
 }
 
 extension GroupingSettings.Sensitivity {
-    /// The end labels and the settled stops' names (plan.md, Decision 6).
+    /// The end labels and the settled stops' names.
     /// Interpolated stops have no word of their own — calibration never
     /// measured them — so the UI labels only the ends and the middle.
     public var displayName: String {

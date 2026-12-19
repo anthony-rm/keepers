@@ -5,16 +5,14 @@ import Photos
 /// The only code in the app that talks to PhotoKit.
 ///
 /// Implements Core's `LibraryLoader` seam: `KeepersCore` (and therefore the
-/// whole engine and its tests) never import Photos. Field mapping follows
-/// evidence.md §1 — notably `isScreenshot` from PhotoKit's own
-/// `mediaSubtypes.photoScreenshot` flag, which replaces the Python reader's
-/// UTI/filename heuristics, and filenames/byte counts are not exposed on macOS
-/// at all.
+/// whole engine and its tests) never import Photos. Field mapping uses
+/// `mediaSubtypes.photoScreenshot` for screenshots; filenames and byte counts
+/// are not exposed on macOS at all.
 ///
 /// Authorization is not handled here beyond a helper: the app layer requests
-/// `.readWrite` access once at onboarding (Task 9), and every method in this
-/// class assumes it was granted. Reading without authorization yields an
-/// empty fetch, never a crash — same fail-quiet shape as the Python app.
+/// `.readWrite` access once at onboarding, and every method in this class
+/// assumes it was granted. Reading without authorization yields an empty
+/// fetch, never a crash.
 public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeTokens,
                                            @unchecked Sendable {
     public init() {}
@@ -52,7 +50,7 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
 
     /// Every asset in the system Photos library, unordered. Hidden assets are
     /// included: hiding is not deletion, and a hidden duplicate still needs
-    /// triage (same inclusion rule as the Python reader's query).
+    /// triage.
     public func loadAll() async throws -> [AssetSnapshot] {
         let fetch = PHAsset.fetchAssets(with: Self.fetchOptions())
         var snapshots: [AssetSnapshot] = []
@@ -67,7 +65,7 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
     ///
     /// Identifiers no longer present in the library are absent from the result;
     /// every caller treats absence as `.unverified`, which is the fail-closed
-    /// reading (plan.md, Decision 4).
+    /// reading.
     public func liveState(for identifiers: [String]) async throws -> [String: LiveState] {
         guard !identifiers.isEmpty else { return [:] }
         let fetch = PHAsset.fetchAssets(
@@ -89,9 +87,8 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
     ///
     /// PhotoKit is the only writer of the library (hard invariant 2):
     /// `performChanges` + `deleteAssets` lands in Recently Deleted with
-    /// 30-day recovery, exactly like the Python helper — but in-process, so
-    /// there is no helper to build or fail (evidence.md §3). A batch that
-    /// cannot run fails whole: nothing moves.
+    /// 30-day recovery, in-process, so a batch that cannot run fails whole:
+    /// nothing moves.
     public func delete(_ identifiers: [String]) async throws -> DeletionOutcome {
         guard !identifiers.isEmpty else { return DeletionOutcome() }
 
@@ -150,7 +147,7 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
     }
 
     /// `PHAsset` → `AssetSnapshot`. One place to look when a field question
-    /// comes up; every mapping cites evidence.md.
+    /// comes up.
     private static func snapshot(for asset: PHAsset) -> AssetSnapshot {
         AssetSnapshot(
             localIdentifier: asset.localIdentifier,

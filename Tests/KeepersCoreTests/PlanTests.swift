@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// Port of `tests/test_plan.py`. Every Python case has a counterpart here;
-/// where the Swift API differs (typed enums instead of string codes) the
-/// assertion is expressed against the type, not the raw string.
+/// Deletion-plan validation: protection rules, overrides, revert rules and
+/// violation codes.
 
 private func planGroup(_ identifiers: [String], id: String = "g00001") -> Group {
     Group(
@@ -23,7 +22,7 @@ private func codes(_ plan: DeletionPlan) -> [String] {
     plan.violationsByCode.map(\.rawValue).sorted()
 }
 
-/// The Python suite's three-asset scene: two plain photos and a favorite.
+/// Three assets: two plain photos and a favorite.
 private struct Scene {
     var assets: [String: AssetSnapshot]
     var groups: [Group]
@@ -263,9 +262,8 @@ func deletingAnEditedOrHiddenAssetWithoutAnOverrideIsBlocked(flag: String, code:
 }
 
 @Test func groupingIntoPlanIsAClosedLoop() {
-    // Integration shape of the Python suite's last plan test, using the
-    // grouping engine once Task 3 lands. For now the group is built by hand and
-    // the plan is asserted against it, which is the same contract.
+    // End-to-end plan build over a grouped scene: the group is built by hand
+    // and the plan is asserted against it.
     let assets = (0..<4).map { photo("p\($0)", at: Double($0) * 3) }
     let byId = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
     let plan = buildPlan(

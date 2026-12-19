@@ -1,10 +1,10 @@
 import Foundation
 
 /// The validated deletion plan: selections turned into an executable,
-/// safety-checked verdict. The port of `triphotos/plan.py`.
+/// safety-checked verdict.
 ///
-/// Everything the commit screen shows is recomputed from the plan, never from
-/// UI state (the Python app's hard rule, kept). Protection rules:
+/// Everything the UI shows is recomputed from the plan, never from stale UI
+/// state. Protection rules:
 ///
 /// * a favorite / hidden / edited asset needs an explicit `.protect` override;
 /// * a video needs an explicit `.video` override;
@@ -171,8 +171,7 @@ public func buildPlan(
         }
     }
 
-    // Sorted so violations come out in a stable order across runs — the Python
-    // engine sorts the same way for the same reason.
+    // Sorted so violations come out in a stable order across runs.
     for identifier in unknownOverrides.keys.sorted() {
         for code in unknownOverrides[identifier]!.sorted() {
             violations.append(Violation(

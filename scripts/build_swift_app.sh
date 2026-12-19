@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build Keepers.app from the Swift package (tasks/swift-rewrite/todo.md Task 8).
+# Build Keepers.app from the Swift package.
 #
-# Pipeline (plan.md, Decision 11): swift build -c release, assemble the .app
+# Pipeline: swift build -c release, assemble the .app
 # by hand (executable + Info.plist + icon), ad-hoc codesign. No Developer ID,
 # no notarization, permanently — this script *is* the distribution format.
 #
@@ -120,7 +120,7 @@ if [ -d "${RESOURCE_BUNDLE}" ]; then
   done < <(find "${RESOURCE_BUNDLE}" -maxdepth 3 -type d -name '*.lproj')
 fi
 
-# --- ad-hoc signing (permanent state, by user decision — evidence.md §7) ------
+# --- ad-hoc signing (permanent state, by user decision) -----------------------
 codesign --force --sign - "${APP_PATH}" >/dev/null 2>&1 \
   || fail "ad-hoc codesign failed"
 codesign --verify --strict "${APP_PATH}" >/dev/null 2>&1 \

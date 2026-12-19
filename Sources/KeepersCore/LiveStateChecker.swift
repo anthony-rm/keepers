@@ -1,14 +1,13 @@
 import Foundation
 
-/// The commit-time safety gate. The port of `keepers/verifier.py` +
-/// `live_state.py`, enforced in-process (plan.md, Decision 4).
+/// The commit-time safety gate, enforced in-process.
 ///
-/// The rule the Python app learned the hard way: never trust scan data about
-/// protection state — it can be minutes or days stale by the time the user
-/// commits. Everything marked for deletion is re-read from the photo library
-/// right now, and anything other than a clean verified answer blocks (fail
-/// closed). No degradation path, no override prompt: if the live read cannot
-/// happen, the commit cannot happen, with one honest error.
+/// Never trust scan data about protection state — it can be minutes or days
+/// stale by the time the user commits. Everything marked for deletion is
+/// re-read from the photo library right now, and anything other than a clean
+/// verified answer blocks (fail closed). No degradation path, no override
+/// prompt: if the live read cannot happen, the commit cannot happen, with one
+/// honest error.
 public struct LiveStateChecker: Sendable {
     public init() {}
 
@@ -55,11 +54,10 @@ public struct LiveStateChecker: Sendable {
                 continue
             }
             if let reason = flags.protectionReason {
-                // An explicit protect override still honors the user's unlock
-                // — the same contract as the Python app's override flow. The
-                // plan builder already enforced its own override rules; this
-                // re-check exists for state that *changed* since then, which
-                // an override does not knowingly cover.
+                // An explicit protect override still honors the user's unlock.
+                // The plan builder already enforced its own override rules;
+                // this re-check exists for state that *changed* since then,
+                // which an override does not knowingly cover.
                 if planOverrides[identifier]?.contains(.protect) != true {
                     failures.append(Failure(identifier: identifier, reason: reason))
                     continue

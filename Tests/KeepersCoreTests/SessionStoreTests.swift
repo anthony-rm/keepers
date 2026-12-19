@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// Port of `tests/test_progress.py`'s fingerprint idea plus the store contract:
-/// round-trip, stale detection, never apply onto a different analysis.
+/// Session fingerprint and store contract: round-trip, stale detection, never
+/// apply onto a different analysis.
 
 private func tempStore() throws -> (SessionStore, URL) {
     let dir = FileManager.default.temporaryDirectory

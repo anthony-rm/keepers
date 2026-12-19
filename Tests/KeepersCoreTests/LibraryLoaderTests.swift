@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// In-memory `LibraryLoader`, the Swift analogue of the injectable fakes the
-/// Python suite uses (`AppState.scan_job_factory` and friends).
+/// In-memory `LibraryLoader` fake so the whole flow can be tested without a
+/// photo library.
 actor FakeLibrary: LibraryLoader {
     var assets: [AssetSnapshot]
     var liveStates: [String: LiveState]
