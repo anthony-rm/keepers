@@ -12,7 +12,7 @@ jobs:
     # not committed (it contains the author's real library data), so the
     # parity suite self-skips here — exactly what its enabled(if:) gate
     # exists for.
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
