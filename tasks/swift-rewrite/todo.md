@@ -655,6 +655,225 @@ Plan: [`usability-and-similarity-plan.md`](usability-and-similarity-plan.md).
       (`smartAlbumDuplicates` is macOS 14+; the floor is 13 and the CLT
       SDK has no such symbol) — the measured-population approach stands.
 
+## Task 18 — Review stream changes (2026-12-19)
+
+Intent: [`docs/intent/review-stream-changes.md`](../../docs/intent/review-stream-changes.md).
+
+- [x] **Commit in place, no Done screen.** `Phase` loses `.committing`/`.done`;
+  the review stream stays mounted across a commit with a quiet overlay
+  ("Moving your photos to Recently Deleted…") and one status line above the
+  bottom bar (outcome, skipped phrases, or error; cleared by the next action).
+  `CommittingView`/`DoneView`, "Keep reviewing" and "Start over" are gone.
+  Geometry feedback (`noteReviewLayout`) tracks the top visible card; after
+  moved photos remove groups above it, a `ReviewScrollRequest` restores that
+  group (or the nearest survivor below, else no request at stream top).
+- [x] **Cmd+Delete commits.** `KeyDownBridge` maps Cmd+Backspace (51) and
+  Cmd+ForwardDelete (117) to the same `commit()`; the commit button carries
+  `.keyboardShortcut(.delete, modifiers: .command)` too. Both share the button's
+  gate: silent no-op while disabled, regrouping, or already committing.
+  Protections and the bottom-bar blocker line are unchanged.
+- [x] **Shuffle button.** Word-labeled "Shuffle" in the controls cluster; each
+  press picks a fresh seed for a stable FNV-1a/SplitMix64 keyed order, never
+  persisted (reset on scan/relaunch). Keeps the focused group in view (or
+  returns to the top); shuffles within priority buckets so reviewed still sink.
+- [x] **Reviewed memory.** `reviewedGroupKeys` (already persisted in session.json)
+  now also records groups the user scrolled past: the view reports every
+  rendered card's vertical bounds, and a card counts once it was visible and
+  then sits above the viewport top. Persisted with a 300 ms debounce (flushed at
+  scan/close/library boundaries). Sinking is applied via an
+  `appliedReviewedKeys` snapshot at stable ordering moments only — scan
+  (relaunch/Refresh/sensitivity re-cluster), Shuffle, compare validation,
+  next-unfinished jump, and undo of "group finished" — so scrolling never moves
+  cards; programmatic jumps reset tracking so skipped groups are not marked.
+  `visibleGroups` = unreviewed first + reviewed last (chronological or shuffled
+  within each), then the unfinished filter.
+- Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **154 tests
+  in 13 suites** (`ReviewStreamTests.swift` adds 9); `./scripts/build_swift_app.sh
+  --launch` builds, ad-hoc signs, and smoke-launches the `.app`. Golden parity
+  untouched (grouping/membership/fingerprint unchanged).
+- **Owed by the user:** in the built app on the real library — Cmd+Delete (both
+  delete keys) from review and compare, commit keeping scroll position, Shuffle
+  keeping the focused group in view, and reviewed groups sinking after scroll +
+  relaunch.
+
+## Task 19 — Review flow polish, compare & performance (2026-12-19)
+
+- [x] **Keyboard focus follows the viewport.** `focusNext`/`focusPrevious` request
+  `.item(identifier)` scrolls to the focused tile; ReviewView uses namespaced
+  `ReviewScrollID`s (top / group / tile). `KeyDownBridge` adds a window-scoped
+  local `.keyDown` monitor so shortcuts work even when a bottom-bar control holds
+  first responder; modifiers are left to the system, and only its own window's
+  events are consumed (compare sheet vs main window).
+- [x] **Keep Only This.** `deleteOthers(keeping:)` keeps the named photo (clears a
+  standing delete mark), marks every sibling, skips protected siblings without an
+  existing explicit override (a group action is not a per-photo unlock), and is
+  undoable/redoable as one "Keep Only This" step. Wired to tile context menu,
+  `⌘K` in the new Review menu, and a VoiceOver action.
+- [x] **Side-by-side compare.** CompareView is now a grid of the whole group
+  (1–2 columns for small groups, 2 for 3–4, 3 beyond) with the highlighted tile
+  moving by keyboard (←/→ ±1, ↑/↓ ±column count, clamped), click/Space marking the
+  highlighted member, `N of M` still the only counter.
+- [x] **Fit / 100% zoom.** `ZoomablePhotoView` (AppKit NSViewRepresentable):
+  double-click toggles fit ↔ 100% (one image pixel per screen pixel; requests a
+  sharper fit image on demand), pinch zooms continuously, drag pans when zoomed.
+  Single click is delayed 0.22 s and cancelled by a double-click so marking stays
+  a single click. Stream tiles double-click (or context-menu "Inspect") open
+  compare focused on that photo as the quick look.
+- [x] **One-key finish group.** Card buttons "Finish"/"Unfinish", `⇧⌘↩` in the
+  Review menu (`toggleFocusedGroupReviewed`), undoable/redoable; finishing sinks
+  immediately and keeps the card in view, unfinishing un-sinks it.
+- [x] **Redo.** Undo stack reworked to per-action deltas (`ReviewDelta`) covering
+  marks, overrides, reviewed keys and Keep Only This; Edit menu gets Redo
+  (`⇧⌘Z`), new actions clear redo, rescan/commit/forget/start-over clear both.
+- [x] **Cancelable, non-blocking rescans.** `groupAssets` takes an `isCancelled`
+  closure checked at pass/loop boundaries; `PairPrefilter` gains a cancellable
+  variant implemented by `AHashPrefilter` (hash loop and pair loop). Scans
+  started while review is on screen (Refresh included) keep the previous groups
+  mounted and scrollable with a quiet spinner + "Stop" pill; Esc also stops.
+  Cancelled work is discarded, previous groups/order stay untouched; a
+  `scanGeneration` guard ignores late results after restart.
+- [x] **Bounded, prefetched image store.** `ReviewImagesStore` now keys by
+  `(identifier, fit)` (fit and fill images no longer overwrite each other),
+  bounded to ~256 MB / 600 entries with FIFO-cost eviction; evictions tell
+  `ThumbnailCoordinator` to forget delivered sizes and `ThumbnailView`'s task id
+  includes image presence so visible tiles re-request if evicted. ReviewView
+  prefetches 2 groups above / 5 below the visible range; zoom requests a sharper
+  fit image (`1600 × displayScale`).
+- [x] **VoiceOver announcements.** Core publishes an `Announcement` per action
+  (marked/kept, undone/redone, group finished/unfinished, Keep Only This, shuffle,
+  scan stopped, groups updated); RootView posts it via
+  `NSAccessibility.post(.announcementRequested)`, plus commit status lines.
+  Bottom-bar controls gained labels, hints and `.help` tooltips; `focusSection()`
+  groups the controls.
+- [x] **Shortcut discoverability.** Help > Keyboard Shortcuts opens `ShortcutsView`
+  listing Review and Compare keys; Review menu gathers Keep Only This, Finish/
+  Unfinish Group, Next Unfinished Group and Shuffle with their shortcuts.
+- Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **164 tests
+  in 14 suites** (`ReviewActionsTests.swift` adds 8; AHash cancellation test);
+  `./scripts/build_swift_app.sh --launch` builds, ad-hoc signs, and smoke-launches
+  the `.app`. Golden parity untouched (default `isCancelled` false).
+- **Owed by the user:** hands-on in the built app — double-click quick look and
+  compare zoom/pinch/pan, Keep Only This context menu/⌘K, finish/unfinish sink,
+  Redo, Stop/Esc on a long "Include copies" scan, smooth scroll/prefetch, and a
+  VoiceOver pass over announcements + bottom bar.
+
+## Task 20 — Empty states, order menu, linked zoom, cache & live library (2026-12-19)
+
+- [x] **Empty state.** `ReviewView` shows a calm centered line when
+  `visibleGroups` is empty: "No similar photos found." + "Try Look wider or
+  Include copies." when the library yielded no groups, or "Nothing left to
+  review." + "Uncheck Unfinished only to see finished groups." when the filter
+  hid them. The bar's levers stay put; nothing new is added.
+- [x] **Order menu.** The single Shuffle button became a word-labeled `Menu
+  ("Order")` with Newest, Oldest, Largest groups, Shuffled (also in the Review
+  menu). `KeepersFlow.groupOrder: GroupOrderMode` drives `baseOrder`;
+  reviewed groups still sink at ordering moments; `⇧⌘S` still selects Shuffled
+  with a fresh seed. No counts or values are shown.
+- [x] **Linked zoom/pan.** `CompareZoomLinkCoordinator` holds a normalized
+  image centre. With Link on (default; footer button toggles "Unlink"/"Link"),
+  dragging/pinching a zoomed compare tile broadcasts the shared centre and the
+  other zoomed tiles pan to the same relative region; double-clicking a tile
+  into 100% adopts the current shared centre. Shared centre resets when a
+  compare view appears.
+- [x] **Mark All / Clear Marks.** Card context menu actions backed by
+  `markAll(in:)` and `clearMarks(in:)`, each one undoable/redoable step.
+  Mark All skips protected photos without an override (no implicit unlock) and
+  announces the skip; Clear Marks clears marks only, like a single unmark.
+- [x] **Two-step protected unlock.** `toggleMark` on a Favorite/Edited/Hidden/
+  Video without an override now only arms `pendingUnlockIdentifier`, speaks
+  "<word>. Press again to allow deleting this photo.", and the tile (and
+  compare tile) shows an "Allow deletion" pill. The second deliberate tap
+  installs the override + mark as one undoable step. Context menu and VoiceOver
+  gain an explicit "Allow deletion" action (`allowDeletion(_:)`). Any other
+  action clears the armed prompt. Tests updated; new tests for explicit action,
+  prompt clearing, compare label.
+- [x] **Remembered review options + focus.** `UIPreferences` persists Include
+  screenshots, Include copies, Unfinished only and the last focused photo
+  identifier; `KeepersFlow.init` accepts them and applies the focus after the
+  scan, requesting `.item(identifier)`. `ReviewView.onAppear` consumes a scroll
+  request that existed before mount (cached scan/relaunch) after layout.
+- [x] **Grouping cache.** `AssetSnapshot`/`Group`/`GroupSignals`/
+  `GroupingSettings`/`GroupingResult` are `Codable`; `GroupingCacheStore`
+  persists `GroupingCache.json` (engine version, library token, settings,
+  assets, result). `scan(useCache:)` takes the fast path only when engine
+  version, settings and `tokens.isUnchanged(since:)` all match, restoring
+  assets/groups/session without calling `loader.loadAll()`; a background
+  revalidation re-checks the token after 250 ms and falls back to a fresh
+  scan if it changed. Refresh always bypasses; commit deletes the cache and
+  refreshes the token/assets so the session stays fresh.
+- [x] **Live external library change.** `LibraryChangeObserving` seam +
+  `PhotoKitLibraryChangeObserver` (`PHPhotoLibraryChangeObserver`). While in
+  review, an external change raises `externalLibraryChangeDetected` and a calm
+  "Your library changed — Refresh" bar; Refresh preserves the scroll anchor
+  through the rebuild. The app's own commit arms `expectingOwnLibraryChange`
+  so its Photos echo is swallowed. Tested via the internal notification seam.
+- [x] **Detached dark compare window.** Compare moved from `.sheet` to a
+  separate `Window("Compare", id: "compare")` (resizable, dark backdrop,
+  standard full screen/second display). Review and tile quick-look call
+  `openWindow`; Done/Esc/Return/commit/scan close it via a weak AppKit window
+  handle (macOS 13 floor: no `dismissWindow`). `CompareWindowView` closes the
+  window when `compareGroup` becomes nil and closes compare when the window is
+  closed; `CompareView` is keyed by groupKey so each group gets a fresh view
+  and shared-zoom reset.
+- [x] **iCloud download ergonomics.** `ReviewImagesStore` tracks
+  `remoteWaitingKeys` (cloud icon + spinner after 1.2 s) and `failedKeys`
+  (exclamation-cloud tap-to-retry button); `ThumbnailCoordinator` carries a per-
+  key generation, terminal-nil marking, 20 s timeout, and `retry(...)`.
+  `PhotoLoadPlaceholder` is shared by stream tiles and compare tiles. Waiting
+  state is guarded by `inFlight` so a finished/failed load cannot flip back.
+- Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **174 tests
+  in 15 suites** (`ReviewOptionsAndCacheTests` adds 10; protected-unlock test
+  rewritten for two-step); `./scripts/build_swift_app.sh --launch` builds,
+  ad-hoc signs, smoke-launches `dist/Keepers.app`.
+- **Owed by the user:** hands-on in the built app — zero-groups empty state,
+  Order menu modes, linked zoom across zoomed tiles, card Mark All/Clear, the
+  two-tap unlock + context "Allow deletion", relaunch retaining options and
+  focused photo, instant relaunch from cache, Photos changed elsewhere while
+  reviewing, compare's own dark window (move/resize/full screen/close), and an
+  iCloud-offline tile retry.
+
+## Task 21 — Trackpad & haptics (2026-12-19)
+
+- [x] **Pinch to resize the stream.** Trackpad pinch over the review stream
+  (SwiftUI `MagnificationGesture` alongside the ScrollView) drives
+  `KeepersFlow.pinchTileSize(magnification:)`: cumulative factor × size at pinch
+  start, clamped to the TileZoom ladder and snapped per step. Each snapped step
+  fires a haptic selection tick; `endTilePinch()` resets the start. Empty state
+  and q during commit are inert.
+- [x] **Two-finger swipe between groups.** `KeyDownBridge` gained a
+  window-scoped `.scrollWheel` local monitor (precise deltas only, no system
+  modifiers, momentum ignored, horizontal-dominant threshold with one callback
+  per gesture and a 0.3 s reset). Swipe left = `focusNextGroup()`, swipe right =
+  `focusPreviousGroup()`: clamps at the ends, lands on the first/last photo of
+  the group, scrolls the card to the top; from no focus, next starts at the
+  first group and previous at the last. Monitors installed/removed with the
+  bridge; vertical scrolling is never consumed.
+- [x] **Haptics.** New `Haptics` helper wraps `NSHapticFeedbackManager`
+  (`.alignment` selection, `.levelChange` discrete state changes, `.generic`).
+  RootView maps Core announcements to patterns and commit status success/error;
+  pinch steps, compare zoom toggle, pinch-to-fit and Force Touch peek also tick.
+  The system suppresses requests when no finger is on a Force Touch trackpad.
+- [x] **Compare trackpad polish.** In `ZoomablePhotoNSView`: two-finger double-tap
+  (`smartMagnify`) toggles fit ↔ 100%; Force Touch deep press
+  (`pressureConfiguration = .primaryDeepClick`, `pressureChange`) peeks at 100%
+  while held and restores the previous zoom/pan on release, without marking
+  (single click is now delivered on mouse-up so a held press can become a peek;
+  `quickLook(with:)` is swallowed); two-finger drag pans a zoomed tile (and
+  broadcasts the linked-zoom centre) instead of scrolling the compare grid;
+  scroll passes through when fit. Pinch already zooms; entering/leaving zoom
+  ticks.
+- [x] **Discoverability.** Help > Shortcuts & Trackpad; the sheet gained a
+  Trackpad section: pinch in stream, swipe left/right, two-finger drag, pinch in
+  compare, two-finger double-tap, force press.
+- Verified: `./scripts/verify_swift.sh` → boundaries ok, build ok, **176 tests
+  in 15 suites** (2 new Core gesture tests); `./scripts/build_swift_app.sh
+  --launch` builds, signs and smoke-launches `dist/Keepers.app`.
+- **Owed by the user:** hands-on on a Force Touch trackpad — pinch grid resize
+  steps + haptic feel, two-finger swipe group navigation (direction under the
+  user's natural-scrolling setting), two-finger pan on a zoomed compare tile,
+  two-finger double-tap smart zoom, Force Touch peek (no accidental mark), and
+  haptic ticks on marks/group actions/commit.
+
 ## Parallelization
 
 - Tasks 3 and 4 are independent after Task 2 (two agents can take one each;

@@ -15,7 +15,7 @@ import Foundation
 /// against the real library (plan.md, Decision 5); the default here is
 /// deliberately loose so an uncalibrated build over-groups rather than silently
 /// missing duplicates.
-public struct GroupingSettings: Hashable, Sendable {
+public struct GroupingSettings: Hashable, Sendable, Codable {
     public var tightSeconds: Double
     public var looseSeconds: Double
     public var gpsMaxMeters: Double
@@ -133,6 +133,17 @@ public protocol PairPrefilter: Sendable {
     /// Every returned pair will be measured by the comparer; pairs not
     /// returned are never measured.
     func candidatePairs(for identifiers: [String]) -> [(Int, Int)]
+    /// Same, with a cancellation check for long prefilters (the look-alike
+    /// pass hashes every leftover photo). Defaults to the uninterruptible call.
+    func candidatePairs(for identifiers: [String],
+                        isCancelled: @Sendable () -> Bool) -> [(Int, Int)]
+}
+
+public extension PairPrefilter {
+    func candidatePairs(for identifiers: [String],
+                        isCancelled: @Sendable () -> Bool) -> [(Int, Int)] {
+        candidatePairs(for: identifiers)
+    }
 }
 
 /// Pass-everything prefilter: the "no prefilter" default.
@@ -150,7 +161,7 @@ public struct AllPairsPrefilter: PairPrefilter {
     }
 }
 
-public struct GroupingResult: Sendable {
+public struct GroupingResult: Sendable, Codable {
     public var groups: [Group]
     public var ungroupedIdentifiers: [String]
     public var undatedIdentifiers: [String]
@@ -228,8 +239,36 @@ public func groupAssets(
     settings: GroupingSettings = GroupingSettings(),
     comparer: ImageComparer = NoImageComparer(),
     prefilter: PairPrefilter? = nil,
-    measureSimilarity: Bool = true
+    measureSimilarity: Bool = true,
+    isCancelled: @Sendable () -> Bool = { false }
 ) -> GroupingResult {
+    if isCancelled() { return GroupingResult(settings: settings) }
+    let time = groupAssetsTimePasses(
+        assets, settings: settings, comparer: comparer,
+        measureSimilarity: measureSimilarity, isCancelled: isCancelled
+    )
+    if isCancelled() { return GroupingResult(settings: settings) }
+    return groupAssetsAddTimeFreePasses(
+        time, assets: assets, settings: settings, comparer: comparer,
+        prefilter: prefilter, isCancelled: isCancelled
+    )
+}
+
+/// The fast stage of `groupAssets`: enumerate-and-cluster only. Time is the
+/// anchor, so this runs in well under a second even on a 13k library and is
+/// exactly the prefix of the full result — same groups, same ids, same keys,
+/// because the opt-in passes only ever add groups over leftovers.
+///
+/// Call `groupAssetsAddTimeFreePasses` with the returned result to finish;
+/// the composition is equal to `groupAssets` (pinned by StagedGroupingTests).
+public func groupAssetsTimePasses(
+    _ assets: [AssetSnapshot],
+    settings: GroupingSettings = GroupingSettings(),
+    comparer: ImageComparer = NoImageComparer(),
+    measureSimilarity: Bool = true,
+    isCancelled: @Sendable () -> Bool = { false }
+) -> GroupingResult {
+    if isCancelled() { return GroupingResult(settings: settings) }
     let items = assets.filter { $0.creationDate != nil }
         .sorted { lhs, rhs in
             let l = lhs.creationDate!, r = rhs.creationDate!
@@ -241,12 +280,13 @@ public func groupAssets(
 
     let tightClusters = clusters(items, windowSeconds: settings.tightSeconds)
         .filter { $0.count >= 2 }
+    if isCancelled() { return GroupingResult(settings: settings) }
     let inTight = Set(tightClusters.flatMap { $0.map(\.localIdentifier) })
 
     let leftovers = items.filter { !inTight.contains($0.localIdentifier) }
     let looseClusters = clusters(leftovers, windowSeconds: settings.looseSeconds)
         .filter { $0.count >= 2 }
-    let inLoose = Set(looseClusters.flatMap { $0.map(\.localIdentifier) })
+    if isCancelled() { return GroupingResult(settings: settings) }
 
     var groups: [Group] = []
     // Time-clustered groups consult the comparer only for the similarity
@@ -254,28 +294,76 @@ public func groupAssets(
     // signalReport already reads as "this pair cannot be compared".
     let signalComparer = measureSimilarity ? comparer : NoImageComparer()
     for cluster in tightClusters {
+        if isCancelled() { return GroupingResult(settings: settings) }
         groups.append(makeGroup(index: groups.count + 1, kind: .tight, members: cluster,
                                 settings: settings, comparer: signalComparer))
     }
     for cluster in looseClusters {
+        if isCancelled() { return GroupingResult(settings: settings) }
         groups.append(makeGroup(index: groups.count + 1, kind: .loose, members: cluster,
                                 settings: settings, comparer: signalComparer))
     }
+    // Chronological order; groupId breaks ties so the order is total.
+    groups.sort { lhs, rhs in
+        let l = lhs.start ?? .distantPast, r = rhs.start ?? .distantPast
+        return l == r ? lhs.groupId < rhs.groupId : l < r
+    }
+    let grouped = Set(groups.flatMap { $0.assetIdentifiers })
+    return GroupingResult(
+        groups: groups,
+        ungroupedIdentifiers: items.filter { !grouped.contains($0.localIdentifier) }
+            .map(\.localIdentifier).sorted(),
+        undatedIdentifiers: undated,
+        settings: settings
+    )
+}
+
+/// The opt-in passes on top of a completed `groupAssetsTimePasses` result:
+/// screenshot and look-alike clustering over leftovers only. Returned groups
+/// carry the same ids a one-shot `groupAssets` run assigns (the prefix keeps
+/// its ids; extras start after them), so the two compositions are identical.
+///
+/// Live Photos are never hashed or printed — a Live Photo is one decision
+/// unit in the time passes, but hashing its still would double-measure a
+/// video-bearing asset the protection rules keep separate.
+public func groupAssetsAddTimeFreePasses(
+    _ timeResult: GroupingResult,
+    assets: [AssetSnapshot],
+    settings: GroupingSettings,
+    comparer: ImageComparer = NoImageComparer(),
+    prefilter: PairPrefilter? = nil,
+    isCancelled: @Sendable () -> Bool = { false }
+) -> GroupingResult {
+    if isCancelled() { return GroupingResult(settings: settings) }
+    let items = assets.filter { $0.creationDate != nil }
+        .sorted { lhs, rhs in
+            let l = lhs.creationDate!, r = rhs.creationDate!
+            if l != r { return l < r }
+            return lhs.localIdentifier < rhs.localIdentifier
+        }
+    let undated = assets.filter { $0.creationDate == nil }
+        .map(\.localIdentifier).sorted()
+
+    var groups = timeResult.groups
+    let inTime = Set(groups.flatMap { $0.assetIdentifiers })
 
     // Screenshots are the one class the time anchor genuinely cannot see: the
     // same screen captured weeks apart is a true duplicate the time windows
     // will never join. The pass runs on leftovers only, so it can add groups
     // but never change one the time engine already made.
-    let inLooseOrTight = inTight.union(inLoose)
+    var claimed = inTime
     if settings.clusterScreenshots {
         let screenshotLeftovers = items.filter {
-            $0.isScreenshot && !$0.isVideo && !inLooseOrTight.contains($0.localIdentifier)
+            $0.isScreenshot && !$0.isVideo && !$0.isLive
+                && !inTime.contains($0.localIdentifier)
         }
         for cluster in screenshotClusters(screenshotLeftovers, settings: settings,
-                                          comparer: comparer) {
+                                          comparer: comparer, isCancelled: isCancelled) {
+            if isCancelled() { return GroupingResult(settings: settings) }
             groups.append(makeGroup(index: groups.count + 1, kind: .screenshot, members: cluster,
                                     settings: settings, comparer: comparer))
         }
+        claimed.formUnion(screenshotLeftovers.map(\.localIdentifier))
     }
 
     // The look-alike pass: the same time-free matching for everything the
@@ -284,22 +372,19 @@ public func groupAssets(
     // Re-composed screens are hash-resistant, which is exactly why the
     // screenshot pass keeps its all-pairs Vision shape while this pass runs
     // behind the cheap prefilter that makes whole-library scale affordable.
-    var claimed = inLooseOrTight
-    if settings.clusterScreenshots {
-        claimed.formUnion(items.filter {
-            $0.isScreenshot && !$0.isVideo && !inLooseOrTight.contains($0.localIdentifier)
-        }.map(\.localIdentifier))
-    }
     if settings.clusterLookalikes {
         let lookalikeLeftovers = items.filter {
-            !$0.isVideo && !claimed.contains($0.localIdentifier)
+            !$0.isVideo && !$0.isLive && !claimed.contains($0.localIdentifier)
         }
         for cluster in lookalikeClusters(lookalikeLeftovers, settings: settings,
-                                         comparer: comparer, prefilter: prefilter) {
+                                         comparer: comparer, prefilter: prefilter,
+                                         isCancelled: isCancelled) {
+            if isCancelled() { return GroupingResult(settings: settings) }
             groups.append(makeGroup(index: groups.count + 1, kind: .lookalike, members: cluster,
                                     settings: settings, comparer: comparer))
         }
     }
+    if isCancelled() { return GroupingResult(settings: settings) }
 
     // Chronological order; groupId breaks ties so the order is total.
     groups.sort { lhs, rhs in
@@ -307,17 +392,16 @@ public func groupAssets(
         return l == r ? lhs.groupId < rhs.groupId : l < r
     }
 
-    let ungrouped = items
-        .filter { !inTight.contains($0.localIdentifier) && !inLoose.contains($0.localIdentifier) }
-        .map(\.localIdentifier).sorted()
-
     // Screenshot/lookalike members are grouped too — the leftover list is
     // "never in any group", not "missed by the time engine".
     let groupedIdentifiers = Set(groups.flatMap { $0.assetIdentifiers })
+    let ungrouped = items
+        .filter { !groupedIdentifiers.contains($0.localIdentifier) }
+        .map(\.localIdentifier).sorted()
 
     return GroupingResult(
         groups: groups,
-        ungroupedIdentifiers: ungrouped.filter { !groupedIdentifiers.contains($0) },
+        ungroupedIdentifiers: ungrouped,
         undatedIdentifiers: undated,
         settings: settings
     )
@@ -354,11 +438,12 @@ private func clusters(_ items: [AssetSnapshot], windowSeconds: Double) -> [[Asse
 private func screenshotClusters(
     _ items: [AssetSnapshot],
     settings: GroupingSettings,
-    comparer: ImageComparer
+    comparer: ImageComparer,
+    isCancelled: @Sendable () -> Bool
 ) -> [[AssetSnapshot]] {
     clusterByMeasuredPairs(
         items, maxDistance: settings.screenshotPrintDistance,
-        comparer: comparer, prefilter: AllPairsPrefilter())
+        comparer: comparer, prefilter: AllPairsPrefilter(), isCancelled: isCancelled)
 }
 
 /// The look-alike pass: the screenshot pass generalized to every leftover
@@ -369,11 +454,13 @@ private func lookalikeClusters(
     _ items: [AssetSnapshot],
     settings: GroupingSettings,
     comparer: ImageComparer,
-    prefilter: PairPrefilter?
+    prefilter: PairPrefilter?,
+    isCancelled: @Sendable () -> Bool
 ) -> [[AssetSnapshot]] {
     clusterByMeasuredPairs(
         items, maxDistance: settings.lookalikePrintDistance,
-        comparer: comparer, prefilter: prefilter ?? AllPairsPrefilter())
+        comparer: comparer, prefilter: prefilter ?? AllPairsPrefilter(),
+        isCancelled: isCancelled)
 }
 
 /// Union-find over measured pairs. Shared by both time-free passes.
@@ -381,9 +468,10 @@ private func clusterByMeasuredPairs(
     _ items: [AssetSnapshot],
     maxDistance: Float,
     comparer: ImageComparer,
-    prefilter: PairPrefilter
+    prefilter: PairPrefilter,
+    isCancelled: @Sendable () -> Bool
 ) -> [[AssetSnapshot]] {
-    guard items.count >= 2 else { return [] }
+    guard items.count >= 2, !isCancelled() else { return [] }
 
     var parent = Array(items.indices)
     func find(_ i: Int) -> Int {
@@ -400,7 +488,12 @@ private func clusterByMeasuredPairs(
     }
 
     let identifiers = items.map(\.localIdentifier)
-    for (i, j) in prefilter.candidatePairs(for: identifiers) {
+    if isCancelled() { return [] }
+    let pairs = prefilter.candidatePairs(for: identifiers, isCancelled: isCancelled)
+    var step = 0
+    for (i, j) in pairs {
+        step += 1
+        if step & 63 == 0, isCancelled() { return [] }
         if let d = comparer.distance(between: identifiers[i],
                                      and: identifiers[j]),
            d <= maxDistance {
@@ -412,7 +505,18 @@ private func clusterByMeasuredPairs(
     for i in items.indices {
         byRoot[find(i), default: []].append(items[i])
     }
-    return byRoot.values.filter { $0.count >= 2 }
+    // Dictionary iteration order is seeded per process; group ids are assigned
+    // by reading these clusters in order. Sorting by each cluster's earliest
+    // member (items are already time/identifier sorted) keeps both the
+    // one-shot and staged runs deterministic and id-identical.
+    return byRoot.values
+        .filter { $0.count >= 2 }
+        .sorted { lhs, rhs in
+            let l = lhs.first?.localIdentifier ?? "", r = rhs.first?.localIdentifier ?? ""
+            let lt = lhs.first?.creationDate ?? .distantPast
+            let rt = rhs.first?.creationDate ?? .distantPast
+            return lt == rt ? l < r : lt < rt
+        }
 }
 
 
@@ -499,7 +603,11 @@ private func signalReport(
     settings: GroupingSettings,
     comparer: ImageComparer
 ) -> GroupSignals {
-    let photos = assets.filter(\.isPhoto)
+    // Live Photos are grouped by time like any photo, but their live still
+    // is never hashed or printed: the timed still + video pair is one
+    // decision unit, and a Vision print of the frame would measure a
+    // different population from the stills-only passes.
+    let photos = assets.filter { $0.isPhoto && !$0.isLive }
 
     var gaps: [Double] = []
     if assets.count > 1 {

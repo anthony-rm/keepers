@@ -16,7 +16,7 @@ import Foundation
 /// Every field except `localIdentifier` is optional-in-effect: PhotoKit yields
 /// an asset with no capture date, no location, or zero dimensions, and the
 /// engine must degrade rather than crash.
-public struct AssetSnapshot: Hashable, Sendable {
+public struct AssetSnapshot: Hashable, Sendable, Codable {
     public var localIdentifier: String
     public var creationDate: Date?
     public var latitude: Double?

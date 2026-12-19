@@ -35,20 +35,25 @@ delete-safety rules). The UI is allowed to show only:
 - a minimal "N of M" position
 - one commit button
    - one controls cluster in the review bar: how strictly to group similar
-     photos (a five-stop slider, "Grouping: Strict … Loose"), and three
-     checkboxes (screenshots, copies, unfinished only)
+     photos (a five-stop slider, "Grouping: Strict … Loose"), three
+     checkboxes (screenshots, copies, unfinished only), and a word-labeled
+     Order menu (Newest, Oldest, Largest groups, Shuffled)
+- a calm empty state when there are no groups to show
 
 The controls cluster is a 2026 amendment: the bar already carried the
 sensitivity picker and both toggles, so the rule was describing something the
 app no longer was. It stays a *cluster* — sliders and checkboxes, no panel, no
 numbers, no values printed beside a control. The 2026-11-16 amendment adds
 "Include copies" (the opt-in look-alike pass) to the same cluster under the
-same rules.
+same rules. The 2026-12-19 amendment widens the single Shuffle button into an
+Order menu of words; no counts or values are printed beside it.
 
 ## Out of scope
 
 - No separate confirmation modal (except the one destructive housekeeping
   action, "Forget saved decisions")
+- No separate result screen after a commit — the review stream stays in place
+  with one quiet status line in the bar
 - No dry-run
 - No per-item override toggles
 - No visible settings panel
@@ -72,9 +77,13 @@ phase names are technical jargon the user must never see.
 
 ## Commit interaction
 
-A single "Delete N marked photos" button. No separate confirmation step —
-the button itself is the action, and the 30-day Recently Deleted safety net
-is described once, quietly, below it.
+A single "Delete N marked photos" button. No separate confirmation step — the
+button itself is the action. Cmd+Delete triggers the same commit as the button.
+The commit happens in place: the review stream stays mounted and keeps its
+scroll position, deleted groups drop out, and one quiet status line above the
+bottom bar reports the outcome (or skipped photos / a failed commit), clearing
+on the next action. Photos go to Recently Deleted, recoverable in Photos for 30
+days.
 
 ## Pick-library interaction
 

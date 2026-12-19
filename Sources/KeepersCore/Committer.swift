@@ -31,11 +31,11 @@ public struct DeletionLogEntry: Codable, Sendable, Equatable {
     /// can find every string it might contain.
     private static func phrase(for reason: String) -> String {
         switch reason {
-        case "missing": return "no longer in your library"
-        case "unverified": return "could not be checked"
-        case "favorite": return "marked as a favorite"
-        case "edited": return "recently edited"
-        case "hidden": return "hidden"
+        case "missing": return localized("no longer in your library")
+        case "unverified": return localized("could not be checked")
+        case "favorite": return localized("marked as a favorite")
+        case "edited": return localized("recently edited")
+        case "hidden": return localized("hidden")
         default: return reason
         }
     }
@@ -74,6 +74,12 @@ public struct DeletionLog: Sendable {
         } catch {
             throw SessionStoreError.notASession(fileURL.lastPathComponent)
         }
+    }
+
+    /// Newest first, for the in-app move history. A missing or unreadable log
+    /// reads as empty rather than blocking the menu item.
+    public func recentEntries() -> [DeletionLogEntry] {
+        ((try? entries()) ?? []).sorted { $0.committedAt > $1.committedAt }
     }
 
     /// Append one commit entry, atomically, never rewriting history.
@@ -148,7 +154,7 @@ public struct Committer: Sendable {
     public func commit(plan: DeletionPlan) async throws -> CommitOutcome {
         guard plan.ok, !plan.deleteIdentifiers.isEmpty else {
             return CommitOutcome(movedCount: 0, skipped: [:],
-                                 error: "nothing valid to delete")
+                                 error: localized("nothing valid to delete"))
         }
 
         let (allowed, failures) = try await checker.check(plan: plan, using: loader)
@@ -163,7 +169,7 @@ public struct Committer: Sendable {
                 deleted: [], skipped: skipped, sensitivity: sensitivity
             ))
             return CommitOutcome(movedCount: 0, skipped: skipped,
-                                 error: "some photos are protected now")
+                                 error: localized("some photos are protected now"))
         }
 
         let outcome = try await loader.delete(allowed)
@@ -183,7 +189,7 @@ public struct Committer: Sendable {
             movedCount: outcome.deleted.count,
             moved: outcome.deleted,
             skipped: skipped,
-            error: skipped.isEmpty ? nil : "some photos could not be moved"
+            error: skipped.isEmpty ? nil : localized("some photos could not be moved")
         )
     }
 }

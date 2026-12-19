@@ -70,6 +70,17 @@ cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
     <string>Keepers</string>
     <key>CFBundleIdentifier</key>
     <string>com.keepers.desktop</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>fr</string>
+        <string>de</string>
+        <string>es</string>
+        <string>ja</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleVersion</key>
     <string>0.2.0</string>
     <key>CFBundleShortVersionString</key>
@@ -96,6 +107,17 @@ PLIST
 
 if [ -f "${ICON}" ]; then
   cp "${ICON}" "${APP_PATH}/Contents/Resources/AppIcon.icns"
+fi
+
+# --- localizations ------------------------------------------------------------
+# SwiftPM packs the Resources/*.lproj folders into Keepers_KeepersApp.bundle;
+# `Text("…")` / String(localized:) resolve through the app's main bundle, so
+# the .lproj folders must sit directly in Contents/Resources.
+RESOURCE_BUNDLE="${BUILD_DIR}/Keepers_KeepersApp.bundle"
+if [ -d "${RESOURCE_BUNDLE}" ]; then
+  while IFS= read -r lproj; do
+    cp -R "${lproj}" "${APP_PATH}/Contents/Resources/"
+  done < <(find "${RESOURCE_BUNDLE}" -maxdepth 3 -type d -name '*.lproj')
 fi
 
 # --- ad-hoc signing (permanent state, by user decision — evidence.md §7) ------

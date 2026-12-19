@@ -29,11 +29,21 @@ public struct AHashPrefilter: PairPrefilter, @unchecked Sendable {
     }
 
     public func candidatePairs(for identifiers: [String]) -> [(Int, Int)] {
+        candidatePairs(for: identifiers, isCancelled: { false })
+    }
+
+    public func candidatePairs(for identifiers: [String],
+                               isCancelled: @Sendable () -> Bool) -> [(Int, Int)] {
         guard identifiers.count >= 2 else { return [] }
         if Thread.isMainThread { return [] }   // same fail-safe as the comparer
 
-        let hashes: [UInt64?] = identifiers.map { Self.hash(of: $0) }
-        return Self.pairs(hashes: hashes, maxHamming: maxHamming)
+        var hashes: [UInt64?] = []
+        hashes.reserveCapacity(identifiers.count)
+        for identifier in identifiers {
+            if isCancelled() { return [] }
+            hashes.append(Self.hash(of: identifier))
+        }
+        return Self.pairs(hashes: hashes, maxHamming: maxHamming, isCancelled: isCancelled)
     }
 
     /// The pair computation, isolated from PhotoKit so tests can prove it
@@ -45,7 +55,8 @@ public struct AHashPrefilter: PairPrefilter, @unchecked Sendable {
     /// and Swift traps ("Distance is not representable in Int" — the 0.2.0
     /// crash). Semantically it is wrong too: one flipped high bit is a huge
     /// numeric distance for an otherwise identical photo.
-    static func pairs(hashes: [UInt64?], maxHamming: Int) -> [(Int, Int)] {
+    static func pairs(hashes: [UInt64?], maxHamming: Int,
+                      isCancelled: @Sendable () -> Bool = { false }) -> [(Int, Int)] {
         // Unhashable photos (iCloud-offline, corrupted) would be silently
         // dropped from every pair — an invisible hole in the pass. Pairing
         // them with everything is the fail-open direction for *candidates*:
@@ -53,6 +64,7 @@ public struct AHashPrefilter: PairPrefilter, @unchecked Sendable {
         guard hashes.count >= 2 else { return [] }
         var pairs: [(Int, Int)] = []
         for i in 0..<(hashes.count - 1) {
+            if i & 31 == 0, isCancelled() { return [] }
             guard let hi = hashes[i] else { continue }
             for j in (i + 1)..<hashes.count {
                 if let hj = hashes[j],

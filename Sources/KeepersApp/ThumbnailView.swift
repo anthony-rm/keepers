@@ -27,8 +27,9 @@ struct ThumbnailView: View {
     var displayScale: CGFloat = 2
 
     var body: some View {
-        ZStack {
-            if let image = store.image(for: identifier) {
+        let image = store.image(for: identifier, fit: fit)
+        return ZStack {
+            if let image {
                 if fit {
                     Image(nsImage: image)
                         .resizable()
@@ -43,7 +44,8 @@ struct ThumbnailView: View {
             } else {
                 RoundedRectangle(cornerRadius: fit ? 0 : 8)
                     .fill(Color.gray.opacity(0.15))
-                ProgressView().controlSize(.small)
+                PhotoLoadPlaceholder(store: store, identifier: identifier,
+                                     fit: fit, pixelSize: pixelRequest)
             }
         }
         .frame(maxWidth: expands ? .infinity : pointSize,
@@ -52,15 +54,11 @@ struct ThumbnailView: View {
         .frame(width: expands ? nil : pointSize,
                height: expands ? nil : pointSize,
                alignment: .center)
-        // `.task(id:)` re-runs whenever the identifier changes — `.onAppear`
-        // would not: SwiftUI reuses this view when compare steps to the next
-        // photo (new identifier, same view identity), so an onAppear-driven
-        // request fired only for the FIRST photo of a group and the rest
-        // rendered at tile resolution (the exact bug reported).
-        //
-        // The pixel ask is part of the identity too: growing the tiles must
-        // re-request bigger pixels for photos already on screen.
-        .task(id: requestKey) {
+        // `.task(id:)` re-runs whenever the identifier, pixel ask, or image
+        // presence changes: the model's bounded cache can evict a visible
+        // image during a long scroll, and the tile must ask again rather than
+        // stay a gray placeholder forever.
+        .task(id: requestKey(imagePresent: image != nil)) {
             ThumbnailCoordinator.shared.request(
                 identifier,
                 pixelSize: pixelRequest,
@@ -69,9 +67,10 @@ struct ThumbnailView: View {
         }
     }
 
-    /// Identity for the load task: the photo *and* the pixel ask it needs.
-    private var requestKey: String {
-        "\(identifier)|\(Int(pixelRequest))|\(fit ? "fit" : "fill")"
+    /// Identity for the load task: the photo, the pixel ask, its fit mode, and
+    /// whether the store currently holds an image for it.
+    private func requestKey(imagePresent: Bool) -> String {
+        "\(identifier)|\(Int(pixelRequest))|\(fit ? "fit" : "fill")|\(imagePresent)"
     }
 
     /// Pixels to request: the drawn size at the display's scale, never below
@@ -83,19 +82,127 @@ struct ThumbnailView: View {
     }
 }
 
+/// The three placeholder states a tile can be in: no image yet (spinner),
+/// taking a while — likely downloading from iCloud (cloud + spinner), or
+/// failed / unreadable (tap to retry). Local loads normally finish in well
+/// under a second; the coordinator flips the waiting state after a short
+/// delay and the failed state at the timeout.
+struct PhotoLoadPlaceholder: View {
+    @ObservedObject var store: ReviewImagesStore
+    let identifier: String
+    let fit: Bool
+    let pixelSize: CGFloat
+
+    var body: some View {
+        let key = ReviewImageKey(identifier: identifier, fit: fit)
+        if store.failedKeys.contains(key) {
+            Button {
+                ThumbnailCoordinator.shared.retry(identifier, pixelSize: pixelSize,
+                                                  fit: fit ? .fit : .fill)
+            } label: {
+                Image(systemName: "exclamationmark.icloud")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Could not load photo — click to retry")
+            .accessibilityLabel("Retry loading photo")
+        } else if store.remoteWaitingKeys.contains(key) {
+            VStack(spacing: 4) {
+                Image(systemName: "icloud.and.arrow.down")
+                    .font(.title3)
+                ProgressView().controlSize(.small)
+            }
+            .foregroundStyle(.secondary)
+            .help("Downloading from iCloud…")
+            .accessibilityLabel("Downloading from iCloud")
+        } else {
+            ProgressView().controlSize(.small)
+        }
+    }
+}
+
+/// Store key: a fit box and a fill crop are different images and must never
+/// overwrite each other (compare's fit image used to displace a stream tile's
+/// fill crop under the same identifier).
+struct ReviewImageKey: Hashable {
+    let identifier: String
+    let fit: Bool
+}
+
 /// The app's shared image dictionary — one object, observed by every view it
-/// feeds. A write invalidates observers, which is exactly the granularity
-/// this app needs (few, small views).
+/// feeds. Bounded in cost (~256 MB) and count so a long scroll, prefetch and
+/// compare cannot grow memory without limit; evicted images are forgotten by
+/// the coordinator so a still-visible tile can ask again.
 @MainActor
 final class ReviewImagesStore: ObservableObject {
-    @Published private(set) var images: [String: NSImage] = [:]
+    @Published private(set) var images: [ReviewImageKey: NSImage] = [:]
+    /// Keys that have been waiting long enough to look like an iCloud fetch.
+    @Published private(set) var remoteWaitingKeys: Set<ReviewImageKey> = []
+    /// Keys whose load failed or timed out; the tile offers tap-to-retry.
+    @Published private(set) var failedKeys: Set<ReviewImageKey> = []
 
-    func image(for identifier: String) -> NSImage? {
-        images[identifier]
+    func markRemoteWaiting(_ identifier: String, fit: Bool) {
+        remoteWaitingKeys.insert(ReviewImageKey(identifier: identifier, fit: fit))
     }
 
-    func install(_ image: NSImage, for identifier: String) {
-        images[identifier] = image
+    func markFailed(_ identifier: String, fit: Bool) {
+        let key = ReviewImageKey(identifier: identifier, fit: fit)
+        remoteWaitingKeys.remove(key)
+        failedKeys.insert(key)
+    }
+
+    func clearLoadState(_ identifier: String, fit: Bool) {
+        let key = ReviewImageKey(identifier: identifier, fit: fit)
+        remoteWaitingKeys.remove(key)
+        failedKeys.remove(key)
+    }
+
+    private var order: [ReviewImageKey] = []
+    private var costs: [ReviewImageKey: Int] = [:]
+    private var totalCost = 0
+    private let costLimit = 256 * 1024 * 1024
+    private let countLimit = 600
+
+    func image(for identifier: String, fit: Bool) -> NSImage? {
+        images[ReviewImageKey(identifier: identifier, fit: fit)]
+    }
+
+    func install(_ image: NSImage, for identifier: String, fit: Bool) {
+        let key = ReviewImageKey(identifier: identifier, fit: fit)
+        if images[key] != nil {
+            remove(key, forgetCoordinator: false)
+        }
+        let cost = Self.cost(of: image)
+        remoteWaitingKeys.remove(key)
+        failedKeys.remove(key)
+        images[key] = image
+        order.append(key)
+        costs[key] = cost
+        totalCost += cost
+        while (totalCost > costLimit || order.count > countLimit), !order.isEmpty {
+            let oldest = order.removeFirst()
+            remove(oldest, forgetCoordinator: true)
+        }
+    }
+
+    private func remove(_ key: ReviewImageKey, forgetCoordinator: Bool) {
+        if images.removeValue(forKey: key) != nil {
+            totalCost -= costs.removeValue(forKey: key) ?? 0
+            order.removeAll { $0 == key }
+            if forgetCoordinator {
+                ThumbnailCoordinator.shared.forget(identifier: key.identifier, fit: key.fit)
+            }
+        }
+    }
+
+    private static func cost(of image: NSImage) -> Int {
+        if let rep = image.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+            return max(1, rep.pixelsWide * rep.pixelsHigh * 4)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
     }
 }
 
@@ -118,8 +225,14 @@ final class ThumbnailCoordinator {
     private var inFlight: [Key: CGFloat] = [:]
     /// The pixel size already delivered per key.
     private var delivered: [Key: CGFloat] = [:]
+    /// Generation per key so a timing task from an older request cannot mark
+    /// the current one waiting or failed.
+    private var generations: [Key: Int] = [:]
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
+
+    private let remoteWaitingDelay: UInt64 = 1_200_000_000
+    private let loadTimeout: UInt64 = 20_000_000_000
 
     func request(_ identifier: String, pixelSize: CGFloat,
                  fit: ThumbnailFit = .fill) {
@@ -132,15 +245,56 @@ final class ThumbnailCoordinator {
         }
         inFlight[key] = max(pixelSize, inFlight[key] ?? 0)
         let requested = inFlight[key]!
+        let generation = (generations[key] ?? 0) + 1
+        generations[key] = generation
+        destination?.clearLoadState(identifier, fit: fit == .fit)
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: self?.remoteWaitingDelay ?? 0)
+            guard let self, self.generations[key] == generation,
+                  self.delivered[key] == nil, self.inFlight[key] != nil else { return }
+            self.destination?.markRemoteWaiting(identifier, fit: fit == .fit)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: self?.loadTimeout ?? 0)
+            guard let self, self.generations[key] == generation,
+                  self.delivered[key] == nil else { return }
+            self.inFlight[key] = nil
+            self.destination?.markFailed(identifier, fit: fit == .fit)
+        }
+
         Task {
             let image = await ThumbnailStore.image(for: identifier,
                                                    pixelSize: requested,
                                                    fit: fit)
             if let image {
                 delivered[key] = requested
-                destination?.install(image, for: identifier)
+                destination?.install(image, for: identifier, fit: fit == .fit)
+            } else if generations[key] == generation {
+                // A terminal failure from PhotoKit: say so instead of parking
+                // the spinner forever.
+                destination?.markFailed(identifier, fit: fit == .fit)
             }
-            inFlight[key] = nil
+            if generations[key] == generation {
+                inFlight[key] = nil
+            }
         }
+    }
+
+    /// Tap-to-retry after a failure or timeout: drop what we knew and ask
+    /// again; a late-arriving original image still lands through `install`.
+    func retry(_ identifier: String, pixelSize: CGFloat, fit: ThumbnailFit = .fill) {
+        let key = Key(identifier: identifier, fill: fit == .fill)
+        delivered.removeValue(forKey: key)
+        inFlight.removeValue(forKey: key)
+        generations[key] = (generations[key] ?? 0) + 1
+        destination?.clearLoadState(identifier, fit: fit == .fit)
+        request(identifier, pixelSize: pixelSize, fit: fit)
+    }
+
+    /// The bounded store evicted this image; forget the delivery so a visible
+    /// tile's next request actually reloads it.
+    func forget(identifier: String, fit: Bool) {
+        delivered.removeValue(forKey: Key(identifier: identifier, fill: !fit))
     }
 }

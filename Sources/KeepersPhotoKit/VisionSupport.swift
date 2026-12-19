@@ -66,6 +66,25 @@ public enum ThumbnailStore {
                     fit: contentMode == .aspectFill ? .fill : .fit)
     }
 
+    private static let demoLock = NSLock()
+    private static var demoProvider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
+
+    /// Demo mode (`--demo` launch flag) swaps in generated artwork so the app
+    /// can be exercised and screenshotted without touching a real library.
+    public static func installDemoImageProvider(
+        _ provider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
+    ) {
+        demoLock.lock()
+        demoProvider = provider
+        demoLock.unlock()
+    }
+
+    private static func currentDemoProvider() -> ((String, CGFloat, ThumbnailFit) -> NSImage?)? {
+        demoLock.lock()
+        defer { demoLock.unlock() }
+        return demoProvider
+    }
+
     public static func image(
         for identifier: String,
         pixelSize: CGFloat = 240,
@@ -81,6 +100,11 @@ public enum ThumbnailStore {
         if let cached = cache.object(forKey: cacheKey),
            max(cached.size.width, cached.size.height) >= pixelSize * 0.9 {
             return cached
+        }
+        if let provider = currentDemoProvider(),
+           let demoImage = provider(identifier, pixelSize, fit) {
+            cache.setObject(demoImage, forKey: cacheKey, cost: Self.cost(of: demoImage))
+            return demoImage
         }
         guard let asset = fetchAsset(identifier) else { return nil }
         return await withCheckedContinuation { continuation in

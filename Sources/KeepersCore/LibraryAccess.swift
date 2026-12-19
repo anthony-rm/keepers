@@ -29,3 +29,11 @@ public protocol LibraryChangeTokens: Sendable {
     func captureToken() -> String?
     func isUnchanged(since token: String?) -> Bool
 }
+
+/// Live "Photos changed while the review is open" signal, kept behind a seam
+/// so tests can simulate an external change. Implemented in `KeepersPhotoKit`
+/// with `PHPhotoLibraryChangeObserver`; the handler may arrive on any thread.
+public protocol LibraryChangeObserving: Sendable {
+    func startObserving(_ handler: @escaping @Sendable () -> Void)
+    func stopObserving()
+}

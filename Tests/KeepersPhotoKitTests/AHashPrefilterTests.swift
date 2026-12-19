@@ -57,6 +57,12 @@ struct AHashPrefilterTests {
                     [(0, 1), (1, 2)])
     }
 
+    @Test func cancellationStopsPairing() {
+        let many = (0..<200).map { _ in UInt64(0b1010) }
+        #expect(AHashPrefilter.pairs(hashes: many, maxHamming: 6,
+                                     isCancelled: { true }).isEmpty)
+    }
+
     @Test func fewerThanTwoItemsMeansNoPairs() {
         expectPairs(AHashPrefilter.pairs(hashes: [], maxHamming: 6), [])
         expectPairs(AHashPrefilter.pairs(hashes: [0x1], maxHamming: 6), [])

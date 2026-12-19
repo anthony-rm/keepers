@@ -6,8 +6,8 @@ import Foundation
 /// a rescan (it hashes the earliest members' identity), while `groupId` is a
 /// display-order artifact of one scan — the session fingerprint keys on
 /// `groupKey` for exactly that reason.
-public struct Group: Hashable, Sendable, Identifiable {
-    public enum Kind: String, Hashable, Sendable {
+public struct Group: Hashable, Sendable, Identifiable, Codable {
+    public enum Kind: String, Hashable, Sendable, Codable {
         case tight
         case loose
         /// Time-free screenshot duplicates (only when `clusterScreenshots` is
@@ -20,7 +20,7 @@ public struct Group: Hashable, Sendable, Identifiable {
         case lookalike
     }
 
-    public enum Confidence: String, Hashable, Sendable, CaseIterable {
+    public enum Confidence: String, Hashable, Sendable, CaseIterable, Codable {
         case high
         case medium
         case low
@@ -62,7 +62,7 @@ public struct Group: Hashable, Sendable, Identifiable {
 
 /// The corroborating evidence behind one group. Optional fields are genuine
 /// "unknown", never "false": no GPS on the assets is not evidence of distance.
-public struct GroupSignals: Hashable, Sendable {
+public struct GroupSignals: Hashable, Sendable, Codable {
     public var timeSpanSeconds: Double
     public var maxGapSeconds: Double
     public var gpsClose: Bool?

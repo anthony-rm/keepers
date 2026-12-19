@@ -105,22 +105,44 @@ struct KeepersFlowTests {
         let (flow, _, _) = makeFlow(assets: [favorite, photo("b", at: 3)])
         await flow.requestAccessThenScan()
 
-        // First press: mark + override together, so the plan accepts it.
+        // First press: explains the protection and asks for a deliberate
+        // second press; nothing is marked or unlocked yet.
+        flow.handleTileTap("fav")
+        #expect(!flow.isMarked("fav"))
+        #expect(flow.isAwaitingUnlockConfirmation("fav"))
+        #expect(!flow.hasAnyUnlock("fav"))
+        #expect(flow.announcement?.text.contains("Press again") == true)
+
+        // Second press: the explicit unlock + mark together.
         flow.handleTileTap("fav")
         #expect(flow.isMarked("fav"))
         #expect(flow.hasOverride("fav", .protect))
+        #expect(!flow.isAwaitingUnlockConfirmation("fav"))
         #expect(flow.currentPlan().ok, "a protected photo with its unlock must not block the plan")
 
-        // Second press: plain unmark, and the unlock goes with it (undo path).
+        // Undo removes both the mark and the unlock.
         flow.undoLast()
         #expect(!flow.isMarked("fav"))
         #expect(!flow.hasAnyUnlock("fav"))
+    }
+
+    @Test func explicitAllowDeletionActionConfirmsInOneStep() async {
+        let (flow, _, _) = makeFlow(assets: [
+            photo("fav", at: 0) { $0.isFavorite = true }, photo("b", at: 3),
+        ])
+        await flow.requestAccessThenScan()
+        flow.allowDeletion("fav")
+        #expect(flow.isMarked("fav"))
+        #expect(flow.hasOverride("fav", .protect))
+        #expect(flow.currentPlan().ok)
     }
 
     @Test func videoNeedsTheVideoOverrideNotProtect() async {
         let video = photo("vid", at: 0) { $0.isVideo = true }
         let (flow, _, _) = makeFlow(assets: [video, photo("b", at: 3)])
         await flow.requestAccessThenScan()
+        flow.handleTileTap("vid")
+        #expect(!flow.isMarked("vid"))
         flow.handleTileTap("vid")
         #expect(flow.hasOverride("vid", .video))
         #expect(!flow.hasOverride("vid", .protect))
@@ -311,29 +333,26 @@ struct KeepersFlowTests {
         flow.handleTileTap("a-b")
 
         await flow.commit()
-        guard case .done(let outcome) = flow.phase else {
-            Issue.record("commit did not finish")
-            return
-        }
-        #expect(outcome.movedCount == 1)
+        #expect(flow.phase == .review, "a commit stays on the review stream")
+        #expect(!flow.isCommitting)
+        #expect(flow.commitStatus?.message == "Moved 1 photo to Recently Deleted.")
         #expect(flow.groups.count == 1, "the emptied group must disappear, not linger as one photo")
         #expect(flow.groups[0].assetIdentifiers == ["b-a", "b-b"])
         #expect(!flow.isMarked("a-b"))
-        #expect(flow.hasMoreToReview)
     }
 
-    @Test func commitBlocksWhenThePlanIsInvalid() async {
+    @Test func commitNoOpsWhenThePlanIsNotCommittable() async {
         let (flow, _, _) = makeFlow(assets: [
             photo("a", at: 0), photo("b", at: 3), photo("c", at: 6),
         ])
         await flow.requestAccessThenScan()
         for id in ["a", "b", "c"] { flow.handleTileTap(id) }
+        #expect(!flow.canCommit)
         await flow.commit()
-        guard case .done(let outcome) = flow.phase else {
-            Issue.record("commit did not finish")
-            return
-        }
-        #expect(outcome.movedCount == 0)
+        #expect(flow.phase == .review)
+        #expect(!flow.isCommitting)
+        #expect(flow.commitStatus == nil, "a disabled commit is a silent no-op")
+        #expect(flow.groups.count == 1)
     }
 
     @Test func scanFailureIsReportedOnOnboarding() async {

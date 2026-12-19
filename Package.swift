@@ -15,6 +15,7 @@ import PackageDescription
 // macOS 13 (Ventura) minimum — Decision 2; persistent change tokens need it.
 let package = Package(
     name: "Keepers",
+    defaultLocalization: "en",
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "KeepersCore", targets: ["KeepersCore"]),
@@ -23,10 +24,15 @@ let package = Package(
     ],
     targets: [
         .target(name: "KeepersCore"),
-        .target(name: "KeepersPhotoKit", dependencies: ["KeepersCore"]),
+        .target(
+            name: "KeepersPhotoKit",
+            dependencies: ["KeepersCore"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
         .executableTarget(
             name: "KeepersApp",
-            dependencies: ["KeepersCore", "KeepersPhotoKit"]
+            dependencies: ["KeepersCore", "KeepersPhotoKit"],
+            resources: [.process("Resources")]
         ),
         .testTarget(name: "KeepersCoreTests", dependencies: ["KeepersCore"]),
         .testTarget(name: "KeepersPhotoKitTests", dependencies: ["KeepersPhotoKit"]),

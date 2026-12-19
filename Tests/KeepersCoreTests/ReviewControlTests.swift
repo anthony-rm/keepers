@@ -185,8 +185,8 @@ struct ReviewControlTests {
         flow.undoLast()
         #expect(flow.isMarked("x-b"), "undo must not run against changing groups")
         await flow.commit()
-        #expect(flow.phase != .done(CommitOutcome(movedCount: 0, skipped: [:], error: nil)),
-                "commit must wait out a pending regroup")
+        #expect(flow.commitStatus == nil, "commit must wait out a pending regroup")
+        #expect(flow.phase == .review)
 
         flow.setReclusterPendingForTests(false)
         #expect(flow.canCommit)
