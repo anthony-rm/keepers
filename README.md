@@ -65,6 +65,30 @@ Keepers takes the opposite stance:
 
 ## Install
 
+### Download the app (unsigned, ad-hoc signed)
+
+[Download the latest release](https://github.com/anthony-rm/keepers/releases/latest) — a universal build for Apple Silicon and Intel, for macOS 13 Ventura or later.
+
+Keepers is free and open source, and the downloadable build is **not notarized by Apple** (there is no paid Developer ID certificate). macOS Gatekeeper will therefore warn the first time you open it. Only download Keepers from this repository's Releases page.
+
+1. Download `Keepers-<version>.zip` and unzip it.
+2. Move `Keepers.app` to your Applications folder.
+3. First launch:
+   - **macOS 15 Sequoia or later:** double-click Keepers, dismiss the warning, then open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway**, authenticate, and click **Open Anyway** again.
+   - **macOS 13–14:** Control-click (or right-click) `Keepers.app` → **Open** → **Open**.
+   - **Terminal alternative** (removes or clears the download quarantine flag, works on all versions):
+
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/Keepers.app
+     open /Applications/Keepers.app
+     ```
+
+     If macOS says Keepers "is damaged and can't be opened", this is the quarantine flag talking — run the `xattr` command above, do not move the app to the Trash. Never disable Gatekeeper globally.
+   - The release notes include the zip's SHA-256 checksum; verify your download with `shasum -a 256 Keepers-<version>.zip`.
+4. On first launch, give Keepers access to your photo library when macOS asks. Keepers reads through PhotoKit; Photos performs any deletion. If something feels wrong, marked photos are in **Recently Deleted** in Photos for 30 days.
+
+### Build from source
+
 **Requirements:** macOS 13 Ventura or later, and the Xcode Command Line Tools (`xcode-select --install`). No Xcode app needed, no Apple Developer account, no payment.
 
 ```bash
@@ -73,9 +97,7 @@ cd keepers
 ./scripts/build_swift_app.sh --launch
 ```
 
-That builds `dist/Keepers.app` and opens it. The app is ad-hoc signed by the script — the script *is* the distribution format; there is no DMG, notarization, or Developer ID by design. Share the repo, not the binary.
-
-On first launch, give Keepers access to your photo library when macOS asks. Keepers reads through PhotoKit; Photos performs any deletion. If something feels wrong, marked photos are in **Recently Deleted** in Photos for 30 days.
+That builds a universal `dist/Keepers.app` (Apple Silicon + Intel) and opens it; the script ad-hoc signs it and needs no Apple Developer account.
 
 Want to see it without touching your library?
 

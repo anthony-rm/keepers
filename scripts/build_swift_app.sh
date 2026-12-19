@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build Keepers.app from the Swift package.
 #
-# Pipeline: swift build -c release, assemble the .app
+# Pipeline: universal release build (arm64 + x86_64), assemble the .app
 # by hand (executable + Info.plist + icon), ad-hoc codesign. No Developer ID,
-# no notarization, permanently — this script *is* the distribution format.
+# no notarization, permanently.
 #
 # Usage: scripts/build_swift_app.sh [--launch]
 #   --launch: open the built app after a successful build (smoke test).
@@ -12,7 +12,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PKG_DIR="${ROOT_DIR}"
-BUILD_DIR="${PKG_DIR}/.build/release"
+SWIFT_BUILD_FLAGS=(-c release --arch arm64 --arch x86_64)
+BUILD_DIR="$(cd "${PKG_DIR}" && swift build "${SWIFT_BUILD_FLAGS[@]}" --show-bin-path)"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_PATH="${DIST_DIR}/Keepers.app"
 ICON="${DIST_DIR}/AppIcon.icns"
@@ -27,7 +28,7 @@ trap 'rm -f "${log}"' EXIT
 
 build_ok=0
 for attempt in 1 2 3; do
-  if ( cd "${PKG_DIR}" && swift build -c release ) >"${log}" 2>&1; then
+  if ( cd "${PKG_DIR}" && swift build "${SWIFT_BUILD_FLAGS[@]}" ) >"${log}" 2>&1; then
     build_ok=1
     break
   fi
@@ -50,6 +51,7 @@ mkdir -p "${APP_PATH}/Contents/MacOS" "${APP_PATH}/Contents/Resources"
 
 cp "${BINARY}" "${APP_PATH}/Contents/MacOS/Keepers"
 BIN_SIZE="$(du -h "${APP_PATH}/Contents/MacOS/Keepers" | cut -f1)"
+ARCHS="$(lipo -archs "${APP_PATH}/Contents/MacOS/Keepers")"
 
 # --- icon ---------------------------------------------------------------------
 # The .icns is generated, not committed: scripts/make_app_icon.sh is its
@@ -134,4 +136,4 @@ if [ "${1:-}" = "--launch" ]; then
   echo "Smoke test: app is running."
 fi
 
-echo "Built ${APP_PATH} (binary: ${BIN_SIZE}, ad-hoc signed)."
+echo "Built ${APP_PATH} (${ARCHS}, ${BIN_SIZE}, ad-hoc signed)."
