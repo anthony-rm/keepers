@@ -10,16 +10,21 @@ public struct GroupingCacheEntry: Codable, Sendable {
     public var assets: [AssetSnapshot]
     public var result: GroupingResult
     public var savedAt: Date
+    /// The album the result was scoped to; nil means the whole library.
+    /// Optional so caches written before album scoping still decode.
+    public var albumID: String?
 
     public init(engineVersion: String, libraryChangeToken: String,
                 settings: GroupingSettings, assets: [AssetSnapshot],
-                result: GroupingResult, savedAt: Date = Date()) {
+                result: GroupingResult, savedAt: Date = Date(),
+                albumID: String? = nil) {
         self.engineVersion = engineVersion
         self.libraryChangeToken = libraryChangeToken
         self.settings = settings
         self.assets = assets
         self.result = result
         self.savedAt = savedAt
+        self.albumID = albumID
     }
 }
 

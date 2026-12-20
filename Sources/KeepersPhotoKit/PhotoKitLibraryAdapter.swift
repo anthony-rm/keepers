@@ -14,7 +14,7 @@ import Photos
 /// assumes it was granted. Reading without authorization yields an empty
 /// fetch, never a crash.
 public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeTokens,
-                                           @unchecked Sendable {
+                                           AlbumListing, @unchecked Sendable {
     public init() {}
 
     // MARK: - LibraryAccess (the flow's authorization seam)
@@ -135,6 +135,48 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
     public static func requestAuthorization() async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         return status == .authorized || status == .limited
+    }
+
+    // MARK: - AlbumListing (review scoping)
+
+    /// Non-empty user albums and smart albums, by title. The all-photos smart
+    /// album is the unscoped library, so it is never offered as a scope.
+    public func albums() async -> [PhotoAlbum] {
+        var list: [PhotoAlbum] = []
+        let userAlbums = PHAssetCollection.fetchAssetCollections(
+            with: .album, subtype: .any, options: nil
+        )
+        userAlbums.enumerateObjects { collection, _, _ in
+            guard let title = collection.localizedTitle, !title.isEmpty else { return }
+            guard PHAsset.fetchAssets(in: collection, options: Self.fetchOptions()).count > 0 else { return }
+            list.append(PhotoAlbum(id: collection.localIdentifier, title: title))
+        }
+        let smartAlbums = PHAssetCollection.fetchAssetCollections(
+            with: .smartAlbum, subtype: .any, options: nil
+        )
+        smartAlbums.enumerateObjects { collection, _, _ in
+            guard collection.assetCollectionSubtype != .smartAlbumUserLibrary,
+                  let title = collection.localizedTitle, !title.isEmpty else { return }
+            guard PHAsset.fetchAssets(in: collection, options: Self.fetchOptions()).count > 0 else { return }
+            list.append(PhotoAlbum(id: collection.localIdentifier, title: title))
+        }
+        return list.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    public func assetIdentifiers(in albumID: String) async -> Set<String> {
+        let collections = PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [albumID], options: nil
+        )
+        guard let collection = collections.firstObject else { return [] }
+        let assets = PHAsset.fetchAssets(in: collection, options: Self.fetchOptions())
+        var identifiers = Set<String>()
+        identifiers.reserveCapacity(assets.count)
+        assets.enumerateObjects { asset, _, _ in
+            identifiers.insert(asset.localIdentifier)
+        }
+        return identifiers
     }
 
     // MARK: - Mapping

@@ -7,17 +7,23 @@ public struct DeletionLogEntry: Codable, Sendable, Equatable {
     /// identifier → plain-words reason it did not move.
     public var skipped: [String: String]
     public var sensitivity: String
+    /// identifier → bytes the asset occupied, read before it moved. Absent on
+    /// entries written before sizes were recorded, and whenever the library
+    /// could not report a size for a moved asset.
+    public var sizes: [String: Int64]?
 
     public init(
         committedAt: Date = Date(),
         deleted: [String],
         skipped: [String: String] = [:],
-        sensitivity: String = "normal"
+        sensitivity: String = "normal",
+        sizes: [String: Int64]? = nil
     ) {
         self.committedAt = committedAt
         self.deleted = deleted
         self.skipped = skipped
         self.sensitivity = sensitivity
+        self.sizes = sizes
     }
 
     /// Human phrases for the outcome card. No codes, no jargon — the UX
@@ -114,6 +120,14 @@ public struct CommitOutcome: Sendable, Equatable {
     }
 }
 
+/// Best-effort byte sizes for assets about to move, looked up before the
+/// delete because the library stops reporting them afterwards. PhotoKit has
+/// no public size API on macOS, so the real implementation lives beside the
+/// PhotoKit adapter and the engine only sees this seam.
+public protocol AssetSizeProviding: Sendable {
+    func sizes(for identifiers: [String]) async -> [String: Int64]
+}
+
 /// The commit flow, orchestrated: plan → live re-check → delete → log.
 ///
 /// Order matters and is deliberate:
@@ -132,17 +146,20 @@ public struct Committer: Sendable {
     public var checker: LiveStateChecker
     public var log: DeletionLog
     public var sensitivity: String
+    public var sizeProvider: AssetSizeProviding?
 
     public init(
         loader: LibraryLoader,
         checker: LiveStateChecker = LiveStateChecker(),
         log: DeletionLog,
-        sensitivity: String = "normal"
+        sensitivity: String = "normal",
+        sizeProvider: AssetSizeProviding? = nil
     ) {
         self.loader = loader
         self.checker = checker
         self.log = log
         self.sensitivity = sensitivity
+        self.sizeProvider = sizeProvider
     }
 
     /// Run one commit. Nothing is deleted unless the live re-check passed for
@@ -169,16 +186,22 @@ public struct Committer: Sendable {
                                  error: localized("some photos are protected now"))
         }
 
+        // Sizes are read while the assets still exist: after the move the
+        // library reports nothing for them.
+        let sizes = await sizeProvider?.sizes(for: allowed) ?? [:]
         let outcome = try await loader.delete(allowed)
         var skipped = outcome.failed
         for identifier in allowed where !outcome.deleted.contains(identifier) {
             skipped[identifier] = skipped[identifier] ?? "unverified"
         }
+        let deleted = Set(outcome.deleted)
+        let deletedSizes = sizes.filter { deleted.contains($0.key) && $0.value > 0 }
 
         let entry = DeletionLogEntry(
             deleted: outcome.deleted,
             skipped: skipped,
-            sensitivity: sensitivity
+            sensitivity: sensitivity,
+            sizes: deletedSizes.isEmpty ? nil : deletedSizes
         )
         try log.append(entry)
 

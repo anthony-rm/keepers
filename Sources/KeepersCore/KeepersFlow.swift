@@ -6,17 +6,23 @@ public struct CommitStatus: Equatable, Sendable {
     public var message: String
     public var detail: String?
     public var isError: Bool
+    /// How many photos this commit moved. Drives the "Open Photos" recovery
+    /// link beside the status line; zero for refusals and failures.
+    public var movedCount: Int
 
-    public init(message: String, detail: String? = nil, isError: Bool = false) {
+    public init(message: String, detail: String? = nil, isError: Bool = false,
+                movedCount: Int = 0) {
         self.message = message
         self.detail = detail
         self.isError = isError
+        self.movedCount = movedCount
     }
 
     public init(outcome: CommitOutcome) {
         let phrases = Set(DeletionLogEntry(deleted: [], skipped: outcome.skipped)
             .skippedPhrases.values).sorted()
         detail = phrases.isEmpty ? nil : localized("Not moved: %@", phrases.joined(separator: ", "))
+        movedCount = outcome.movedAny ? outcome.movedCount : 0
         if outcome.movedAny {
             let n = outcome.movedCount
             message = n == 1
@@ -31,6 +37,9 @@ public struct CommitStatus: Equatable, Sendable {
             isError = false
         }
     }
+
+    /// True when the status line should offer a way back to Photos.
+    public var offersOpenInPhotos: Bool { movedCount > 0 && !isError }
 
     /// The single quiet line the bar renders.
     public var line: String {
@@ -202,6 +211,14 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var lookalikesEnabled = false
     @Published public private(set) var restoreNotice: RestoreNotice?
 
+    /// Albums the review can be narrowed to. Empty when the library exposes
+    /// no albums or no album lister was injected.
+    @Published public private(set) var albums: [PhotoAlbum] = []
+    /// The album the review is narrowed to; nil reviews the whole library.
+    @Published public private(set) var selectedAlbumID: String?
+    /// Narrow the stream to groups that contain a burst cluster.
+    @Published public var showBurstsOnly = false
+
     /// The group whose fullscreen compare sheet is open, and which member is
     /// showing. Lives on the model — not `@State` — because this CLT cannot
     /// expand SwiftUI's State macro (no plugin dylib in the CLT).
@@ -257,10 +274,18 @@ public final class KeepersFlow: ObservableObject {
     /// the in-app history sheet.
     @Published public private(set) var historyEntries: [DeletionLogEntry] = []
     @Published public var historyPresented = false
+    /// Running totals across the deletion log, shown by the progress sheet.
+    @Published public private(set) var stats: DeletionStats = .empty
+    @Published public var statsPresented = false
 
     /// Compare's flicker overlay: cross-fade the focused photo with its
     /// neighbour so near-duplicate differences pop. Purely presentation.
     @Published public var compareFlickerEnabled = false
+    /// Compare's overlay: hold the focused photo and its neighbour blended
+    /// half-and-half so small differences stand out without animation.
+    @Published public var compareOverlayEnabled = false
+    /// Compare's motion: play the focused Live Photo's motion while enabled.
+    @Published public var compareMotionEnabled = false
     /// Compare limited to the largest burst cluster in the group (burst-linked
     /// photos only); still user-decided, never auto-ranked.
     @Published public var compareShowsBurstOnly = false
@@ -364,6 +389,11 @@ public final class KeepersFlow: ObservableObject {
     private let committerFactory: (LibraryLoader, String) -> Committer
     private let libraryOpener: ExternalLibraryOpening
     private let historyLog: DeletionLog
+    /// Album scoping seam; nil means the album picker never appears.
+    private let albumLister: AlbumListing?
+    /// The order a fresh scan lands in. Starts as the persisted preference and
+    /// follows any settled choice so a Close Library / rescan keeps it.
+    private var preferredGroupOrder: GroupOrderMode
     /// Suppresses the stale-session banner for the scan right after an
     /// explicit File > Open Library… switch: a different library is not "your
     /// library changed" mid-review, it is the library you asked for.
@@ -434,6 +464,10 @@ public final class KeepersFlow: ObservableObject {
         changeObserver: LibraryChangeObserving? = nil,
         libraryOpener: ExternalLibraryOpening = UnavailableLibraryOpener(),
         historyLog: DeletionLog? = nil,
+        albumLister: AlbumListing? = nil,
+        preferredAlbumID: String? = nil,
+        preferredGroupOrder: GroupOrderMode = .newest,
+        preferredBurstsOnly: Bool = false,
         committerFactory: @escaping (LibraryLoader, String) -> Committer = {
             Committer(loader: $0, log: DeletionLog.defaultLog(), sensitivity: $1)
         }
@@ -447,6 +481,8 @@ public final class KeepersFlow: ObservableObject {
         self.comparer = comparer
         self.prefilter = prefilter
         self.libraryOpener = libraryOpener
+        self.albumLister = albumLister
+        self.preferredGroupOrder = preferredGroupOrder
         self.historyLog = historyLog ?? DeletionLog(
             fileURL: store.fileURL.deletingLastPathComponent()
                 .appendingPathComponent("DeletionLog.json")
@@ -456,7 +492,11 @@ public final class KeepersFlow: ObservableObject {
         self.screenshotsEnabled = preferredScreenshots
         self.lookalikesEnabled = preferredLookalikes
         self.showOnlyUnfinished = preferredOnlyUnfinished
+        self.showBurstsOnly = preferredBurstsOnly
+        self.selectedAlbumID = preferredAlbumID
+        self.groupOrder = preferredGroupOrder
         self.preferredFocusedIdentifier = preferredFocusedIdentifier
+        self.stats = DeletionStats(entries: self.historyLog.recentEntries())
         self.committerFactory = committerFactory
         if let changeObserver {
             changeObserver.startObserving { [weak self] in
@@ -579,6 +619,13 @@ public final class KeepersFlow: ObservableObject {
 
         do {
             let settings = currentSettings
+            if let albumLister {
+                albums = await albumLister.albums()
+                if let selected = selectedAlbumID,
+                   !albums.contains(where: { $0.id == selected }) {
+                    selectedAlbumID = nil
+                }
+            }
             // A valid grouping cache is a fast path: unchanged library token,
             // same settings, same engine → skip enumeration and clustering,
             // restore decisions and re-check the token once the review paints.
@@ -586,6 +633,7 @@ public final class KeepersFlow: ObservableObject {
                let entry = try? cache?.load(),
                entry.engineVersion == Self.groupingEngineVersion,
                entry.settings == settings,
+               entry.albumID == selectedAlbumID,
                tokens.isUnchanged(since: entry.libraryChangeToken) {
                 applyScanResult(assets: entry.assets, result: entry.result,
                                 settings: settings, anchor: anchor,
@@ -601,11 +649,13 @@ public final class KeepersFlow: ObservableObject {
             // re-enumeration.
             let token = tokens.captureToken()
             if loadedAssets == nil || token != loadedAssetsToken {
-                let assets = try await loader.loadAll()
-                loadedAssets = assets
+                let loaded = try await loader.loadAll()
+                loadedAssets = loaded
                 loadedAssetsToken = token
             }
-            guard let assets = loadedAssets else { return }
+            guard let libraryAssets = loadedAssets else { return }
+            let assets = await scopedAssets(libraryAssets)
+            guard generation == scanGeneration else { return }
             if !silent { scanLabel = localized("Finding similar photos") }
 
             let effectiveComparer = comparer
@@ -756,8 +806,8 @@ public final class KeepersFlow: ObservableObject {
                                  settings: GroupingSettings, anchor: ScanAnchor,
                                  reviewOnScreen: Bool, silent: Bool, token: String?,
                                  deferRestore: Bool = false) {
-        loadedAssets = assets
-        loadedAssetsToken = token
+        // Never cache the scoped snapshot as the loaded library: the full
+        // enumeration lives in `loadedAssets`, and scoping happens per scan.
         assetsByIdentifier = Dictionary(uniqueKeysWithValues:
             assets.map { ($0.localIdentifier, $0) })
         groups = result.groups
@@ -779,9 +829,10 @@ public final class KeepersFlow: ObservableObject {
         }
         undoStack = []
         redoStack = []
-        // A rescan returns to newest-first; reviewed memory sinks again
-        // because this is a stable ordering moment.
-        groupOrder = .newest
+        // A rescan returns to the preferred order (Newest unless the user
+        // settled on another one); reviewed memory sinks again because this
+        // is a stable ordering moment.
+        groupOrder = preferredGroupOrder
         shuffleSeed = nil
         pendingUnlockIdentifier = nil
         seenGroupKeys = []
@@ -814,7 +865,8 @@ public final class KeepersFlow: ObservableObject {
             libraryChangeToken: token,
             settings: settings,
             assets: assets,
-            result: result
+            result: result,
+            albumID: selectedAlbumID
         )
         try? cache.save(entry)
     }
@@ -893,6 +945,33 @@ public final class KeepersFlow: ObservableObject {
         guard authorization == .granted, !isCommitting else { return }
         lookalikesEnabled.toggle()
         await scan(silent: true)
+    }
+
+    /// The assets the review is about: the whole library, or just the members
+    /// of the chosen album. Membership is re-read every scan so an album
+    /// edited in Photos is honored without a rescan.
+    private func scopedAssets(_ assets: [AssetSnapshot]) async -> [AssetSnapshot] {
+        guard let albumID = selectedAlbumID, let albumLister else { return assets }
+        let members = await albumLister.assetIdentifiers(in: albumID)
+        return assets.filter { members.contains($0.localIdentifier) }
+    }
+
+    /// File > review-bar album picker: narrow (or widen) the scan to one album.
+    /// Runs as a silent re-cluster over the already-loaded library.
+    public func setAlbum(_ albumID: String?) async {
+        guard authorization == .granted, phase == .review,
+              !isCommitting, !reclusterPending, !passesPending else { return }
+        guard albumID != selectedAlbumID else { return }
+        clearCommitStatus()
+        selectedAlbumID = albumID
+        await scan(silent: true)
+    }
+
+    /// The chosen album's title, for the picker; nil when reviewing the whole
+    /// library (or the album vanished).
+    public var selectedAlbumTitle: String? {
+        guard let selectedAlbumID else { return nil }
+        return albums.first { $0.id == selectedAlbumID }?.title
     }
 
     /// The "Refresh Scan" menu action: a genuine re-enumeration, not the
@@ -1630,8 +1709,26 @@ public final class KeepersFlow: ObservableObject {
     public var visibleGroups: [Group] {
         let ordered = orderedGroups(order: groupOrder, seed: shuffleSeed,
                                     reviewed: appliedReviewedKeys)
-        guard showOnlyUnfinished else { return ordered }
-        return ordered.filter { !$0.assetIdentifiers.allSatisfy(isMarked) }
+        var result = ordered
+        if showOnlyUnfinished {
+            result = result.filter { !$0.assetIdentifiers.allSatisfy(isMarked) }
+        }
+        if showBurstsOnly {
+            result = result.filter(groupHasBurst)
+        }
+        return result
+    }
+
+    /// True when at least two members of the group share a burst identifier —
+    /// the same cluster compare's "Burst Only" narrows to.
+    public func groupHasBurst(_ group: Group) -> Bool {
+        var counts: [String: Int] = [:]
+        for identifier in group.assetIdentifiers {
+            guard let burst = assetsByIdentifier[identifier]?.burstIdentifier else { continue }
+            counts[burst, default: 0] += 1
+            if counts[burst] == 2 { return true }
+        }
+        return false
     }
 
     private func orderedGroups(order: GroupOrderMode, seed: UInt64?,
@@ -1704,6 +1801,7 @@ public final class KeepersFlow: ObservableObject {
         applyOrderSnapshot()
         let previous = visibleGroups.map(\.groupKey)
         groupOrder = order
+        if order != .shuffled { preferredGroupOrder = order }
         if order == .shuffled {
             var newSeed = UInt64.random(in: .min ... .max)
             if groups.count > 1 {
@@ -1877,6 +1975,9 @@ public final class KeepersFlow: ObservableObject {
         compareGroup = nil
         compareShowsBurstOnly = false
         compareIndex = 0
+        compareFlickerEnabled = false
+        compareOverlayEnabled = false
+        compareMotionEnabled = false
     }
 
     /// A click inside the side-by-side grid: select that member and toggle its
@@ -1985,6 +2086,20 @@ public final class KeepersFlow: ObservableObject {
         historyPresented = false
     }
 
+    /// Recompute the progress totals from the deletion log.
+    public func loadStats() {
+        stats = DeletionStats(entries: historyLog.recentEntries())
+    }
+
+    public func showStats() {
+        loadStats()
+        statsPresented = true
+    }
+
+    public func dismissStats() {
+        statsPresented = false
+    }
+
     /// Compare's visible members: the whole group, or the dominant burst
     /// cluster when the user narrowed to a burst.
     public var compareMembers: [String] {
@@ -2037,6 +2152,7 @@ public final class KeepersFlow: ObservableObject {
     public func toggleCompareFlicker() {
         guard compareGroup != nil, compareMembers.count >= 2 else { return }
         compareFlickerEnabled.toggle()
+        if compareFlickerEnabled { compareOverlayEnabled = false }
         announce(compareFlickerEnabled ? "Flicker on" : "Flicker off")
     }
 
@@ -2046,6 +2162,37 @@ public final class KeepersFlow: ObservableObject {
         guard compareFlickerEnabled, members.count >= 2,
               members.indices.contains(compareIndex) else { return nil }
         return members[(compareIndex + 1) % members.count]
+    }
+
+    /// Compare's overlay: the focused photo and its neighbour held blended
+    /// half-and-half. Same reference as flicker, without animation.
+    public func toggleCompareOverlay() {
+        guard compareGroup != nil, compareMembers.count >= 2 else { return }
+        compareOverlayEnabled.toggle()
+        if compareOverlayEnabled { compareFlickerEnabled = false }
+        announce(compareOverlayEnabled ? "Overlay on" : "Overlay off")
+    }
+
+    /// The photo blended behind the focused one (next member, wrapping).
+    public var compareOverlayReference: String? {
+        let members = compareMembers
+        guard compareOverlayEnabled, members.count >= 2,
+              members.indices.contains(compareIndex) else { return nil }
+        return members[(compareIndex + 1) % members.count]
+    }
+
+    /// True when the compare group has at least one Live Photo whose motion
+    /// can be played.
+    public var compareHasLivePhoto: Bool {
+        guard compareGroup != nil else { return false }
+        return compareMembers.contains { assetsByIdentifier[$0]?.isLive == true }
+    }
+
+    /// Compare's motion: play Live Photo motion on the focused cell.
+    public func toggleCompareMotion() {
+        guard compareGroup != nil, compareHasLivePhoto else { return }
+        compareMotionEnabled.toggle()
+        announce(compareMotionEnabled ? "Motion on" : "Motion off")
     }
 
     /// Number key 1–9 in compare: keep the Nth visible member only. In Burst
@@ -2081,6 +2228,7 @@ public final class KeepersFlow: ObservableObject {
             if outcome.moved.isEmpty { expectingOwnLibraryChange = false }
             applyCommitOutcome(outcome)
             commitStatus = CommitStatus(outcome: outcome)
+            loadStats()
         } catch {
             expectingOwnLibraryChange = false
             commitStatus = CommitStatus(message: localized("could not reach your photo library"),
@@ -2160,7 +2308,7 @@ public final class KeepersFlow: ObservableObject {
         clearFocus()
         compareGroup = nil
         compareIndex = 0
-        groupOrder = .newest
+        groupOrder = preferredGroupOrder
         shuffleSeed = nil
         pendingUnlockIdentifier = nil
         preferredFocusedIdentifier = nil
@@ -2172,10 +2320,13 @@ public final class KeepersFlow: ObservableObject {
         scrollRequest = nil
         commitStatus = nil
         compareFlickerEnabled = false
+        compareOverlayEnabled = false
+        compareMotionEnabled = false
         compareShowsBurstOnly = false
         openingLibraryName = nil
         libraryOpenError = nil
         historyPresented = false
+        statsPresented = false
         resetLayoutTracking()
         scanGeneration += 1
         scanCancellation?.cancel()
