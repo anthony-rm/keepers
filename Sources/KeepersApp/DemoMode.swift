@@ -31,7 +31,7 @@ enum DemoMode {
 /// In-memory loader for demo mode. One decision unit per asset; deletes only
 /// touch the demo array, never Photos or disk.
 final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeTokens,
-                               @unchecked Sendable {
+                               AlbumListing, @unchecked Sendable {
     private let lock = NSLock()
     private var assets: [AssetSnapshot]
     private let status: LibraryAccessStatus
@@ -45,6 +45,24 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
     func requestAccess() async -> LibraryAccessStatus { status }
     func captureToken() -> String? { "demo-token" }
     func isUnchanged(since token: String?) -> Bool { token == "demo-token" }
+
+    func albums() async -> [PhotoAlbum] {
+        [
+            PhotoAlbum(id: "demo-album-weekend", title: "Weekend"),
+            PhotoAlbum(id: "demo-album-burst", title: "Burst"),
+        ]
+    }
+
+    func assetIdentifiers(in albumID: String) async -> Set<String> {
+        switch albumID {
+        case "demo-album-weekend":
+            return Set((1...4).map { "demo-lake-\($0)" } + (1...3).map { "demo-sunset-\($0)" })
+        case "demo-album-burst":
+            return ["demo-burst-1", "demo-burst-2"]
+        default:
+            return []
+        }
+    }
 
     func loadAll() async throws -> [AssetSnapshot] {
         lock.withLock { assets }
@@ -138,6 +156,23 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
             creationDate: base.addingTimeInterval(700_000),
             pixelWidth: 2048, pixelHeight: 1536
         ))
+        return result
+    }
+}
+
+/// Deterministic demo sizes so the progress panel shows plausible numbers
+/// without ever touching a real library.
+struct DemoAssetSizes: AssetSizeProviding {
+    func sizes(for identifiers: [String]) async -> [String: Int64] {
+        var result: [String: Int64] = [:]
+        for identifier in identifiers {
+            var hash: UInt64 = 0xcbf29ce484222325
+            for byte in identifier.utf8 {
+                hash ^= UInt64(byte)
+                hash = hash &* 0x100000001b3
+            }
+            result[identifier] = 2_400_000 + Int64(hash % 2_600_000)
+        }
         return result
     }
 }

@@ -45,6 +45,12 @@ struct RootView: View {
         )) {
             HistoryView(model: model, onClose: { model.dismissHistory() })
         }
+        .sheet(isPresented: Binding(
+            get: { model.statsPresented },
+            set: { if !$0 { model.dismissStats() } }
+        )) {
+            StatsView(model: model, onClose: { model.dismissStats() })
+        }
         .alert("Couldn't open that library", isPresented: Binding(
             get: { model.libraryOpenError != nil },
             set: { if !$0 { model.dismissLibraryOpenError() } }
@@ -399,7 +405,7 @@ struct ReviewView: View {
             bottomBar
                 .disabled(model.isCommitting)
         }
-        .frame(minWidth: 720, minHeight: 480)
+        .frame(minWidth: 980, minHeight: 480)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
                    value: model.externalLibraryChangeDetected)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
@@ -424,6 +430,15 @@ struct ReviewView: View {
     private func openCompareWindow(_ group: KeepersCore.Group) {
         model.openCompare(group)
         openWindow(id: CompareWindowID.id)
+    }
+
+    /// Bring Photos forward so Recently Deleted — where the commit just moved
+    /// the marked photos — is one click away.
+    private func openPhotos() {
+        guard let url = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.apple.Photos"
+        ) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func performScroll(_ proxy: ScrollViewProxy, request: ReviewScrollRequest) {
@@ -453,7 +468,8 @@ struct ReviewView: View {
                 .font(.title3)
             Text(model.groups.isEmpty
                  ? "Try Look wider or Include copies."
-                 : "Uncheck Unfinished only to see finished groups.")
+                 : (model.showBurstsOnly ? "Uncheck Bursts only to see every group."
+                    : "Uncheck Unfinished only to see finished groups."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -567,13 +583,22 @@ struct ReviewView: View {
             // One quiet line after a commit (outcome, skipped photos, or the
             // error); cleared by the next action.
             if let status = model.commitStatus {
-                Text(status.line)
-                    .font(.callout)
-                    .foregroundStyle(status.isError ? Color.primary : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 24)
-                    .accessibilityLabel(status.line)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    if status.offersOpenInPhotos {
+                        Button("Open Photos") { openPhotos() }
+                            .buttonStyle(.link)
+                            .controlSize(.small)
+                            .help("Open Photos to see Recently Deleted")
+                            .accessibilityLabel("Open Photos to see Recently Deleted")
+                    }
+                    Text(status.line)
+                        .font(.callout)
+                        .foregroundStyle(status.isError ? Color.primary : Color.secondary)
+                        .accessibilityLabel(status.line)
+                }
+                .padding(.horizontal, 24)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             // The plan's own refusal, in plain words. Silent when there is
             // nothing to explain.
@@ -586,7 +611,7 @@ struct ReviewView: View {
                     .transition(.opacity)
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 // Grouping: five stops, ends named, no numbers (invariant 6).
                 // The drag writes a draft index; the re-cluster happens once,
                 // on edit end — each stop costs a full re-cluster.
@@ -606,13 +631,35 @@ struct ReviewView: View {
                             Task { await model.commitSensitivityDrag() }
                         }
                     )
-                    .frame(width: 110)
+                    .frame(width: 100)
                     .help("Drag to change how strictly similar photos are grouped")
                     .accessibilityLabel("How strictly to group similar photos")
                     .accessibilityHint("Drag between Strict and Loose")
                     Text("Loose")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                if !model.albums.isEmpty {
+                    Picker("Album", selection: Binding(
+                        get: { model.selectedAlbumID ?? "" },
+                        set: { selected in
+                            Task { await model.setAlbum(selected.isEmpty ? nil : selected) }
+                        }
+                    )) {
+                        Text("All albums").tag("")
+                        ForEach(model.albums) { album in
+                            Text(album.title).tag(album.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                    .controlSize(.small)
+                    .disabled(model.reclusterPending || model.isCommitting)
+                    .help("Review only the photos in one album")
+                    .accessibilityLabel("Album")
+                    .accessibilityValue(model.selectedAlbumTitle ?? "All albums")
                 }
 
                 Toggle("Include screenshots", isOn: Binding(
@@ -641,6 +688,13 @@ struct ReviewView: View {
                     .help("Hide groups where every photo is marked")
                     .accessibilityLabel("Unfinished only")
                     .accessibilityHint("Hides groups where every photo is marked")
+
+                Toggle("Bursts only", isOn: $model.showBurstsOnly)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .help("Show only groups with a burst")
+                    .accessibilityLabel("Bursts only")
+                    .accessibilityHint("Shows only groups with a burst")
 
                 Menu("Order") {
                     Button("Newest") { model.setGroupOrder(.newest) }
@@ -970,6 +1024,9 @@ enum UIPreferences {
     private static let screenshotsKey = "KeepersIncludeScreenshots"
     private static let lookalikesKey = "KeepersIncludeCopies"
     private static let onlyUnfinishedKey = "KeepersUnfinishedOnly"
+    private static let burstsOnlyKey = "KeepersBurstsOnly"
+    private static let albumKey = "KeepersSelectedAlbum"
+    private static let groupOrderKey = "KeepersGroupOrder"
     private static let lastFocusedKey = "KeepersLastFocusedIdentifier"
 
     static func registerDefaults() {
@@ -979,6 +1036,9 @@ enum UIPreferences {
             screenshotsKey: false,
             lookalikesKey: false,
             onlyUnfinishedKey: false,
+            burstsOnlyKey: false,
+            albumKey: "",
+            groupOrderKey: GroupOrderMode.newest.rawValue,
             lastFocusedKey: "",
         ])
     }
@@ -1017,6 +1077,35 @@ enum UIPreferences {
         set { UserDefaults.standard.set(newValue, forKey: onlyUnfinishedKey) }
     }
 
+    static var burstsOnly: Bool {
+        get { UserDefaults.standard.bool(forKey: burstsOnlyKey) }
+        set { UserDefaults.standard.set(newValue, forKey: burstsOnlyKey) }
+    }
+
+    /// The album the review was narrowed to; nil means the whole library.
+    static var albumID: String? {
+        get {
+            let value = UserDefaults.standard.string(forKey: albumKey) ?? ""
+            return value.isEmpty ? nil : value
+        }
+        set { UserDefaults.standard.set(newValue ?? "", forKey: albumKey) }
+    }
+
+    /// The settled display order. Shuffled is never persisted: it is a fresh
+    /// random order per press, not a lasting preference.
+    static var groupOrder: GroupOrderMode {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: groupOrderKey),
+                  let order = GroupOrderMode(rawValue: raw), order != .shuffled
+            else { return .newest }
+            return order
+        }
+        set {
+            guard newValue != .shuffled else { return }
+            UserDefaults.standard.set(newValue.rawValue, forKey: groupOrderKey)
+        }
+    }
+
     static var lastFocusedIdentifier: String? {
         get {
             let value = UserDefaults.standard.string(forKey: lastFocusedKey) ?? ""
@@ -1047,6 +1136,15 @@ struct KeepersDesktopApp: App {
             try? FileManager.default.createDirectory(at: demoDir, withIntermediateDirectories: true)
             let store = SessionStore(fileURL: demoDir.appendingPathComponent("session.json"))
             let log = DeletionLog(fileURL: demoDir.appendingPathComponent("DeletionLog.json"))
+            if (try? log.entries())?.isEmpty ?? true {
+                try? log.append(DeletionLogEntry(
+                    committedAt: Date().addingTimeInterval(-86_400),
+                    deleted: ["demo-lake-3", "demo-sunset-1", "demo-sunset-2"],
+                    sensitivity: "normal",
+                    sizes: ["demo-lake-3": 3_412_000, "demo-sunset-1": 2_876_000,
+                            "demo-sunset-2": 4_105_000]
+                ))
+            }
             ThumbnailStore.installDemoImageProvider { identifier, pixelSize, fit in
                 DemoArtwork.image(identifier: identifier, pixelSize: pixelSize, fit: fit)
             }
@@ -1057,8 +1155,10 @@ struct KeepersDesktopApp: App {
                 store: store,
                 cache: nil,
                 historyLog: log,
+                albumLister: adapter,
                 committerFactory: { loader, sensitivity in
-                    Committer(loader: loader, log: log, sensitivity: sensitivity)
+                    Committer(loader: loader, log: log, sensitivity: sensitivity,
+                              sizeProvider: DemoAssetSizes())
                 }
             )
             flow.tilePointSize = 184
@@ -1082,7 +1182,15 @@ struct KeepersDesktopApp: App {
                 preferredFocusedIdentifier: UIPreferences.lastFocusedIdentifier,
                 cache: .defaultStore(),
                 changeObserver: PhotoKitLibraryChangeObserver(),
-                libraryOpener: PhotoKitLibraryOpener()
+                libraryOpener: PhotoKitLibraryOpener(),
+                albumLister: adapter,
+                preferredAlbumID: UIPreferences.albumID,
+                preferredGroupOrder: UIPreferences.groupOrder,
+                preferredBurstsOnly: UIPreferences.burstsOnly,
+                committerFactory: { loader, sensitivity in
+                    Committer(loader: loader, log: DeletionLog.defaultLog(),
+                              sensitivity: sensitivity, sizeProvider: PhotoKitAssetSizes())
+                }
             )
             flow.tilePointSize = UIPreferences.tilePointSize
         }
@@ -1133,6 +1241,18 @@ struct KeepersDesktopApp: App {
                 .onChange(of: model.showOnlyUnfinished) { newValue in
                     guard !DemoMode.isActive else { return }
                     UIPreferences.onlyUnfinished = newValue
+                }
+                .onChange(of: model.showBurstsOnly) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.burstsOnly = newValue
+                }
+                .onChange(of: model.selectedAlbumID) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.albumID = newValue
+                }
+                .onChange(of: model.groupOrder) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.groupOrder = newValue
                 }
                 .onChange(of: model.focusedIdentifier) { newValue in
                     guard !DemoMode.isActive else { return }
@@ -1254,6 +1374,11 @@ struct KeepersDesktopApp: App {
                     model.showHistory()
                 }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
+
+                Button("Progress…") {
+                    model.showStats()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
 
                 Divider()
 

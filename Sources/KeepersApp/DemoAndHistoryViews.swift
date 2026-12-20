@@ -331,3 +331,72 @@ struct HistoryView: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// File > Progress…: total photos moved and the space they took, summed from
+/// the append-only deletion log.
+struct StatsView: View {
+    @ObservedObject var model: KeepersFlow
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Your progress")
+                .font(.title3.weight(.semibold))
+            if model.stats.hasMovedPhotos {
+                HStack(alignment: .top, spacing: 48) {
+                    stat(localized("Photos moved"), "\(model.stats.photosMoved)")
+                    stat(localized("Space freed"), freedText)
+                }
+                Text(footnote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Nothing moved yet.")
+                        .font(.callout)
+                    Text("Commits appear here after you delete marked photos.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { onClose() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24)
+        .frame(minWidth: 420)
+        .accessibilityElement(children: .contain)
+        .onAppear { model.loadStats() }
+    }
+
+    private var freedText: String {
+        guard model.stats.hasSizeData else { return "—" }
+        return ByteCountFormatter.string(fromByteCount: model.stats.bytesFreed, countStyle: .file)
+    }
+
+    private var footnote: String {
+        let recovery = localized("Photos moved here are in Recently Deleted in Photos for 30 days.")
+        guard model.stats.hasSizeData, model.stats.sizedPhotos < model.stats.photosMoved else {
+            return recovery
+        }
+        return recovery + " " + localized("Space is estimated from the photos Photos could measure.")
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+            Text(label)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 130, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}

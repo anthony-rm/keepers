@@ -14,8 +14,10 @@ struct ZoomablePhotoView: NSViewRepresentable {
     let image: NSImage?
     let displayScale: CGFloat
     var linkEnabled: Bool = true
-    /// Optional second photo cross-faded over the first (compare's flicker).
+    /// Optional second photo blended over the first: compare's flicker
+    /// (animated cross-fade) or overlay (static half-and-half).
     var blendImage: NSImage? = nil
+    var blendStatic: Bool = false
     let onSingleClick: () -> Void
 
     func makeNSView(context: Context) -> ZoomablePhotoNSView {
@@ -25,7 +27,7 @@ struct ZoomablePhotoView: NSViewRepresentable {
         view.linkEnabled = linkEnabled
         view.onSingleClick = onSingleClick
         view.setImage(image)
-        view.setBlendImage(blendImage)
+        view.setBlendImage(blendImage, static: blendStatic)
         return view
     }
 
@@ -41,7 +43,7 @@ struct ZoomablePhotoView: NSViewRepresentable {
             if linkEnabled { view.applyLinkedCenter() }
         }
         view.setImage(image)
-        view.setBlendImage(blendImage)
+        view.setBlendImage(blendImage, static: blendStatic)
     }
 }
 
@@ -73,6 +75,7 @@ final class ZoomablePhotoNSView: NSView {
     private var panOffset: CGPoint = .zero
     private var image: NSImage?
     private var blendImage: NSImage?
+    private var blendStatic = false
     private var blendTimer: Timer?
     private var blendStart: CFTimeInterval = 0
     private var blendAlpha: CGFloat = 0
@@ -121,7 +124,12 @@ final class ZoomablePhotoNSView: NSView {
             blendTimer?.invalidate()
             blendTimer = nil
         } else if blendImage != nil {
-            startBlendTimer()
+            if blendStatic {
+                blendAlpha = 0.5
+                needsDisplay = true
+            } else {
+                startBlendTimer()
+            }
         }
     }
 
@@ -168,14 +176,21 @@ final class ZoomablePhotoNSView: NSView {
     }
 
     /// Flicker overlay: smoothly cross-fade the reference photo over the
-    /// focused one; static 50/50 when Reduce Motion is on.
-    func setBlendImage(_ newImage: NSImage?) {
-        guard blendImage !== newImage else { return }
+    /// focused one; static 50/50 when Reduce Motion is on. Overlay: a fixed
+    /// 50/50 blend with no animation.
+    func setBlendImage(_ newImage: NSImage?, static isStatic: Bool = false) {
+        guard blendImage !== newImage || blendStatic != isStatic else { return }
         blendImage = newImage
+        blendStatic = isStatic
         if newImage == nil {
             blendTimer?.invalidate()
             blendTimer = nil
             blendAlpha = 0
+        } else if isStatic || reduceMotionEnabled {
+            blendTimer?.invalidate()
+            blendTimer = nil
+            blendStart = CACurrentMediaTime()
+            blendAlpha = 0.5
         } else {
             startBlendTimer()
         }
@@ -205,7 +220,7 @@ final class ZoomablePhotoNSView: NSView {
     }
 
     private func tickBlend() {
-        guard blendImage != nil else { return }
+        guard blendImage != nil, !blendStatic else { return }
         if reduceMotionEnabled {
             blendAlpha = 0.5
         } else {

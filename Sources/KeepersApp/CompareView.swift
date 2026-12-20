@@ -1,5 +1,7 @@
 import AppKit
 import KeepersCore
+import KeepersPhotoKit
+import PhotosUI
 import SwiftUI
 
 /// Side-by-side compare for one group.
@@ -78,7 +80,12 @@ struct CompareView: View {
                 onCommandDelete: { Task { await model.commit() } },
                 onDigit: { digit in model.keepOnlyCompareMember(at: digit - 1) },
                 onCharacter: { character in
-                    if character == "f" { model.toggleCompareFlicker() }
+                    switch character {
+                    case "f": model.toggleCompareFlicker()
+                    case "o": model.toggleCompareOverlay()
+                    case "m": model.toggleCompareMotion()
+                    default: break
+                    }
                 }
             )
             .frame(width: 0, height: 0)
@@ -106,6 +113,29 @@ struct CompareView: View {
                 .accessibilityLabel(model.compareShowsBurstOnly
                                      ? "Show whole group" : "Burst only")
             }
+            if model.compareHasLivePhoto {
+                Button(model.compareMotionEnabled ? "Stop Motion" : "Motion") {
+                    model.toggleCompareMotion()
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(model.compareMotionEnabled ? Color.accentColor : Color.primary)
+                .help(model.compareMotionEnabled
+                      ? "Stop playing Live Photo motion (M)"
+                      : "Play the focused Live Photo's motion (M)")
+                .accessibilityLabel(model.compareMotionEnabled
+                                     ? "Stop motion" : "Play Live Photo motion")
+            }
+            Button(model.compareOverlayEnabled ? "Stop Overlay" : "Overlay") {
+                model.toggleCompareOverlay()
+            }
+            .buttonStyle(.borderless)
+            .disabled(members.count < 2)
+            .foregroundStyle(model.compareOverlayEnabled ? Color.accentColor : Color.primary)
+            .help(model.compareOverlayEnabled
+                  ? "Stop blending with the next photo (O)"
+                  : "Blend with the next photo to spot differences (O)")
+            .accessibilityLabel(model.compareOverlayEnabled
+                                 ? "Stop overlay" : "Overlay with next photo")
             Button(model.compareFlickerEnabled ? "Stop Flicker" : "Flicker") {
                 model.toggleCompareFlicker()
             }
@@ -149,8 +179,11 @@ private struct ComparePhotoCell: View {
         let reverted = model.isRevertedByPlan(identifier)
         let focused = model.compareIdentifier == identifier
         let image = images.image(for: identifier, fit: true)
-        let blendIdentifier = focused ? model.compareFlickerReference : nil
+        let overlayReference = focused ? model.compareOverlayReference : nil
+        let blendIdentifier = focused ? (model.compareFlickerReference ?? overlayReference) : nil
         let blendImage = blendIdentifier.flatMap { images.image(for: $0, fit: true) }
+        let showsMotion = focused && model.compareMotionEnabled
+            && model.assetsByIdentifier[identifier]?.isLive == true
         let pixels = 700 * max(1, displayScale)
         let protected = model.assetsByIdentifier[identifier]
             .flatMap(PhotoTileView.protectedLabel)
@@ -166,6 +199,7 @@ private struct ComparePhotoCell: View {
                     displayScale: displayScale,
                     linkEnabled: model.compareLinkZoom,
                     blendImage: blendImage,
+                    blendStatic: overlayReference != nil,
                     onSingleClick: { model.compareTap(identifier) }
                 )
                 .saturation(marked && !reverted ? 0.2 : 1)
@@ -174,6 +208,11 @@ private struct ComparePhotoCell: View {
                            : .spring(response: 0.3, dampingFraction: 0.72),
                            value: marked)
             )
+            .overlay {
+                if showsMotion {
+                    LivePhotoMotionView(identifier: identifier, pixelSize: pixels)
+                }
+            }
             .overlay {
                 if image == nil {
                     PhotoLoadPlaceholder(store: images, identifier: identifier,
@@ -234,7 +273,7 @@ private struct ComparePhotoCell: View {
                     ThumbnailCoordinator.shared.request(blendIdentifier, pixelSize: pixels, fit: .fit)
                 }
             }
-            .help("Click to mark or keep · double-click to zoom to 100% · F flickers")
+            .help("Click to mark or keep · double-click to zoom to 100% · F flickers · O overlays")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(accessibilityLabel(marked: marked, protected: protected)))
             .accessibilityHint(Text("Marks this photo for deletion; double-click to zoom; press F to flicker"))
@@ -318,4 +357,64 @@ final class CompareWindowBinderView: NSView {
             }
         }
     }
+}
+
+/// Plays a Live Photo's motion over a compare cell while Motion is on. The
+/// PHLivePhoto is requested through KeepersPhotoKit; this view only presents
+/// it and loops the playback until the toggle is turned off.
+private struct LivePhotoMotionView: NSViewRepresentable {
+    let identifier: String
+    let pixelSize: CGFloat
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> PHLivePhotoView {
+        let view = PassthroughLivePhotoView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        view.delegate = context.coordinator
+        context.coordinator.load(identifier: identifier, pixelSize: pixelSize, into: view)
+        return view
+    }
+
+    func updateNSView(_ view: PHLivePhotoView, context: Context) {
+        context.coordinator.load(identifier: identifier, pixelSize: pixelSize, into: view)
+    }
+
+    /// Asks the completion on the main thread; the loader callback arrives on
+    /// an arbitrary queue.
+    final class Coordinator: NSObject, PHLivePhotoViewDelegate, @unchecked Sendable {
+        private var loadedKey: String?
+        private weak var view: PHLivePhotoView?
+
+        func load(identifier: String, pixelSize: CGFloat, into view: PHLivePhotoView) {
+            self.view = view
+            let key = "\(identifier)|\(Int(pixelSize))"
+            guard loadedKey != key else { return }
+            loadedKey = key
+            LivePhotoMotionLoader.request(identifier: identifier,
+                                          targetPixelSize: pixelSize) { [weak self] livePhoto in
+                DispatchQueue.main.async {
+                    guard let self, self.loadedKey == key else { return }
+                    self.view?.livePhoto = livePhoto
+                    if livePhoto != nil {
+                        self.view?.startPlayback(with: .full)
+                    }
+                }
+            }
+        }
+
+        func livePhotoView(_ livePhotoView: PHLivePhotoView,
+                           didEndPlaybackWith playbackStyle: PHLivePhotoViewPlaybackStyle) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.view?.startPlayback(with: .full)
+            }
+        }
+    }
+}
+
+/// Clicks belong to the zoomable photo underneath: the motion overlay must
+/// never swallow a mark or a double-click zoom.
+private final class PassthroughLivePhotoView: PHLivePhotoView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
