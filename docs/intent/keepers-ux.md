@@ -46,7 +46,39 @@ app no longer was. It stays a *cluster* — sliders and checkboxes, no panel, no
 numbers, no values printed beside a control. The 2026-11-16 amendment adds
 "Include copies" (the opt-in look-alike pass) to the same cluster under the
 same rules. The 2026-12-19 amendment widens the single Shuffle button into an
-Order menu of words; no counts or values are printed beside it.
+Order menu of words; no counts or values are printed beside it. The
+2026-12-20 amendment adds an Album picker (album titles only, never counts)
+and a "Bursts only" checkbox to the same cluster.
+
+## 2026-12-20 amendment — completing the experience
+
+Six additions, all under the same words-only rule for the review surface:
+
+- **Album picker.** Narrow the review to one album (or "All albums"). The
+  menu lists album titles, never asset counts. The choice persists across
+  launches like the other review-bar controls.
+- **Bursts only.** A checkbox in the controls cluster that keeps only groups
+  containing a burst. Presentation only; never changes grouping or the plan.
+- **Compare Motion.** When the group holds a Live Photo, a word-labeled
+  Motion toggle plays the focused Live Photo's motion (looping) so a still
+  frame cannot pass for the whole moment.
+- **Compare Overlay.** A word-labeled Overlay toggle blends the focused photo
+  with the next member half-and-half without animation. Overlay and Flicker
+  are mutually exclusive; both compare against the same neighbour.
+- **Open Photos.** Right after a commit that moved photos, the quiet status
+  line offers "Open Photos", which brings the Photos app forward so Recently
+  Deleted (30-day recovery) is one click away.
+- **Persisted review-bar state.** The settled Order (Newest, Oldest, Largest
+  groups) and the new Album / Bursts only choices survive a relaunch.
+  Shuffled is still never persisted: it is a fresh order per press.
+
+One deliberate exception to "no byte figures": **File › Progress…** opens a
+progress panel showing the total photos moved and the space they occupied,
+summed from the append-only deletion log (sizes are read from each asset's
+PhotoKit resources before it moves). The panel is reachable only from the
+menu; the review bar, tiles and compare window still show no counts, totals
+or byte figures. Photos without a reported size count toward the photo total
+and are left out of the space estimate, and the panel says so.
 
 ## Out of scope
 
@@ -57,7 +89,7 @@ Order menu of words; no counts or values are printed beside it.
 - No dry-run
 - No per-item override toggles
 - No visible settings panel
-- No metadata display
+- No metadata display outside the menu-reachable Progress panel
 - No thumbnails in the commit step
 - No keeper ranking
 

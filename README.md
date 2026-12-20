@@ -8,7 +8,7 @@ Keepers is a free, open-source macOS app for clearing near-duplicate photos out 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 186](https://img.shields.io/badge/tests-186%20passing-brightgreen)
+![Tests: 199](https://img.shields.io/badge/tests-199%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -47,18 +47,20 @@ Keepers takes the opposite stance:
 - Time-anchored grouping with a Strict ↔ Loose sensitivity slider and optional GPS, dimensions, burst-linkage and Apple Vision feature-print signals.
 - Opt-in passes for **screenshots** and **look-alike copies** saved weeks apart, with a fast aHash prefilter so large libraries stay quick.
 - **Staged scanning:** time-clustered groups appear first while the deeper passes keep checking in the background.
-- Order groups Newest, Oldest, Largest, or Shuffled; finish a group to sink it; “Unfinished only” hides groups where everything is marked.
+- Narrow the review to **one album** (or all albums), keep only **bursts**, finish a group to sink it, and hide finished groups with “Unfinished only”.
+- Order groups Newest, Oldest, Largest, or Shuffled; the settled order and review-bar choices are remembered across launches (Shuffled is fresh each press).
 
 **Review at your speed**
 
 - Tap to mark for deletion — or use the keyboard: Space, arrows, Return, `⌘K` keep-only-this, `⇧⌘↩` finish, `⌥⌘N` next unfinished, `⌘Z` / `⇧⌘Z` undo/redo, `⌘R` rescan, `⌘=` / `⌘−` resize, `⌘⌫` commit.
-- **Compare window:** the whole group or just the burst, with linked zoom/pan, force-press 100% peek, and **Flicker** to cross-fade two takes over each other. Press `1`–`9` to keep only that member.
+- **Compare window:** the whole group or just the burst, with linked zoom/pan, force-press 100% peek, **Flicker** to cross-fade two takes over each other, **Overlay** for a static half-and-half blend, and **Motion** to play a Live Photo’s movement. Press `1`–`9` to keep only that member.
 - **Zoomable stream:** pinch, swipe between groups, hover lift, spring transitions, and Force Touch haptics — all gated by Reduce Motion where it should be.
 - **Move History:** every commit is appended to `DeletionLog.json` and readable in-app under File › Move History, including what was left in place and why.
 
 **Commit with a safety net**
 
-- One button (or `⌘⌫`), no scary modal, because the plan is recomputed from your marks every time the UI reports anything. The review stream stays in place and reports the outcome in one quiet status line.
+- One button (or `⌘⌫`), no scary modal, because the plan is recomputed from your marks every time the UI reports anything. The review stream stays in place and reports the outcome in one quiet status line, with a one-click **Open Photos** link to Recently Deleted.
+- **Progress panel** (File › Progress…): total photos moved and the space they freed, summed from the append-only deletion log — sizes are read before each photo moves, and photos without a reported size are disclosed rather than guessed.
 - Live re-check is mandatory at commit time; anything protected now stops the whole batch.
 - **Open another library** from File › Open Library… Keepers asks Photos to switch, verifies PhotoKit is serving that library, and refuses to scan or delete if it can't confirm. It will never touch the wrong library.
 - Light/dark mode, VoiceOver announcements, accessible labels, trackpad gestures, and six languages: English, Deutsch, Español, Français, 日本語, 简体中文.
@@ -115,7 +117,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (186 tests, 16 suites) and covers grouping, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (199 tests, 17 suites) and covers grouping, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, album scoping, the progress totals, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 ## How it's built
 
