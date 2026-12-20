@@ -89,6 +89,16 @@ Keepers is free and open source, and the downloadable build is **not notarized b
    - The release notes include the zip's SHA-256 checksum; verify your download with `shasum -a 256 Keepers-<version>.zip`.
 4. On first launch, give Keepers access to your photo library when macOS asks. Keepers reads through PhotoKit; Photos performs any deletion. If something feels wrong, marked photos are in **Recently Deleted** in Photos for 30 days.
 
+### Homebrew (tap)
+
+```bash
+brew tap anthony-rm/keepers
+brew trust --cask anthony-rm/keepers/keepers
+brew install --cask anthony-rm/keepers/keepers
+```
+
+`brew trust` is Homebrew 7's trust step for third-party taps; on older Homebrew that doesn't have the command, skip it. `brew upgrade --cask keepers` (or `brew upgrade`) picks up new releases. The same first-launch Gatekeeper warning applies — the cask prints the Open Anyway step (or the `xattr` alternative) when it finishes installing.
+
 ### Build from source
 
 **Requirements:** macOS 13 Ventura or later, and the Xcode Command Line Tools (`xcode-select --install`). No Xcode app needed, no Apple Developer account, no payment.
