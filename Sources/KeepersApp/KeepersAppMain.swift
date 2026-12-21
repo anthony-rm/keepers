@@ -405,7 +405,7 @@ struct ReviewView: View {
             bottomBar
                 .disabled(model.isCommitting)
         }
-        .frame(minWidth: 980, minHeight: 480)
+        .frame(minWidth: 720, minHeight: 480)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
                    value: model.externalLibraryChangeDetected)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
@@ -611,7 +611,7 @@ struct ReviewView: View {
                     .transition(.opacity)
             }
 
-            HStack(spacing: 10) {
+            ReviewBarLayout(spacing: 10, lineSpacing: 8) {
                 // Grouping: five stops, ends named, no numbers (invariant 6).
                 // The drag writes a draft index; the re-cluster happens once,
                 // on edit end — each stop costs a full re-cluster.
@@ -619,9 +619,11 @@ struct ReviewView: View {
                     Text("Grouping")
                         .font(.caption)
                         .foregroundStyle(.primary)
+                        .fixedSize()
                     Text("Strict")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                     Slider(
                         value: $model.sensitivityDragIndex,
                         in: 0...Double(GroupingSettings.Sensitivity.allCases.count - 1),
@@ -638,7 +640,9 @@ struct ReviewView: View {
                     Text("Loose")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
+                .fixedSize()
 
                 if !model.albums.isEmpty {
                     Picker("Album", selection: Binding(
@@ -668,6 +672,7 @@ struct ReviewView: View {
                 ))
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
+                .fixedSize()
                 .help("Group duplicate screenshots across time")
                 .accessibilityLabel("Include screenshots")
                 .accessibilityHint("Groups duplicate screenshots across time")
@@ -678,6 +683,7 @@ struct ReviewView: View {
                 ))
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
+                .fixedSize()
                 .help("Group re-imported copies and look-alikes across time")
                 .accessibilityLabel("Include copies")
                 .accessibilityHint("Groups re-imported copies and look-alikes across time")
@@ -685,6 +691,7 @@ struct ReviewView: View {
                 Toggle("Unfinished only", isOn: $model.showOnlyUnfinished)
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
+                    .fixedSize()
                     .help("Hide groups where every photo is marked")
                     .accessibilityLabel("Unfinished only")
                     .accessibilityHint("Hides groups where every photo is marked")
@@ -692,6 +699,7 @@ struct ReviewView: View {
                 Toggle("Bursts only", isOn: $model.showBurstsOnly)
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
+                    .fixedSize()
                     .help("Show only groups with a burst")
                     .accessibilityLabel("Bursts only")
                     .accessibilityHint("Shows only groups with a burst")
@@ -708,8 +716,6 @@ struct ReviewView: View {
                 .help("Choose the order of groups (⇧⌘S shuffles)")
                 .accessibilityLabel("Group order")
                 .accessibilityHint("Newest, Oldest, Largest groups, or Shuffled")
-
-                Spacer()
 
                 Button(model.commitButtonTitle) {
                     Task { await model.commit() }
@@ -1168,10 +1174,10 @@ struct KeepersDesktopApp: App {
                 access: adapter,
                 tokens: adapter,
                 loader: adapter,
-                // One comparer per app run. It serves the opt-in screenshot pass;
-                // the scan's membership pass never consults it (nothing user-facing
-                // consumes similarity), so mode switches cost a re-cluster only.
-                comparer: FeaturePrintComparer(),
+                // One comparer per app run, backed by the persistent print
+                // cache so an unchanged library reuses derived prints across
+                // relaunches, sensitivity changes and album changes.
+                comparer: FeaturePrintComparer(cacheURL: FeaturePrintCacheStore.defaultURL()),
                 // The look-alike pass needs this to stay affordable at library
                 // scale; the screenshot pass deliberately runs without it.
                 prefilter: AHashPrefilter(),
@@ -1418,6 +1424,100 @@ struct KeepersDesktopApp: App {
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(TileZoom.smaller(than: model.tilePointSize) == nil)
             }
+        }
+    }
+}
+
+/// The review bar's bottom line: every control keeps its label on one line,
+/// and the controls wrap as whole elements onto extra rows when the window is
+/// too narrow to hold them all. The commit button is always the last child
+/// and stays right-aligned — beside the controls when the last row has room
+/// for it, otherwise on a row of its own.
+struct ReviewBarLayout: Layout {
+    var spacing: CGFloat = 10
+    var lineSpacing: CGFloat = 8
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private struct Plan {
+        var rows: [Row]
+        var commitIndex: Int
+        var commitSize: CGSize
+        var size: CGSize
+    }
+
+    /// Measures controls at their ideal single-line size and packs them into
+    /// rows no wider than `maxWidth`; the commit button joins the last row
+    /// only when it really fits beside the controls.
+    private func makePlan(maxWidth: CGFloat, subviews: Subviews) -> Plan {
+        let commitIndex = subviews.count - 1
+        var rows: [Row] = []
+        var current = Row()
+        if commitIndex > 0 {
+            for index in 0..<commitIndex {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                let lead = current.indices.isEmpty ? 0 : spacing
+                if !current.indices.isEmpty && current.width + lead + size.width > maxWidth {
+                    rows.append(current)
+                    current = Row()
+                }
+                let gap = current.indices.isEmpty ? 0 : spacing
+                current.indices.append(index)
+                current.width += gap + size.width
+                current.height = max(current.height, size.height)
+            }
+            if !current.indices.isEmpty { rows.append(current) }
+        }
+
+        let commitSize = subviews[commitIndex].sizeThatFits(.unspecified)
+        if let last = rows.last, last.width + spacing + commitSize.width <= maxWidth {
+            rows[rows.count - 1].height = max(last.height, commitSize.height)
+        } else {
+            rows.append(Row(indices: [commitIndex], width: commitSize.width,
+                            height: commitSize.height))
+        }
+        let height = rows.map(\.height).reduce(0, +)
+            + CGFloat(max(0, rows.count - 1)) * lineSpacing
+        let widest = rows.map(\.width).max() ?? 0
+        let width = maxWidth.isFinite ? maxWidth : max(widest, commitSize.width)
+        return Plan(rows: rows, commitIndex: commitIndex,
+                    commitSize: commitSize, size: CGSize(width: width, height: height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        makePlan(maxWidth: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        let plan = makePlan(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (rowIndex, row) in plan.rows.enumerated() {
+            var x = bounds.minX
+            for index in row.indices where index != plan.commitIndex {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
+            }
+            if rowIndex == plan.rows.count - 1 {
+                let size = plan.commitSize
+                subviews[plan.commitIndex].place(
+                    at: CGPoint(x: bounds.maxX - size.width,
+                                y: y + (row.height - size.height) / 2),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(size)
+                )
+            }
+            y += row.height + lineSpacing
         }
     }
 }
