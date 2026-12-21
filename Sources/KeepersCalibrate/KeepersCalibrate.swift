@@ -37,7 +37,10 @@ struct KeepersCalibrate {
         }
 
         let loader = PhotoKitLibraryAdapter()
-        let comparer = FeaturePrintComparer()
+        let configuredWorkers = Int(ProcessInfo.processInfo.environment["KEEPERS_PRINT_WORKERS"] ?? "") ?? 0
+        let comparer = FeaturePrintComparer(cacheURL: FeaturePrintCacheStore.defaultURL(),
+                                            workers: configuredWorkers)
+        let libraryToken = loader.captureToken()
 
         print("Loading the library…")
         guard let assets = try? await loader.loadAll() else {
@@ -45,6 +48,7 @@ struct KeepersCalibrate {
             return
         }
         print("Loaded \(assets.count) assets.")
+        comparer.prepareForLibrary(changeToken: libraryToken)
 
         // Cluster at Normal. The report shows per-kind and per-confidence
         // slices, which is what threshold-setting needs: burst-linked tight
@@ -56,6 +60,15 @@ struct KeepersCalibrate {
               + "(\(result.groupedAssetCount) grouped assets).")
 
         let photoIds = Set(assets.filter(\.isPhoto).map(\.localIdentifier))
+        let assetsById = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
+        // Batch-derive the prints once up front: measuring the loops below
+        // pair-by-pair would fetch ~6.7k frames serially. The same prints are
+        // reused by the content-pass re-runs at the end.
+        let measureIds = Set(result.groups.flatMap(\.assetIdentifiers)).sorted().filter { id in
+            guard let a = assetsById[id] else { return false }
+            return a.isPhoto && !a.isLive
+        }
+        comparer.prefetch(measureIds)
 
         func pairs(of photos: [String]) -> [(String, String)] {
             guard photos.count >= 2 else { return [] }
@@ -116,6 +129,28 @@ struct KeepersCalibrate {
             }
         }
 
+        // Adjacent-pair distances inside the time candidates: the rough shape
+        // of the distribution the content pass thresholds sit in.
+        // A likeness cutoff should leave same-shot edges (burst-linked
+        // groups) below it and different-subject edges above it.
+        var adjacentBurst: [Float] = []
+        var adjacentMixed: [Float] = []
+        for group in result.groups where group.kind == .tight || group.kind == .loose {
+            let members = group.assetIdentifiers.compactMap { assetsById[$0] }
+            for (a, b) in zip(members, members.dropFirst()) {
+                guard a.isPhoto, b.isPhoto, !a.isLive, !b.isLive else { continue }
+                guard let d = comparer.distance(between: a.localIdentifier, and: b.localIdentifier) else {
+                    failures += 1
+                    continue
+                }
+                if group.signals.burstLinked {
+                    adjacentBurst.append(d)
+                } else {
+                    adjacentMixed.append(d)
+                }
+            }
+        }
+
         print("Measured \(measured) in-group pairs (\(failures) unmeasurable).")
 
         func report(_ title: String, _ values: [Float]) {
@@ -139,6 +174,22 @@ struct KeepersCalibrate {
         report("burst-linked groups (presumed same shot)", sameShot)
         report("edited-adjacent pairs (pseudo same shot)", editedAdjacent)
         report("non-burst groups (mixed population)", mixed)
+        report("adjacent pairs in burst-linked groups", adjacentBurst)
+        report("adjacent pairs in non-burst groups", adjacentMixed)
+        let thresholds: [Float] = [0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00]
+        print()
+        print("split cutoff   burst-linked over cutoff      non-burst over cutoff")
+        for threshold in thresholds {
+            let burstOver = adjacentBurst.filter { $0 > threshold }.count
+            let mixedOver = adjacentMixed.filter { $0 > threshold }.count
+            let burstPercent = adjacentBurst.isEmpty ? 0
+                : Double(burstOver) / Double(adjacentBurst.count) * 100
+            let mixedPercent = adjacentMixed.isEmpty ? 0
+                : Double(mixedOver) / Double(adjacentMixed.count) * 100
+            print(String(format: "  %.2f         %5d/%-5d (%5.1f%%)      %5d/%-5d (%5.1f%%)",
+                         threshold, burstOver, adjacentBurst.count, burstPercent,
+                         mixedOver, adjacentMixed.count, mixedPercent))
+        }
         print()
         for kind in [Group.Kind.tight, .loose] {
             report("kind=\(kind.rawValue)", byKind[kind] ?? [])
@@ -146,5 +197,24 @@ struct KeepersCalibrate {
         for confidence in Group.Confidence.allCases {
             report("confidence=\(confidence.rawValue)", byConfidence[confidence] ?? [])
         }
+        print()
+
+        // End-to-end look at the content pass at each slider stop: the
+        // comparer has already memoized the prints this needs, so the re-runs
+        // take seconds. Candidates are the time-only chain result; resolved
+        // is what the review actually shows at that stop's likeness threshold.
+        for stop in GroupingSettings.Sensitivity.allCases {
+            let stopSettings = stop.settings
+            let candidates = groupAssetsTimePasses(assets, settings: stopSettings,
+                                                   measureSimilarity: false)
+            let resolved = groupAssetsResolveTimeGroupsByContent(
+                candidates, assets: assets, settings: stopSettings, comparer: comparer)
+            print("Content pass at \(stop.rawValue) "
+                  + "(likeness <= \(String(format: "%.2f", stopSettings.featurePrintMaxDistance))): "
+                  + "\(candidates.groups.count) candidates -> \(resolved.groups.count) groups; "
+                  + "grouped assets \(candidates.groupedAssetCount) -> \(resolved.groupedAssetCount); "
+                  + "\(resolved.ungroupedIdentifiers.count) ungrouped")
+        }
+        print()
     }
 }

@@ -385,7 +385,17 @@ public final class KeepersFlow: ObservableObject {
     private let cache: GroupingCacheStore?
     private let changeObserver: LibraryChangeObserving?
     private var preferredFocusedIdentifier: String?
-    private var expectingOwnLibraryChange = false
+    /// Observer echoes from our own commit can arrive in more than one wave —
+    /// and a trailing Photos transaction can land after the first token
+    /// refresh. Callbacks inside this window are swallowed (and the token
+    /// re-read) so a self-made change never surfaces as "Your library
+    /// changed". Cleared once the window has passed.
+    /// Internal test seam alongside `ownChangeSuppressionSeconds`; clear it
+    /// to simulate the grace window having elapsed.
+    var ownChangeGraceUntil: Date?
+    /// Seconds after an own commit during which observer callbacks are
+    /// treated as echoes of that commit. Internal test seam: 0 disables it.
+    var ownChangeSuppressionSeconds: TimeInterval = 3.0
     private let committerFactory: (LibraryLoader, String) -> Committer
     private let libraryOpener: ExternalLibraryOpening
     private let historyLog: DeletionLog
@@ -446,7 +456,7 @@ public final class KeepersFlow: ObservableObject {
 
     /// Bump when the grouping algorithm or engine changes so persisted
     /// grouping results are discarded.
-    public static let groupingEngineVersion = "2026-12-19.1"
+    public static let groupingEngineVersion = "2026-12-21.1"
 
     public init(
         access: LibraryAccess,
@@ -660,6 +670,7 @@ public final class KeepersFlow: ObservableObject {
 
             let effectiveComparer = comparer
             let effectivePrefilter = prefilter
+            effectiveComparer.prepareForLibrary(changeToken: loadedAssetsToken)
 
             // First screen: the time-clustered groups publish as soon as the
             // sub-second pass finishes, then the opt-in screenshot/look-alike
@@ -680,7 +691,15 @@ public final class KeepersFlow: ObservableObject {
                     scanLabel = ""
                     return
                 }
-                let hasPasses = settings.clusterScreenshots || settings.clusterLookalikes
+                // The content pass runs whenever a real comparer can measure:
+                // likeness reshapes the time candidates, so the first-paint
+                // queue is not final yet.
+                let wantsContentPass = effectiveComparer.canCompare
+                    && timeResult.groups.contains {
+                        ($0.kind == .tight || $0.kind == .loose) && $0.size >= 2
+                    }
+                let hasPasses = wantsContentPass
+                    || settings.clusterScreenshots || settings.clusterLookalikes
                 applyScanResult(assets: assets, result: timeResult, settings: settings,
                                 anchor: anchor, reviewOnScreen: false, silent: silent,
                                 token: loadedAssetsToken,
@@ -766,6 +785,7 @@ public final class KeepersFlow: ObservableObject {
     private func finishPasses(_ result: GroupingResult, assets: [AssetSnapshot],
                               settings: GroupingSettings) {
         let previousGroupCount = groups.count
+        let previousGroupKeys = Set(groups.map(\.groupKey))
         let pendingMarks = marks
         let pendingOverrides = overrides
         let pendingReviewed = reviewedGroupKeys
@@ -791,7 +811,8 @@ public final class KeepersFlow: ObservableObject {
         applyOrderSnapshot()
         persist()
         saveGroupingCache(assets: assets, result: result, settings: settings)
-        if result.groups.count > previousGroupCount {
+        if result.groups.count != previousGroupCount
+            || result.groups.contains(where: { !previousGroupKeys.contains($0.groupKey) }) {
             announce("Groups updated")
         }
     }
@@ -812,6 +833,7 @@ public final class KeepersFlow: ObservableObject {
             assets.map { ($0.localIdentifier, $0) })
         groups = result.groups
         scanLabel = ""
+        if let token { loadedAssetsToken = token }
 
         if deferRestore {
             // The final membership is still being computed by the time-free
@@ -855,6 +877,12 @@ public final class KeepersFlow: ObservableObject {
         if !silent { phase = .review }
         reclusterPending = false
         if reviewOnScreen && !silent { announce("Groups updated") }
+        // Keep the saved session pointing at exactly what is on screen: a scan
+        // that did not touch any mark (settings change, cache relaunch) used
+        // to leave the old fingerprint and change token behind, so every
+        // relaunch re-warned "library changed" about a state the user had
+        // already seen. Deferred restores persist once the passes finish.
+        if !deferRestore { persist() }
     }
 
     private func saveGroupingCache(assets: [AssetSnapshot], result: GroupingResult,
@@ -890,15 +918,28 @@ public final class KeepersFlow: ObservableObject {
     /// is expected and consumed silently; an external change raises the calm
     /// "Your library changed" bar until Refresh runs.
     func handleLibraryChangeNotification() {
-        if isCommitting {
-            if expectingOwnLibraryChange { expectingOwnLibraryChange = false }
-            return
-        }
-        if expectingOwnLibraryChange {
-            expectingOwnLibraryChange = false
-            return
+        if isCommitting { return }
+        if let deadline = ownChangeGraceUntil {
+            if Date() < deadline {
+                // Echo of our own commit, possibly a trailing transaction
+                // that landed after `applyCommitOutcome` refreshed the token.
+                // Absorb it and re-read the token so the session stays in
+                // step; a relaunch must not report our own change as external.
+                if let refreshed = tokens.captureToken() {
+                    loadedAssetsToken = refreshed
+                    persist()
+                }
+                return
+            }
+            ownChangeGraceUntil = nil
         }
         guard phase == .review, !reclusterPending, !passesPending, !groups.isEmpty else { return }
+        // Photos can echo our own commit more than once, and a coalesced
+        // change notification can arrive for a state we already loaded. Warn
+        // only when the library really moved past the token this review is
+        // built on; fail-closed when there is no token to compare (nil means
+        // "cannot prove unchanged", which is exactly when the bar must show).
+        if let token = loadedAssetsToken, tokens.isUnchanged(since: token) { return }
         if !externalLibraryChangeDetected {
             externalLibraryChangeDetected = true
             announce("Your library changed")
@@ -2221,16 +2262,13 @@ public final class KeepersFlow: ObservableObject {
         // A compare window cannot survive the memberships it shows being
         // rewritten; close it before the commit starts.
         closeCompare()
-        expectingOwnLibraryChange = !plan.deleteIdentifiers.isEmpty
         let committer = committerFactory(loader, sensitivity.rawValue)
         do {
             let outcome = try await committer.commit(plan: plan)
-            if outcome.moved.isEmpty { expectingOwnLibraryChange = false }
             applyCommitOutcome(outcome)
             commitStatus = CommitStatus(outcome: outcome)
             loadStats()
         } catch {
-            expectingOwnLibraryChange = false
             commitStatus = CommitStatus(message: localized("could not reach your photo library"),
                                          isError: true)
         }
@@ -2249,6 +2287,7 @@ public final class KeepersFlow: ObservableObject {
         for identifier in outcome.moved {
             marks[identifier] = nil
             overrides[identifier] = nil
+            assetsByIdentifier[identifier] = nil
         }
         invalidatePlan()
         // Drop the moved photos from every group so the stream shows only
@@ -2268,6 +2307,12 @@ public final class KeepersFlow: ObservableObject {
             // token so the session stays fresh and swallow the observer echo.
             if let refreshed = tokens.captureToken() {
                 loadedAssetsToken = refreshed
+            }
+            // Photos may deliver further observer callbacks / trailing
+            // transactions for this same deletion after the token refresh;
+            // treat callbacks in the grace window as own echoes.
+            if ownChangeSuppressionSeconds > 0 {
+                ownChangeGraceUntil = Date().addingTimeInterval(ownChangeSuppressionSeconds)
             }
             cache?.delete()
         }
@@ -2313,7 +2358,7 @@ public final class KeepersFlow: ObservableObject {
         pendingUnlockIdentifier = nil
         preferredFocusedIdentifier = nil
         externalLibraryChangeDetected = false
-        expectingOwnLibraryChange = false
+        ownChangeGraceUntil = nil
         tilePinchStart = nil
         appliedReviewedKeys = []
         scrollAnchorKey = nil
@@ -2359,7 +2404,7 @@ public final class KeepersFlow: ObservableObject {
         reviewedMemoryDirty = false
         reviewedMemoryTask?.cancel()
         reviewedMemoryTask = nil
-        guard !groups.isEmpty else { return }   // nothing to attach decisions to
+        guard !groups.isEmpty || hasSavedSession else { return }   // nothing to attach decisions to
         let fingerprint = SessionFingerprint(
             settings: currentSettings,
             groups: groups,

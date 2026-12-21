@@ -17,6 +17,23 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
     public var gpsMaxMeters: Double
     public var featurePrintMaxDistance: Float
     public var featurePrintPairRatio: Double
+    /// Longest total span a tight chain may reach. Gap-only chaining lets a
+    /// continuous sequence grow without bound (a walk at one frame per 9 s is
+    /// still "tight" at Normal), so a chain stops extending once the next
+    /// photo would put it past this span. Same idea for the loose pass.
+    public var tightMaxSpanSeconds: Double
+    public var looseMaxSpanSeconds: Double
+    /// Photos captured within this many seconds of each other get a slightly
+    /// looser likeness bar (`rapidBurstLikenessMargin`): a real burst moves
+    /// between frames, so its shots can drift apart in print space.
+    public var rapidBurstSeconds: Double
+    /// Added to `featurePrintMaxDistance` for a pair inside `rapidBurstSeconds`.
+    public var rapidBurstLikenessMargin: Float
+    /// A photo the comparer cannot measure (video, Live Photo, iCloud-only
+    /// print unavailable) joins a group only when it is within this many
+    /// seconds of every member it would join — or shares a burst identifier.
+    /// Beyond it, time alone is not evidence enough to put it in a pile.
+    public var unmeasuredAttachSeconds: Double
     /// Run the time-free screenshot pass (see `screenshotGroups`).
     ///
     /// Off by default. Turning it on can only add groups over leftovers,
@@ -70,6 +87,11 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
         gpsMaxMeters: Double = 100,
         featurePrintMaxDistance: Float = 0.55,
         featurePrintPairRatio: Double = 0.5,
+        tightMaxSpanSeconds: Double = 60,
+        looseMaxSpanSeconds: Double = 180,
+        rapidBurstSeconds: Double = 1.5,
+        rapidBurstLikenessMargin: Float = 0.10,
+        unmeasuredAttachSeconds: Double = 3.0,
         clusterScreenshots: Bool = false,
         screenshotPrintDistance: Float? = nil,
         clusterLookalikes: Bool = false,
@@ -80,10 +102,77 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
         self.gpsMaxMeters = gpsMaxMeters
         self.featurePrintMaxDistance = featurePrintMaxDistance
         self.featurePrintPairRatio = featurePrintPairRatio
+        self.tightMaxSpanSeconds = tightMaxSpanSeconds
+        self.looseMaxSpanSeconds = looseMaxSpanSeconds
+        self.rapidBurstSeconds = rapidBurstSeconds
+        self.rapidBurstLikenessMargin = rapidBurstLikenessMargin
+        self.unmeasuredAttachSeconds = unmeasuredAttachSeconds
         self.clusterScreenshots = clusterScreenshots
         self.screenshotPrintDistanceOverride = screenshotPrintDistance
         self.clusterLookalikes = clusterLookalikes
         self.lookalikePrintDistanceOverride = lookalikePrintDistance
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tightSeconds, looseSeconds, gpsMaxMeters, featurePrintMaxDistance
+        case featurePrintPairRatio, tightMaxSpanSeconds, looseMaxSpanSeconds
+        case rapidBurstSeconds, rapidBurstLikenessMargin, unmeasuredAttachSeconds
+        case clusterScreenshots, screenshotPrintDistanceOverride
+        case clusterLookalikes, lookalikePrintDistanceOverride
+    }
+
+    /// Decode with defaults for fields added after a cache/settings value was
+    /// written: an older GroupingCache.json or grouped result must still read,
+    /// with today's span caps and content rules filled in.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = GroupingSettings()
+        self.init(
+            tightSeconds: try container.decodeIfPresent(Double.self, forKey: .tightSeconds)
+                ?? defaults.tightSeconds,
+            looseSeconds: try container.decodeIfPresent(Double.self, forKey: .looseSeconds)
+                ?? defaults.looseSeconds,
+            gpsMaxMeters: try container.decodeIfPresent(Double.self, forKey: .gpsMaxMeters)
+                ?? defaults.gpsMaxMeters,
+            featurePrintMaxDistance: try container.decodeIfPresent(Float.self, forKey: .featurePrintMaxDistance)
+                ?? defaults.featurePrintMaxDistance,
+            featurePrintPairRatio: try container.decodeIfPresent(Double.self, forKey: .featurePrintPairRatio)
+                ?? defaults.featurePrintPairRatio,
+            tightMaxSpanSeconds: try container.decodeIfPresent(Double.self, forKey: .tightMaxSpanSeconds)
+                ?? defaults.tightMaxSpanSeconds,
+            looseMaxSpanSeconds: try container.decodeIfPresent(Double.self, forKey: .looseMaxSpanSeconds)
+                ?? defaults.looseMaxSpanSeconds,
+            rapidBurstSeconds: try container.decodeIfPresent(Double.self, forKey: .rapidBurstSeconds)
+                ?? defaults.rapidBurstSeconds,
+            rapidBurstLikenessMargin: try container.decodeIfPresent(Float.self, forKey: .rapidBurstLikenessMargin)
+                ?? defaults.rapidBurstLikenessMargin,
+            unmeasuredAttachSeconds: try container.decodeIfPresent(Double.self, forKey: .unmeasuredAttachSeconds)
+                ?? defaults.unmeasuredAttachSeconds,
+            clusterScreenshots: try container.decodeIfPresent(Bool.self, forKey: .clusterScreenshots)
+                ?? defaults.clusterScreenshots,
+            screenshotPrintDistance: try container.decodeIfPresent(Float.self, forKey: .screenshotPrintDistanceOverride),
+            clusterLookalikes: try container.decodeIfPresent(Bool.self, forKey: .clusterLookalikes)
+                ?? defaults.clusterLookalikes,
+            lookalikePrintDistance: try container.decodeIfPresent(Float.self, forKey: .lookalikePrintDistanceOverride)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tightSeconds, forKey: .tightSeconds)
+        try container.encode(looseSeconds, forKey: .looseSeconds)
+        try container.encode(gpsMaxMeters, forKey: .gpsMaxMeters)
+        try container.encode(featurePrintMaxDistance, forKey: .featurePrintMaxDistance)
+        try container.encode(featurePrintPairRatio, forKey: .featurePrintPairRatio)
+        try container.encode(tightMaxSpanSeconds, forKey: .tightMaxSpanSeconds)
+        try container.encode(looseMaxSpanSeconds, forKey: .looseMaxSpanSeconds)
+        try container.encode(rapidBurstSeconds, forKey: .rapidBurstSeconds)
+        try container.encode(rapidBurstLikenessMargin, forKey: .rapidBurstLikenessMargin)
+        try container.encode(unmeasuredAttachSeconds, forKey: .unmeasuredAttachSeconds)
+        try container.encode(clusterScreenshots, forKey: .clusterScreenshots)
+        try container.encodeIfPresent(screenshotPrintDistanceOverride, forKey: .screenshotPrintDistanceOverride)
+        try container.encode(clusterLookalikes, forKey: .clusterLookalikes)
+        try container.encodeIfPresent(lookalikePrintDistanceOverride, forKey: .lookalikePrintDistanceOverride)
     }
 
     /// Throws-free validation: the three named sensitivities are the only way
@@ -107,6 +196,27 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
 /// *reduce* a group's confidence.
 public protocol ImageComparer: Sendable {
     func distance(between first: String, and second: String) -> Float?
+    /// Whether this comparer can measure anything at all. The no-op comparer
+    /// says false so a staged scan does not schedule a similarity refine pass
+    /// that can never split a group.
+    var canCompare: Bool { get }
+    /// Optional batch hook: derive whatever the comparer needs for these
+    /// identifiers before `distance` is called one pair at a time. The
+    /// grouping pass calls it once per pass with every still photo in
+    /// scope; real comparers warm a persistent cache here. Default is a
+    /// no-op, so test stubs need not implement it.
+    func prefetch(_ identifiers: [String])
+    /// Tell the comparer which library snapshot it is measuring (the
+    /// persistent change token). A comparer with a disk cache keys its
+    /// saved prints on this token and drops them when the library changed,
+    /// so edited photos never keep stale measurements. Default is a no-op.
+    func prepareForLibrary(changeToken: String?)
+}
+
+public extension ImageComparer {
+    var canCompare: Bool { true }
+    func prefetch(_ identifiers: [String]) {}
+    func prepareForLibrary(changeToken: String?) {}
 }
 
 /// No-op comparer: no similarity signal at all. Groups then reach only the
@@ -114,6 +224,7 @@ public protocol ImageComparer: Sendable {
 public struct NoImageComparer: ImageComparer {
     public init() {}
     public func distance(between first: String, and second: String) -> Float? { nil }
+    public var canCompare: Bool { false }
 }
 
 /// Cheap pair prefilter for large time-free passes.
@@ -201,29 +312,26 @@ public enum Geo {
 
 /// Cluster assets into near-duplicate candidate groups.
 ///
-/// Time is the anchor: assets are chained when consecutive capture-time gaps are
-/// within the window. Everything else (GPS, dimensions, burst, image
-/// similarity) only reports how confident we are that the cluster really shows
-/// one thing. Two disjoint passes keep every asset in at most one group:
+/// Two stages:
 ///
-/// 1. **tight** — gaps within `tightSeconds`; these are the primary groups.
-/// 2. **loose** — assets left over as singletons, chained within
-///    `looseSeconds`, yielding lower-confidence groups.
+/// 1. **Time candidates** (`groupAssetsTimePasses`): tight then loose chains —
+///    consecutive gaps within the window, capped by the span limits. This is
+///    the fast, unmeasured first paint.
+/// 2. **Content resolution and opt-in passes** (`groupAssetsAddTimeFreePasses`):
+///    inside each time candidate, likeness decides who stays together when the
+///    comparer can measure (a photo joins only if it resembles *every* member
+///    of the group at `featurePrintMaxDistance`, with burst slack inside
+///    `rapidBurstSeconds`, unconditional equality for shared burst ids, and
+///    unmeasured photos attaching only within `unmeasuredAttachSeconds`); then
+///    the opt-in screenshot / look-alike passes cluster leftovers across time.
 ///
-/// `measureSimilarity: false` skips the comparer for the time-clustered
-/// groups: membership is identical (similarity never decides it) and
-/// `imagesSimilar` stays nil — the "not yet measured" reading. The scan path
-/// uses this because nothing user-facing consumes the confidence it would
-/// compute, and deriving a print per grouped photo was the scan's dominant
-/// cost. The screenshot pass always measures: its clustering needs the prints.
+/// With `NoImageComparer` (`canCompare == false`) the time candidates stand
+/// as the result — the pure time-only grouping used for calibration and
+/// fixtures.
 ///
-/// Three disjoint passes keep every asset in at most one group:
-///
-/// 1. **tight** — gaps within `tightSeconds`; these are the primary groups.
-/// 2. **loose** — assets left over as singletons, chained within
-///    `looseSeconds`, yielding lower-confidence groups.
-/// 3. **screenshot** / **lookalike** — time-free print clustering over the
-///    leftovers (opt-in; see `clusterScreenshots` / `clusterLookalikes`).
+/// `measureSimilarity: false` skips the comparer while forming the time
+/// candidates (their `imagesSimilar` stays nil); the content pass still
+/// measures the pairs membership needs.
 ///
 /// Output is deterministic: input is sorted by (capture time, identifier)
 /// before clustering, and no signal depends on dictionary iteration order.
@@ -247,13 +355,13 @@ public func groupAssets(
     )
 }
 
-/// The fast stage of `groupAssets`: enumerate-and-cluster only. Time is the
-/// anchor, so this runs in well under a second even on a 13k library and is
-/// exactly the prefix of the full result — same groups, same ids, same keys,
-/// because the opt-in passes only ever add groups over leftovers.
-///
-/// Call `groupAssetsAddTimeFreePasses` with the returned result to finish;
-/// the composition is equal to `groupAssets` (pinned by StagedGroupingTests).
+/// The fast first stage of `groupAssets`: enumerate and chain by time only.
+/// Runs in well under a second even on a 13k library. Its groups are the
+/// *candidate* queue — the content pass inside `groupAssetsAddTimeFreePasses`
+/// only ever splits them (or drops singletons), so the first paint shows real
+/// photos fast and the final membership settles in the background.
+/// Calling `groupAssetsAddTimeFreePasses` on the returned result reproduces
+/// `groupAssets` (pinned by StagedGroupingTests).
 public func groupAssetsTimePasses(
     _ assets: [AssetSnapshot],
     settings: GroupingSettings = GroupingSettings(),
@@ -271,13 +379,15 @@ public func groupAssetsTimePasses(
     let undated = assets.filter { $0.creationDate == nil }
         .map(\.localIdentifier).sorted()
 
-    let tightClusters = clusters(items, windowSeconds: settings.tightSeconds)
+    let tightClusters = clusters(items, windowSeconds: settings.tightSeconds,
+                                 maxSpanSeconds: settings.tightMaxSpanSeconds)
         .filter { $0.count >= 2 }
     if isCancelled() { return GroupingResult(settings: settings) }
     let inTight = Set(tightClusters.flatMap { $0.map(\.localIdentifier) })
 
     let leftovers = items.filter { !inTight.contains($0.localIdentifier) }
-    let looseClusters = clusters(leftovers, windowSeconds: settings.looseSeconds)
+    let looseClusters = clusters(leftovers, windowSeconds: settings.looseSeconds,
+                                 maxSpanSeconds: settings.looseMaxSpanSeconds)
         .filter { $0.count >= 2 }
     if isCancelled() { return GroupingResult(settings: settings) }
 
@@ -311,10 +421,13 @@ public func groupAssetsTimePasses(
     )
 }
 
-/// The opt-in passes on top of a completed `groupAssetsTimePasses` result:
-/// screenshot and look-alike clustering over leftovers only. Returned groups
-/// carry the same ids a one-shot `groupAssets` run assigns (the prefix keeps
-/// its ids; extras start after them), so the two compositions are identical.
+/// The finishing passes on top of a completed `groupAssetsTimePasses` result:
+/// first the content pass resolves each time candidate (likeness — not the
+/// clock — decides who stays together; see
+/// `groupAssetsResolveTimeGroupsByContent`), then the opt-in screenshot and
+/// look-alike clustering runs over leftovers. Returned groups carry the same
+/// ids a one-shot `groupAssets` run assigns, so the two compositions are
+/// identical.
 ///
 /// Live Photos are never hashed or printed — a Live Photo is one decision
 /// unit in the time passes, but hashing its still would double-measure a
@@ -328,6 +441,10 @@ public func groupAssetsAddTimeFreePasses(
     isCancelled: @Sendable () -> Bool = { false }
 ) -> GroupingResult {
     if isCancelled() { return GroupingResult(settings: settings) }
+    let resolvedTime = groupAssetsResolveTimeGroupsByContent(
+        timeResult, assets: assets, settings: settings,
+        comparer: comparer, isCancelled: isCancelled)
+    if isCancelled() { return GroupingResult(settings: settings) }
     let items = assets.filter { $0.creationDate != nil }
         .sorted { lhs, rhs in
             let l = lhs.creationDate!, r = rhs.creationDate!
@@ -337,7 +454,7 @@ public func groupAssetsAddTimeFreePasses(
     let undated = assets.filter { $0.creationDate == nil }
         .map(\.localIdentifier).sorted()
 
-    var groups = timeResult.groups
+    var groups = resolvedTime.groups
     let inTime = Set(groups.flatMap { $0.assetIdentifiers })
 
     // Screenshots are the one class the time anchor genuinely cannot see: the
@@ -400,14 +517,21 @@ public func groupAssetsAddTimeFreePasses(
     )
 }
 
-/// Chain items whose consecutive gaps are within `windowSeconds`.
-private func clusters(_ items: [AssetSnapshot], windowSeconds: Double) -> [[AssetSnapshot]] {
+/// Chain items whose consecutive gaps are within `windowSeconds`, stopping a
+/// chain once adding the next item would push its total span past
+/// `maxSpanSeconds`. The span cap is what bounds drift: gap-only chaining
+/// lets a continuous sequence (a walk, a market) become one endless group as
+/// long as each step is close enough.
+private func clusters(_ items: [AssetSnapshot], windowSeconds: Double,
+                      maxSpanSeconds: Double) -> [[AssetSnapshot]] {
     var result: [[AssetSnapshot]] = []
     var current: [AssetSnapshot] = []
     for asset in items {
-        if let last = current.last {
-            let gap = asset.creationDate!.timeIntervalSince(last.creationDate!)
-            if gap <= windowSeconds {
+        if let first = current.first, let last = current.last {
+            let date = asset.creationDate!
+            let gap = date.timeIntervalSince(last.creationDate!)
+            let span = date.timeIntervalSince(first.creationDate!)
+            if gap <= windowSeconds && span <= maxSpanSeconds {
                 current.append(asset)
                 continue
             }
@@ -418,6 +542,188 @@ private func clusters(_ items: [AssetSnapshot], windowSeconds: Double) -> [[Asse
     }
     if !current.isEmpty { result.append(current) }
     return result
+}
+
+/// Resolve the time candidates by content: inside each tight or loose time
+/// cluster, only photos that actually look alike stay together.
+///
+/// The clock still decides *where* to look — no photo is ever compared with a
+/// photo outside its time window — but likeness now decides membership:
+///
+///  - Two measurable still photos (not Live Photos, not videos, print
+///    available) belong together when their print distance is at or below
+///    `featurePrintMaxDistance` — the same number the Strict↔Loose slider
+///    sets, so the slider controls how alike photos must look. A pair within
+///    `rapidBurstSeconds` gets `rapidBurstLikenessMargin` of slack so a real
+///    burst survives its own frame-to-frame drift; a shared burst identifier
+///    is one decision unit and always stays together.
+///  - A photo with no usable measurement (video, Live Photo, iCloud-only
+///    print) joins a group only when it is within `unmeasuredAttachSeconds`
+///    of every member it joins — or shares a burst identifier. Time alone is
+///    not evidence enough to pile it with something it might not resemble.
+///
+/// Assignment is greedy in time order and requires the new photo to fit
+/// *every* member of a candidate group (complete linkage, not union-find):
+/// A can resemble B and B resemble C without A and C ever sharing a group,
+/// so a moderate match cannot bridge two unrelated subjects together. The
+/// first group it fits wins; otherwise it starts its own, and groups left
+/// with one member are not groups (the photos return to leftovers).
+///
+/// Deterministic: member order is time order (the time pass's), groups are
+/// numbered chronologically exactly like the time pass, and a library whose
+/// comparer cannot measure (`canCompare == false`) keeps the time candidates
+/// untouched — the unmeasured, time-only queue is the best available there.
+public func groupAssetsResolveTimeGroupsByContent(
+    _ timeResult: GroupingResult,
+    assets: [AssetSnapshot],
+    settings: GroupingSettings,
+    comparer: ImageComparer,
+    isCancelled: @Sendable () -> Bool = { false }
+) -> GroupingResult {
+    if isCancelled() { return GroupingResult(settings: settings) }
+    guard comparer.canCompare else { return timeResult }
+
+    let assetsById = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
+
+    // Warm the comparer for every still photo in the candidates in one batch:
+    // print derivation waits mostly on PhotoKit image delivery, and doing it
+    // pair-by-pair inside the clustering loops leaves the cores idle.
+    var seenForPrefetch = Set<String>()
+    var prefetchIds: [String] = []
+    for group in timeResult.groups where group.kind == .tight || group.kind == .loose {
+        for identifier in group.assetIdentifiers {
+            guard let asset = assetsById[identifier], asset.isPhoto, !asset.isLive,
+                  seenForPrefetch.insert(identifier).inserted else { continue }
+            prefetchIds.append(identifier)
+        }
+    }
+    if !prefetchIds.isEmpty {
+        comparer.prefetch(prefetchIds.sorted())
+        if isCancelled() { return GroupingResult(settings: settings) }
+    }
+
+    struct Piece {
+        let kind: Group.Kind
+        let members: [AssetSnapshot]
+        let unchangedGroup: Group?
+    }
+
+    var pieces: [Piece] = []
+    for group in timeResult.groups {
+        if isCancelled() { return GroupingResult(settings: settings) }
+        guard group.kind == .tight || group.kind == .loose else {
+            pieces.append(Piece(kind: group.kind, members: [], unchangedGroup: group))
+            continue
+        }
+        let members = group.assetIdentifiers.compactMap { assetsById[$0] }
+        guard members.count >= 2 else {
+            pieces.append(Piece(kind: group.kind, members: members, unchangedGroup: group))
+            continue
+        }
+        for component in contentGroups(members, settings: settings,
+                                       comparer: comparer, isCancelled: isCancelled) {
+            if isCancelled() { return GroupingResult(settings: settings) }
+            pieces.append(Piece(kind: group.kind, members: component,
+                                unchangedGroup: nil))
+        }
+    }
+
+    // Chronological renumbering; input order breaks ties so members of one
+    // time cluster keep their order.
+    let ordered = pieces.enumerated().sorted { lhs, rhs in
+        let l = lhs.element.members.first?.creationDate
+            ?? lhs.element.unchangedGroup?.start ?? .distantPast
+        let r = rhs.element.members.first?.creationDate
+            ?? rhs.element.unchangedGroup?.start ?? .distantPast
+        if l != r { return l < r }
+        return lhs.offset < rhs.offset
+    }.map(\.element)
+
+    var newGroups: [Group] = []
+    for piece in ordered {
+        let index = newGroups.count + 1
+        if let existing = piece.unchangedGroup {
+            var renumbered = existing
+            renumbered.groupId = String(format: "g%05d", index)
+            newGroups.append(renumbered)
+        } else {
+            newGroups.append(makeGroup(index: index, kind: piece.kind,
+                                       members: piece.members, settings: settings,
+                                       comparer: comparer))
+        }
+    }
+
+    let items = assets.filter { $0.creationDate != nil }
+        .sorted { lhs, rhs in
+            let l = lhs.creationDate!, r = rhs.creationDate!
+            if l != r { return l < r }
+            return lhs.localIdentifier < rhs.localIdentifier
+        }
+    let grouped = Set(newGroups.flatMap(\.assetIdentifiers))
+    let ungrouped = items.filter { !grouped.contains($0.localIdentifier) }
+        .map(\.localIdentifier).sorted()
+
+    return GroupingResult(
+        groups: newGroups,
+        ungroupedIdentifiers: ungrouped,
+        undatedIdentifiers: timeResult.undatedIdentifiers,
+        settings: settings
+    )
+}
+
+/// Greedy complete-linkage inside one time cluster: a member joins the first
+/// existing group it matches on every pair; otherwise it seeds a new group.
+/// Singleton groups are discarded by the caller (they stay leftovers).
+private func contentGroups(
+    _ members: [AssetSnapshot],
+    settings: GroupingSettings,
+    comparer: ImageComparer,
+    isCancelled: @Sendable () -> Bool
+) -> [[AssetSnapshot]] {
+    var groups: [[AssetSnapshot]] = []
+    for member in members {
+        if isCancelled() { return [] }
+        var joined = false
+        for index in groups.indices {
+            var fits = true
+            for existing in groups[index] {
+                if !pairLinks(member, existing, settings: settings, comparer: comparer) {
+                    fits = false
+                    break
+                }
+            }
+            if fits {
+                groups[index].append(member)
+                joined = true
+                break
+            }
+        }
+        if !joined { groups.append([member]) }
+    }
+    return groups.filter { $0.count >= 2 }
+}
+
+/// Would these two members sit in the same group?
+///
+/// A shared burst identifier is unconditional (one burst, one decision unit).
+/// Otherwise a pair of measurable still photos links when its print distance
+/// clears the slider's threshold — with `rapidBurstLikenessMargin` of slack
+/// inside `rapidBurstSeconds`. A pair the comparer cannot measure (video,
+/// Live Photo, missing print) links only when the two captures are within
+/// `unmeasuredAttachSeconds`: time alone stops being evidence quickly.
+private func pairLinks(_ a: AssetSnapshot, _ b: AssetSnapshot,
+                       settings: GroupingSettings,
+                       comparer: ImageComparer) -> Bool {
+    if let burst = a.burstIdentifier, burst == b.burstIdentifier {
+        return true
+    }
+    let gap = abs(a.creationDate!.timeIntervalSince(b.creationDate!))
+    if a.isPhoto, b.isPhoto, !a.isLive, !b.isLive,
+       let distance = comparer.distance(between: a.localIdentifier, and: b.localIdentifier) {
+        let slack = gap <= settings.rapidBurstSeconds ? settings.rapidBurstLikenessMargin : 0
+        return distance <= settings.featurePrintMaxDistance + slack
+    }
+    return gap <= settings.unmeasuredAttachSeconds
 }
 
 /// Time-free clustering for screenshots: union-find over "print says duplicate"
@@ -483,6 +789,20 @@ private func clusterByMeasuredPairs(
     let identifiers = items.map(\.localIdentifier)
     if isCancelled() { return [] }
     let pairs = prefilter.candidatePairs(for: identifiers, isCancelled: isCancelled)
+    if isCancelled() { return [] }
+    // Warm the comparer with only the photos the prefilter actually pairs:
+    // for the screenshot pass that is every member (all pairs), for the
+    // look-alike pass it is the prefiltered subset, not the whole leftovers.
+    // A comparer with a persistent cache stamps and keeps these vectors too.
+    if !pairs.isEmpty {
+        var involved = Set<Int>()
+        for (i, j) in pairs {
+            involved.insert(i)
+            involved.insert(j)
+        }
+        comparer.prefetch(involved.map { identifiers[$0] }.sorted())
+        if isCancelled() { return [] }
+    }
     var step = 0
     for (i, j) in pairs {
         step += 1
@@ -719,19 +1039,29 @@ extension GroupingSettings {
             switch self {
             case .closer:
                 return GroupingSettings(tightSeconds: 4, looseSeconds: 20,
-                                        featurePrintMaxDistance: 0.35)
+                                        featurePrintMaxDistance: 0.35,
+                                        tightMaxSpanSeconds: 24,
+                                        looseMaxSpanSeconds: 60)
             case .slightlyCloser:
                 return GroupingSettings(tightSeconds: 6, looseSeconds: 35,
-                                        featurePrintMaxDistance: 0.44)
+                                        featurePrintMaxDistance: 0.44,
+                                        tightMaxSpanSeconds: 36,
+                                        looseMaxSpanSeconds: 105)
             case .normal:
                 return GroupingSettings(tightSeconds: 10, looseSeconds: 60,
-                                        featurePrintMaxDistance: 0.55)
+                                        featurePrintMaxDistance: 0.55,
+                                        tightMaxSpanSeconds: 60,
+                                        looseMaxSpanSeconds: 180)
             case .slightlyWider:
                 return GroupingSettings(tightSeconds: 17, looseSeconds: 120,
-                                        featurePrintMaxDistance: 0.64)
+                                        featurePrintMaxDistance: 0.64,
+                                        tightMaxSpanSeconds: 102,
+                                        looseMaxSpanSeconds: 360)
             case .wider:
                 return GroupingSettings(tightSeconds: 30, looseSeconds: 240,
-                                        featurePrintMaxDistance: 0.75)
+                                        featurePrintMaxDistance: 0.75,
+                                        tightMaxSpanSeconds: 180,
+                                        looseMaxSpanSeconds: 720)
             }
         }
 

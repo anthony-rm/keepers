@@ -25,6 +25,11 @@ public struct SessionFingerprint: Hashable, Sendable {
             "gps=\(settings.gpsMaxMeters)",
             "print=\(settings.featurePrintMaxDistance)",
             "ratio=\(settings.featurePrintPairRatio)",
+            "tspan=\(settings.tightMaxSpanSeconds)",
+            "lspan=\(settings.looseMaxSpanSeconds)",
+            "rapid=\(settings.rapidBurstSeconds)",
+            "rmargin=\(settings.rapidBurstLikenessMargin)",
+            "attach=\(settings.unmeasuredAttachSeconds)",
             "shots=\(settings.clusterScreenshots)",
         ]
         if !settings.screenshotPrintTracksMain {

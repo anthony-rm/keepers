@@ -142,18 +142,21 @@ private struct StubComparer: ImageComparer {
     #expect(groupAssets(noGPS).groups[0].signals.gpsClose == nil)
 }
 
-@Test func imageSimilarityDrivesConfidence() {
+@Test func imageSimilarityDrivesConfidenceAndDissimilarPhotosSplitApart() {
     let assets = [photo("a", at: 0), photo("b", at: 5), photo("c", at: 9)]
     let same = StubComparer(["a": ["b": 1, "c": 0], "b": ["c": 1]])
     let groups = groupAssets(assets, settings: settings(printMax: 4), comparer: same).groups
+    #expect(groups.count == 1)
     #expect(groups[0].signals.imagesSimilar == true)
     #expect(groups[0].signals.comparedPairs == 3)
     #expect(groups[0].confidence == .high)
 
+    // With a real comparer, likeness decides membership: photos that do not
+    // look alike inside the time window no longer become a group at all.
     let different = StubComparer(["a": ["b": 40, "c": 32], "b": ["c": 36]])
-    let g2 = groupAssets(assets, settings: settings(printMax: 4), comparer: different).groups
-    #expect(g2[0].signals.imagesSimilar == false)
-    #expect(g2[0].confidence == .medium)
+    let split = groupAssets(assets, settings: settings(printMax: 4), comparer: different)
+    #expect(split.groups.isEmpty)
+    #expect(split.ungroupedIdentifiers == ["a", "b", "c"])
 }
 
 @Test func anUncomparablePairDoesNotLowerConfidence() {

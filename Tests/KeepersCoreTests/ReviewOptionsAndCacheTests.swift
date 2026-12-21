@@ -19,6 +19,12 @@ private final class SwitchableTokens: LibraryChangeTokens, @unchecked Sendable {
         lock.lock(); unchanged = value; lock.unlock()
     }
 
+    /// Simulates a real library change: the current token moves on, so any
+    /// older token no longer proves unchanged.
+    func advanceTo(_ token: String) {
+        lock.lock(); tokenValue = token; lock.unlock()
+    }
+
     func captureToken() -> String? {
         lock.lock(); defer { lock.unlock() }
         return tokenValue
@@ -358,10 +364,19 @@ struct ReviewOptionsAndCacheTests {
 
     @Test func externalChangeRaisesBannerAndDismissClearsIt() async {
         let home = TestHome()
-        let flow = makeFlow(assets: threeGroups(), home: home, cache: home.cache)
+        let tokens = SwitchableTokens()
+        let flow = makeFlow(assets: threeGroups(), home: home, tokens: tokens, cache: home.cache)
         await flow.resumeIfPossible()
         #expect(!flow.externalLibraryChangeDetected)
 
+        // A notification while the library is still the state the review was
+        // built from (an echo of our own commit, a coalesced update) is not a
+        // warning.
+        flow.handleLibraryChangeNotification()
+        #expect(!flow.externalLibraryChangeDetected)
+
+        // Once the library really moved past the loaded token, the bar shows.
+        tokens.advanceTo("token-2")
         flow.handleLibraryChangeNotification()
         #expect(flow.externalLibraryChangeDetected)
         #expect(flow.announcement?.text == "Your library changed")

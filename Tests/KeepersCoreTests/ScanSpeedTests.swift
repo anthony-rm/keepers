@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import KeepersCore
 
-/// The scan-time contract the user actually feels: membership lands without
-/// waiting on similarity measurement, and the flag that buys that speed never
-/// changes membership or the session fingerprint.
+/// The scan-time contract the user actually feels: the time-candidate prefix
+/// lands without waiting on similarity measurement; the content pass then
+/// measures only the pairs membership needs, in the background.
 
 private final class CountingComparer: ImageComparer, @unchecked Sendable {
     private let lock = NSLock()
@@ -90,12 +90,19 @@ struct ScanSpeedTests {
         #expect(measuredFP.value == unmeasuredFP.value)
     }
 
-    /// Scan-path behavior: groups arrive, membership is right, and the
-    /// signals that need no prints survive while the similarity signal reads
-    /// as "not measured", not as "different".
+    /// Scan-path behavior: the time prefix publishes unmeasured candidates;
+    /// the content pass that resolves them measures the pairs membership
+    /// needs, so the settled group carries real signals.
     @Test func scanWithoutMeasurementPublishesGroupsAndSignals() {
         let assets = [photo("a", at: 0), photo("b", at: 3)]
         let settings = GroupingSettings.Sensitivity.normal.settings
+
+        let candidates = groupAssetsTimePasses(assets, settings: settings,
+                                               comparer: CountingComparer(),
+                                               measureSimilarity: false)
+        #expect(candidates.groups.count == 1)
+        #expect(candidates.groups[0].signals.imagesSimilar == nil)
+        #expect(candidates.groups[0].signals.comparedPairs == 0)
 
         let measured = groupAssets(assets, settings: settings,
                                    comparer: CountingComparer(),
@@ -103,8 +110,8 @@ struct ScanSpeedTests {
         #expect(measured.groups.count == 1)
         #expect(measured.groups[0].assetIdentifiers == ["a", "b"])
         #expect(measured.groups[0].signals.burstLinked == false)
-        #expect(measured.groups[0].signals.imagesSimilar == nil)
-        #expect(measured.groups[0].signals.comparedPairs == 0)
+        #expect(measured.groups[0].signals.imagesSimilar == true)
+        #expect(measured.groups[0].signals.comparedPairs == 1)
         #expect(abs(measured.groups[0].signals.maxGapSeconds - 3.0) < 1e-9)
     }
 }
