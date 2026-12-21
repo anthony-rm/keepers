@@ -8,7 +8,7 @@ Keepers is a free, open-source macOS app for clearing near-duplicate photos out 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 199](https://img.shields.io/badge/tests-199%20passing-brightgreen)
+![Tests: 225](https://img.shields.io/badge/tests-225%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -44,9 +44,12 @@ Keepers takes the opposite stance:
 
 **Find the near-duplicates**
 
-- Time-anchored grouping with a Strict ↔ Loose sensitivity slider and optional GPS, dimensions, burst-linkage and Apple Vision feature-print signals.
+- Time-anchored time windows with a Strict ↔ Loose sensitivity slider; the slider also sets how alike photos must look to share a group (Closer 0.35 → Wider 0.75 Vision print distance).
+- **Likeness decides membership:** inside each time window a background Vision pass keeps only photos that resemble every other member (no bridging through half-matches, an unrelated frame between two duplicates does not break the pair). Rapid frames get a little slack, burst-linked photos always stay together, and videos, Live Photos or iCloud-only photos attach only when within a few seconds.
+- Span caps keep a continuous stroll (or a long loose window) from chaining into one endless group.
 - Opt-in passes for **screenshots** and **look-alike copies** saved weeks apart, with a fast aHash prefilter so large libraries stay quick.
 - **Staged scanning:** time-clustered groups appear first while the deeper passes keep checking in the background.
+- **Derived feature prints are cached on disk per photo** (`FeaturePrints.plist`, keyed on the asset's modification date): relaunches, sensitivity changes and album changes reuse them in about a second, and after a library change only new or edited candidate photos are re-derived — unchanged vectors are revalidated, not recomputed. The first scan derives prints over a bounded worker pool (about 30 s for the 11k-asset reference library, down from ~2.5 minutes serially).
 - Narrow the review to **one album** (or all albums), keep only **bursts**, finish a group to sink it, and hide finished groups with “Unfinished only”.
 - Order groups Newest, Oldest, Largest, or Shuffled; the settled order and review-bar choices are remembered across launches (Shuffled is fresh each press).
 
@@ -127,7 +130,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (199 tests, 17 suites) and covers grouping, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, album scoping, the progress totals, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (225 tests, 20 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, album scoping, the progress totals, library-change notice contracts, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 ## How it's built
 
