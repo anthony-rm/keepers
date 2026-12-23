@@ -889,7 +889,7 @@ struct GroupCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(12)
-        .nativeGlassCard(cornerRadius: 14)
+        .nativeScrollCard(cornerRadius: 14)
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(model.isGroupReviewed(group)

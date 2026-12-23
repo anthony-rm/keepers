@@ -13,6 +13,7 @@ struct PhotoPreviewOverlay: View {
     @ObservedObject var images: ReviewImagesStore
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var fade = PreviewFadeState()
 
     var body: some View {
         ZStack {
@@ -21,19 +22,78 @@ struct PhotoPreviewOverlay: View {
             VStack(spacing: 0) {
                 topBar
                 ZStack {
+                    if let outgoing = fade.outgoingIdentifier {
+                        preview(for: outgoing)
+                            .opacity(fade.outgoingOpacity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     if let identifier = model.previewIdentifier {
+                        // While the model has already moved to the next photo
+                        // but the fade state has not caught up, keep the
+                        // incoming photo hidden so it cannot flash for a frame.
+                        let visible = (fade.currentIdentifier ?? identifier) == identifier
+                            ? fade.incomingOpacity : 0
                         preview(for: identifier)
-                            .id(identifier)
-                            .transition(.opacity)
+                            .opacity(visible)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
-                           value: model.previewIdentifier)
             }
         }
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
+        .onAppear {
+            fade.currentIdentifier = model.previewIdentifier
+            fade.outgoingIdentifier = nil
+            fade.incomingOpacity = 1
+        }
+        .onChange(of: model.previewIdentifier) { identifier in
+            transition(to: identifier)
+        }
+        .task(id: model.previewMembers) {
+            let pixels = 700 * max(1, displayScale)
+            for member in model.previewMembers {
+                ThumbnailCoordinator.shared.request(member, pixelSize: pixels, fit: .fit)
+            }
+        }
+    }
+
+    private func transition(to identifier: String?) {
+        guard identifier != fade.currentIdentifier else { return }
+        let previous = fade.currentIdentifier
+        fade.generation += 1
+        let generation = fade.generation
+        guard let identifier else {
+            fade.currentIdentifier = nil
+            fade.outgoingIdentifier = nil
+            fade.incomingOpacity = 1
+            return
+        }
+        guard !reduceMotion, let previous, previous != identifier else {
+            fade.currentIdentifier = identifier
+            fade.outgoingIdentifier = nil
+            fade.outgoingOpacity = 1
+            fade.incomingOpacity = 1
+            return
+        }
+        // Fade the old photo to the dark backdrop, then fade the next one in.
+        // A cross-dissolve ghosts two different photos over each other.
+        fade.outgoingIdentifier = previous
+        fade.outgoingOpacity = 1
+        fade.incomingOpacity = 0
+        fade.currentIdentifier = identifier
+        withAnimation(.easeIn(duration: 0.10)) {
+            fade.outgoingOpacity = 0
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard fade.generation == generation else { return }
+            fade.outgoingIdentifier = nil
+            withAnimation(.easeOut(duration: 0.16)) {
+                fade.incomingOpacity = 1
+            }
+        }
     }
 
     private var topBar: some View {
@@ -129,7 +189,7 @@ struct PhotoPreviewOverlay: View {
         }
         .help("Click to mark or keep · double-click to zoom to 100%")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(accessibilityLabel(marked: marked, protected: protectedLabel)))
+        .accessibilityLabel(Text(accessibilityLabel(for: identifier, marked: marked, protected: protectedLabel)))
         .accessibilityHint(Text("Left and Right move within the group, Up and Down move between groups, Return marks for deletion, Space or Escape closes"))
         .accessibilityAddTraits(marked ? [.isButton, .isSelected] : [.isButton])
         .accessibilityAction {
@@ -137,13 +197,24 @@ struct PhotoPreviewOverlay: View {
         }
     }
 
-    private func accessibilityLabel(marked: Bool, protected: String?) -> String {
+    private func accessibilityLabel(for identifier: String, marked: Bool,
+                                    protected: String?) -> String {
         var parts = [marked ? "Marked for deletion" : "Photo"]
         if let protected { parts.append(protected) }
-        if let identifier = model.previewIdentifier,
-           model.assetsByIdentifier[identifier]?.isLive == true {
+        if model.assetsByIdentifier[identifier]?.isLive == true {
             parts.append("Live Photo — kept or deleted as one item")
         }
         return parts.joined(separator: ", ")
     }
+}
+
+/// Drives the preview's sequential fade without `@State` (the CLT cannot
+/// expand SwiftUI's State macro): old photo fades out, then the next fades in.
+@MainActor
+private final class PreviewFadeState: ObservableObject {
+    @Published var currentIdentifier: String?
+    @Published var outgoingIdentifier: String?
+    @Published var outgoingOpacity: Double = 1
+    @Published var incomingOpacity: Double = 1
+    var generation = 0
 }

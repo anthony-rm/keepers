@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Native macOS 26+ Liquid Glass controls, with the pre-26 bordered styles as
@@ -137,6 +138,14 @@ extension View {
         modifier(NativeGlassCardModifier(cornerRadius: cornerRadius, interactive: interactive))
     }
 
+    /// Lightweight card for scrolling lists. Glass (and even material) makes
+    /// every card recompute a backdrop as it moves; a solid control-background
+    /// fill with a hairline and soft shadow reads the same at list density and
+    /// keeps scrolling at display rate.
+    func nativeScrollCard(cornerRadius: CGFloat = 14) -> some View {
+        modifier(NativeScrollCardModifier(cornerRadius: cornerRadius))
+    }
+
     /// Floating bottom action bar: Liquid Glass capsule-panel on macOS 26+,
     /// material + hairline border + soft shadow before.
     func nativeGlassBar(cornerRadius: CGFloat = 22) -> some View {
@@ -185,6 +194,18 @@ private struct NativeGlassCardModifier: ViewModifier {
                 .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1))
                 .shadow(color: .black.opacity(0.10), radius: 10, y: 3)
         }
+    }
+}
+
+private struct NativeScrollCardModifier: ViewModifier {
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(Color(nsColor: .controlBackgroundColor), in: shape)
+            .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .shadow(color: .black.opacity(0.09), radius: 5, y: 2)
     }
 }
 

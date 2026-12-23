@@ -322,7 +322,7 @@ struct HistoryView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nativeGlassCard(cornerRadius: 10)
+        .nativeScrollCard(cornerRadius: 10)
         .accessibilityElement(children: .combine)
     }
 }
