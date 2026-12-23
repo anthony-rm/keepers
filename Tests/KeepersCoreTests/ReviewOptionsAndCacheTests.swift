@@ -346,7 +346,7 @@ struct ReviewOptionsAndCacheTests {
         #expect(flow.focusedGroupKey == secondKey)
         flow.focusPreviousGroup()
         #expect(flow.focusedGroupKey == firstKey)
-        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.last)
+        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.first)
         flow.focusPreviousGroup()
         #expect(flow.focusedGroupKey == firstKey, "clamped at the first group")
 
@@ -357,7 +357,7 @@ struct ReviewOptionsAndCacheTests {
         fresh.focusPreviousGroup()
         #expect(fresh.focusedGroupKey == freshOrdered.last?.groupKey,
                 "swiping back from no focus lands on the last group")
-        #expect(fresh.focusedIdentifier == freshOrdered.last?.assetIdentifiers.last)
+        #expect(fresh.focusedIdentifier == freshOrdered.last?.assetIdentifiers.first)
     }
 
     // MARK: - External library change

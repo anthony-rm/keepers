@@ -74,6 +74,8 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private var pending: [String: PendingEntry] = [:]
     private var activeToken: String?
     private var prepared = false
+    private var progressHandler: (@Sendable (ComparerProgress) -> Void)?
+    private var lastProgressReport = Date.distantPast
     private let cacheURL: URL?
     private let workers: Int
     private let stampProvider: StampProvider
@@ -97,6 +99,15 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         self.cacheURL = cacheURL
         self.workers = max(1, workers > 0 ? workers : FeaturePrintComparer.defaultWorkers)
         self.stampProvider = stampProvider
+    }
+
+    /// Install the batch-progress callback used to show "Measuring your
+    /// photos — about 30 seconds left" while prints are derived off-main.
+    public func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?) {
+        lock.lock()
+        progressHandler = handler
+        lastProgressReport = .distantPast
+        lock.unlock()
     }
 
     // MARK: - ImageComparer
@@ -208,7 +219,15 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         lock.unlock()
         toDerive.append(contentsOf: missingIds)
 
-        let derived = deriveAll(toDerive, stamps: current)
+        var derived = 0
+        if !toDerive.isEmpty {
+            let batchTotal = toDerive.count
+            reportProgress(completed: 0, total: batchTotal, force: true)
+            derived = deriveAll(toDerive, stamps: current) { [weak self] done in
+                self?.reportProgress(completed: done, total: batchTotal)
+            }
+            reportProgress(completed: batchTotal, total: batchTotal, force: true)
+        }
 
         if promoted > 0 || derived > 0 {
             saveCache()
@@ -240,12 +259,29 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
 
     // MARK: - Derivation
 
+    /// Throttled progress report to the flow (at most ~10 Hz, always the
+    /// first and last tick of a batch). The handler runs outside the lock so
+    /// it can hop to the main actor without stalling derivation workers.
+    private func reportProgress(completed: Int, total: Int, force: Bool = false) {
+        guard total > 0 else { return }
+        lock.lock()
+        let handler = progressHandler
+        let now = Date()
+        let due = force || completed == 0 || completed >= total
+            || now.timeIntervalSince(lastProgressReport) >= 0.1
+        if due { lastProgressReport = now }
+        lock.unlock()
+        guard due, let handler else { return }
+        handler(ComparerProgress(completed: min(completed, total), total: total))
+    }
+
     /// Derive every missing vector, optionally spread over `workers` utility
     /// queues. Concurrency is bounded and optional: PhotoKit image delivery
     /// dominates, and more workers only help while the request pipeline is
     /// not saturated. On the main thread (tests, defensive callers) it stays
     /// strictly serial and derivation degrades to nil.
-    private func deriveAll(_ identifiers: [String], stamps: [String: Double]) -> Int {
+    private func deriveAll(_ identifiers: [String], stamps: [String: Double],
+                           onProgress: @escaping @Sendable (Int) -> Void) -> Int {
         guard !identifiers.isEmpty else { return 0 }
         let workerCount = Thread.isMainThread ? 1 : min(max(1, workers), identifiers.count)
         if workerCount == 1 {
@@ -253,13 +289,17 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
             for identifier in identifiers
             where storeDerived(identifier, stamp: stamps[identifier]) {
                 count += 1
+                onProgress(count)
             }
             return count
         }
         final class Counter: @unchecked Sendable {
             private let lock = NSLock()
             private var value = 0
-            func increment() { lock.lock(); value += 1; lock.unlock() }
+            func increment() -> Int {
+                lock.lock(); value += 1; let now = value; lock.unlock()
+                return now
+            }
             var count: Int { lock.lock(); defer { lock.unlock() }; return value }
         }
         let counter = Counter()
@@ -273,7 +313,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
                 while index < identifiers.count {
                     let identifier = identifiers[index]
                     if self.storeDerived(identifier, stamp: stamps[identifier]) {
-                        counter.increment()
+                        onProgress(counter.increment())
                     }
                     index += workerCount
                 }
@@ -366,23 +406,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// Current `modificationDate` stamps for the requested assets, read in
     /// chunks through PhotoKit fetches. Missing identifiers mean the asset is
     /// gone or has no modification date.
-    private static let libraryStamps: StampProvider = { identifiers in
-        var result: [String: Double] = [:]
-        result.reserveCapacity(identifiers.count)
-        var start = 0
-        let chunkSize = 500
-        while start < identifiers.count {
-            let end = min(start + chunkSize, identifiers.count)
-            let slice = Array(identifiers[start..<end])
-            let fetch = PHAsset.fetchAssets(withLocalIdentifiers: slice, options: nil)
-            fetch.enumerateObjects { asset, _, _ in
-                guard let modified = asset.modificationDate else { return }
-                result[asset.localIdentifier] = modified.timeIntervalSince1970
-            }
-            start = end
-        }
-        return result
-    }
+    private static let libraryStamps: StampProvider = { PhotoAssetStamps.fetch($0) }
 
     // MARK: - Persistence
 

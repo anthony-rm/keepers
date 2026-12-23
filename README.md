@@ -8,7 +8,7 @@ Keepers is a free, open-source macOS app for clearing near-duplicate photos out 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 225](https://img.shields.io/badge/tests-225%20passing-brightgreen)
+![Tests: 240](https://img.shields.io/badge/tests-240%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -27,16 +27,7 @@ Keepers takes the opposite stance:
 
 ## A look inside
 
-<table>
-<tr>
-<td width="50%"><img src="docs/assets/keepers-onboarding.png" alt="Onboarding: a sample group teaches tap-to-mark"></td>
-<td width="50%"><img src="docs/assets/keepers-compare.png" alt="Compare window: photos side by side with Flicker, Burst Only, and linking"></td>
-</tr>
-<tr>
-<td align="center"><em>Try the sample group before opening your library</em></td>
-<td align="center"><em>Compare up close — flicker between two takes, or scope to the burst</em></td>
-</tr>
-</table>
+<img src="docs/assets/keepers-onboarding.png" width="520" alt="Onboarding: a sample group teaches tap-to-mark">
 
 *(Screenshots are captured from the built-in demo library using `--demo`; no personal photos are involved.)*
 
@@ -47,16 +38,18 @@ Keepers takes the opposite stance:
 - Time-anchored time windows with a Strict ↔ Loose sensitivity slider; the slider also sets how alike photos must look to share a group (Closer 0.35 → Wider 0.75 Vision print distance).
 - **Likeness decides membership:** inside each time window a background Vision pass keeps only photos that resemble every other member (no bridging through half-matches, an unrelated frame between two duplicates does not break the pair). Rapid frames get a little slack, burst-linked photos always stay together, and videos, Live Photos or iCloud-only photos attach only when within a few seconds.
 - Span caps keep a continuous stroll (or a long loose window) from chaining into one endless group.
-- Opt-in passes for **screenshots** and **look-alike copies** saved weeks apart, with a fast aHash prefilter so large libraries stay quick.
+- Opt-in passes for **screenshots** and **look-alike copies** saved weeks apart, with a fast persistent aHash prefilter (hashes cached per photo and derived on a worker pool) so large libraries and sensitivity changes stay quick.
 - **Staged scanning:** time-clustered groups appear first while the deeper passes keep checking in the background.
-- **Derived feature prints are cached on disk per photo** (`FeaturePrints.plist`, keyed on the asset's modification date): relaunches, sensitivity changes and album changes reuse them in about a second, and after a library change only new or edited candidate photos are re-derived — unchanged vectors are revalidated, not recomputed. The first scan derives prints over a bounded worker pool (about 30 s for the 11k-asset reference library, down from ~2.5 minutes serially).
-- Narrow the review to **one album** (or all albums), keep only **bursts**, finish a group to sink it, and hide finished groups with “Unfinished only”.
-- Order groups Newest, Oldest, Largest, or Shuffled; the settled order and review-bar choices are remembered across launches (Shuffled is fresh each press).
+- **Calm progress with a time estimate:** every slow phase names what Keepers is doing — preparing your library, finding similar photos, measuring your photos, updating your matches — and, once measurement progress exists, roughly how long is left.
+- **Derived feature prints are cached on disk per photo** (`FeaturePrints.plist`, keyed on the asset's modification date): relaunches, sensitivity changes and album changes reuse them in about a second, and after a library change only new or edited candidate photos are re-derived — unchanged vectors are revalidated, not recomputed. The first scan derives prints over a bounded worker pool (about 30 s for the 11k-asset reference library, down from ~2.5 minutes serially). The look-alike pass's aHash values are cached the same way (`PhotoHashes.plist`), so only new or edited photos are ever hashed again.
+- Narrow the review to **one album** (or all albums), keep only **bursts**, finish a group to sink it, and hide finished groups with “Unfinished only” — all in the Parameters window.
+- Order groups Newest, Oldest, Largest, or Shuffled in Parameters; the settled order and parameters are remembered across launches (Shuffled is fresh each press).
 
 **Review at your speed**
 
-- Tap to mark for deletion — or use the keyboard: Space, arrows, Return, `⌘K` keep-only-this, `⇧⌘↩` finish, `⌥⌘N` next unfinished, `⌘Z` / `⇧⌘Z` undo/redo, `⌘R` rescan, `⌘=` / `⌘−` resize, `⌘⌫` commit.
-- **Compare window:** the whole group or just the burst, with linked zoom/pan, force-press 100% peek, **Flicker** to cross-fade two takes over each other, **Overlay** for a static half-and-half blend, and **Motion** to play a Live Photo’s movement. Press `1`–`9` to keep only that member.
+- Tap to mark for deletion — or use the keyboard like a native macOS photo app: **Space** opens a smooth full-window preview, **← / →** move through photos of the same group, **↑ / ↓** jump to the first photo of another group, **Return** marks or unmarks the shown photo without closing the preview, **Esc** or **Space** closes it. `⌘,` opens Parameters, `⌘K` keep-only-this, `⇧⌘↩` finish, `⌥⌘N` next unfinished, `⌘Z` / `⇧⌘Z` undo/redo, `⌘R` rescan, `⌘=` / `⌘−` resize, `⌘⌫` commit.
+- **Parameters window (`⌘,`):** the review bar stays calm — only a Parameters button and the Delete button. Grouping (Strict … Loose), More matches (Include screenshots, Include copies), Review (Album, Order, Unfinished only, Bursts only) live there, plus an optional **Fine-tuning** section for power users: Likeness threshold, Time reach and Burst slack sit behind per-control enable toggles with numeric readouts, and **Reset to Defaults** puts everything back. Nothing in the window deletes anything; the commit button stays the only action that moves photos.
+- **Photo preview:** one photo at a time over the review, with a smooth open/close animation and cross-fade between photos, zoom and pan (pinch, double-click, drag), force-press 100% peek, and a quiet "N of M" position. Click the photo to mark or keep; Return does the same without closing it.
 - **Zoomable stream:** pinch, swipe between groups, hover lift, spring transitions, and Force Touch haptics — all gated by Reduce Motion where it should be.
 - **Move History:** every commit is appended to `DeletionLog.json` and readable in-app under File › Move History, including what was left in place and why.
 
@@ -120,7 +113,7 @@ Want to see it without touching your library?
 dist/Keepers.app/Contents/MacOS/Keepers --demo
 ```
 
-`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-marked`, and `--demo-compare` are available for screenshots and manual checks.
+`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-marked`, and `--demo-preview` are available for screenshots and manual checks.
 
 ## Build, test, verify
 
@@ -130,7 +123,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (225 tests, 20 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/compare flows, album scoping, the progress totals, library-change notice contracts, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (240 tests, 23 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 ## How it's built
 
@@ -138,7 +131,7 @@ Three SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 
 - **`Sources/KeepersCore`** — pure Foundation. `AssetSnapshot`, the grouping engine, the deletion-plan model with its violation codes and revert rules, `LiveStateChecker` + `Committer`, `SessionStore` (fingerprint + PhotoKit change tokens), localization helper, and `KeepersFlow` — the entire UI state machine as one testable `ObservableObject`. Every rule in this list is unit-tested without a photo library.
 - **`Sources/KeepersPhotoKit`** — the only code that imports Photos: the `LibraryLoader` / `LibraryAccess` / `LibraryChangeTokens` adapter, AppKit thumbnail store, Vision `FeaturePrint` comparer, aHash prefilter, persistent change-token observer, and the library-opener verifier (read-only SQLite check of `ZASSET` UUIDs so Keepers can prove PhotoKit switched libraries before anyone deletes anything).
-- **`Sources/KeepersApp`** — the SwiftUI shell: onboarding, scan, review stream, fullscreen compare, zoomable photo views, move history, keyboard bridge, VoiceOver/haptics, localized resources, and the `--demo` library.
+- **`Sources/KeepersApp`** — the SwiftUI shell: onboarding, scan, review stream, full-window photo preview, zoomable photo views, move history, keyboard bridge, VoiceOver/haptics, localized resources, and the `--demo` library.
 
 Data lives in `~/Library/Application Support/Keepers/` (`session.json`, `DeletionLog.json`). Nothing is uploaded anywhere.
 
@@ -152,7 +145,7 @@ Good first contributions:
 
 - **Translations:** add or improve a `Sources/KeepersApp/Resources/*.lproj/Localizable.strings` file.
 - **Bug reports:** tell us macOS version, what you expected, what happened, and (if possible) the demo-mode reproduction.
-- **UX polish:** compare interactions, keyboard flow, accessibility, empty states.
+- **UX polish:** preview interactions, keyboard flow, accessibility, empty states.
 - **Tests:** grouping edge cases, new protection rules, session migration.
 
 Before opening a PR, run `./scripts/verify_swift.sh` and keep module boundaries intact (`KeepersCore` imports only Foundation; only `KeepersPhotoKit` imports Photos/AppKit). Read [CONTRIBUTING.md](CONTRIBUTING.md) for the house rules, then open an issue or a pull request. If you have a big idea, start a discussion/issue first so we can shape it together.

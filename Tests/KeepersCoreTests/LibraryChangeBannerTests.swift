@@ -148,7 +148,7 @@ struct LibraryChangeBannerTests {
         #expect(relaunch.restoreNotice == nil)
     }
 
-    @Test func settingsChangeScanPersistsSoRelaunchDoesNotRewarn() async {
+    @Test func settingsChangeKeepsMarksAndRelaunchDoesNotRewarn() async {
         let home = BannerHome()
         let tokens = BannerTokens()
         let assets = [photo("a", at: 0), photo("b", at: 3)]
@@ -157,23 +157,25 @@ struct LibraryChangeBannerTests {
         flow.handleTileTap("b")
         #expect(flow.restoreNotice == nil)
 
-        // Changing sensitivity re-clusters; the saved session is now for the
-        // old settings, so this run honestly warns once.
+        // Changing sensitivity re-clusters the same library; the user's mark
+        // is per photo and survives, with no "groups changed" warning.
         await flow.changeSensitivity(to: .wider)
-        #expect(flow.restoreNotice == .groupsChanged)
+        #expect(flow.restoreNotice == nil)
+        #expect(flow.isMarked("b"))
 
         // The next launch reads a session that matches what the scan produced:
-        // no repeated restore banner, and no decisions resurrected.
+        // no repeated restore banner, and the mark is still there.
         let second = bannerFlow(assets: assets, home: home, tokens: tokens,
                                 sensitivity: .wider)
         await second.requestAccessThenScan()
         #expect(second.restoreNotice == nil)
-        #expect(second.marks.isEmpty)
+        #expect(second.isMarked("b"))
 
         let third = bannerFlow(assets: assets, home: home, tokens: tokens,
                                sensitivity: .wider)
         await third.requestAccessThenScan()
         #expect(third.restoreNotice == nil)
+        #expect(third.isMarked("b"))
     }
 
     @Test func commitPersistsPostCommitTokenSoRelaunchDoesNotRewarn() async {

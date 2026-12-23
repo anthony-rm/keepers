@@ -219,9 +219,8 @@ struct ReviewStreamTests {
         await flow.requestAccessThenScan()
         let before = flow.visibleGroups
         let keyC = before[0].groupKey
-        // Open compare on c to give the stream a focused group, then close.
-        flow.openCompare(before[0])
-        flow.closeCompare()
+        // Focus a photo in c so the stream has a focused group.
+        flow.focusRight()
         #expect(flow.focusedGroupKey == keyC)
 
         flow.markGroupReviewed(before[0])   // c is reviewed
@@ -296,21 +295,6 @@ struct ReviewStreamTests {
         #expect(relaunched.reviewedGroupKeys.contains(keyC))
         #expect(relaunched.visibleGroups.map(\.groupKey) == [keyB, keyA, keyC])
         #expect(relaunched.shuffleSeed == nil)
-    }
-
-    @Test func compareValidationSinksTheGroupAndKeepsItInView() async {
-        let assets = threeGroups()
-        let (flow, _, _) = makeFlow(assets: assets)
-        await flow.requestAccessThenScan()
-        let top = flow.visibleGroups[0]
-        flow.openCompare(top)
-        var closed = false
-        flow.validateCompareGroup(onClose: { closed = true })
-        #expect(closed)
-        #expect(flow.compareGroup == nil)
-        #expect(flow.reviewedGroupKeys.contains(top.groupKey))
-        #expect(flow.visibleGroups.last?.groupKey == top.groupKey)
-        #expect(flow.scrollRequest?.target == .group(top.groupKey))
     }
 
     @Test func unfinishedFilterStillHidesFullyMarkedGroups() async {

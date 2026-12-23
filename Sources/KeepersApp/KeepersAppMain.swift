@@ -10,7 +10,6 @@ struct RootView: View {
     @ObservedObject var model: KeepersFlow
     let images: ReviewImagesStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ZStack {
@@ -26,7 +25,16 @@ struct RootView: View {
                     .transition(phaseTransition)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: model.phase)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.9),
+                   value: model.phase)
+        .background(
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.09), Color.clear],
+                startPoint: .top, endPoint: .center
+            )
+            .ignoresSafeArea()
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: Binding(
             get: { model.shortcutsPresented },
             set: { model.shortcutsPresented = $0 }
@@ -51,6 +59,12 @@ struct RootView: View {
         )) {
             StatsView(model: model, onClose: { model.dismissStats() })
         }
+        .sheet(isPresented: Binding(
+            get: { model.parametersPresented },
+            set: { model.parametersPresented = $0 }
+        )) {
+            ParametersView(model: model)
+        }
         .alert("Couldn't open that library", isPresented: Binding(
             get: { model.libraryOpenError != nil },
             set: { if !$0 { model.dismissLibraryOpenError() } }
@@ -74,10 +88,13 @@ struct RootView: View {
             guard DemoMode.isActive else { return }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 150_000_000)
-                for window in NSApp.windows where window.title == "Keepers" {
+                for window in NSApp.windows
+                    where window.isVisible && window.styleMask.contains(.titled)
+                    && !(window is NSPanel) {
                     window.setFrameAutosaveName("KeepersDemoMainWindow")
                     window.setContentSize(NSSize(width: 1100, height: 860))
                     window.center()
+                    break
                 }
             }
         }
@@ -108,19 +125,19 @@ struct RootView: View {
             )
     }
 
-    /// Demo-mode only: optionally pre-mark photos and open compare for the
+    /// Demo-mode only: optionally pre-mark photos and open the preview for the
     /// README screenshots. Compiles to a guard in normal runs.
     private func applyDemoSceneIfNeeded(_ phase: KeepersFlow.Phase) {
         guard phase == .review, DemoMode.isActive, !DemoMode.didApplyScene else { return }
         DemoMode.didApplyScene = true
         let marks = DemoMode.presetMarks
-        let shouldCompare = DemoMode.autoOpenCompare
+        let shouldPreview = DemoMode.autoOpenPreview
         Task { @MainActor in
             if !marks.isEmpty {
                 try? await Task.sleep(nanoseconds: 600_000_000)
                 for identifier in marks { model.handleTileTap(identifier) }
             }
-            if shouldCompare {
+            if shouldPreview {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 let burstGroup = model.groups.first { group in
                     let counts = Dictionary(grouping: group.assetIdentifiers) {
@@ -129,8 +146,7 @@ struct RootView: View {
                     return counts.contains { $0.key != nil && $0.value.count >= 2 }
                 }
                 if let group = burstGroup ?? model.groups.max(by: { $0.size < $1.size }) {
-                    model.openCompare(group)
-                    openWindow(id: CompareWindowID.id)
+                    model.openPreview(group)
                 }
             }
         }
@@ -154,8 +170,7 @@ struct OpeningLibraryOverlay: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+            .nativeGlassCard(cornerRadius: 14)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(localized("Opening %@ in Photos", name))
@@ -164,49 +179,56 @@ struct OpeningLibraryOverlay: View {
 
 // MARK: - Onboarding
 
+/// The same brand blue as the app icon; used for the onboarding illustration,
+/// denial tile and primary action, like Shrinkers' teal.
+enum KeepersBrand {
+    static let color = Color(red: 0.23, green: 0.48, blue: 0.86)
+}
+
 /// One interactive sample group, one action. The sample explains the unusual
 /// default (kept unless tapped) without a paragraph of prose.
 struct OnboardingView: View {
     @ObservedObject var model: KeepersFlow
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer(minLength: 12)
-            if model.authorization == .denied {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(.secondary)
-                Text("Keepers needs access to your photos.")
-                    .font(.title3.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                Text("You can grant access in System Settings.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                Link("Open System Settings", destination: URL(string:
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos")!)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-            } else {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(.tint)
-                VStack(spacing: 5) {
-                    Text("Choose the copies to keep.")
-                        .font(.title2.weight(.semibold))
-                    Text("Keepers gathers look-alike photos from your library.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+        ZStack {
+            OnboardingBackdrop()
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
+                if model.authorization == .denied {
+                    deniedContent
+                } else {
+                    welcomeContent
                 }
-                SampleGroupCard()
-                Button("Open my photo library") {
-                    Task { await model.requestAccessThenScan() }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                Text("Free and open source · Your photos never leave your Mac")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 24)
             }
+            .padding(40)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task { await model.resumeIfPossible() }
+    }
+
+    private var welcomeContent: some View {
+        VStack(spacing: 0) {
+            appIconView
+                .accessibilityHidden(true)
+            Text("Pick the photos to delete.")
+                .font(.system(size: 30, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.top, 24)
+            SampleGroupCard()
+                .padding(.top, 26)
+            Button {
+                Task { await model.requestAccessThenScan() }
+            } label: {
+                Text("Open my photo library")
+                    .frame(minWidth: 300)
+            }
+            .nativeProminentButton()
+            .controlSize(.large)
+            .nativeActionButtonShape()
+            .tint(KeepersBrand.color)
+            .padding(.top, 30)
 
             // A failed scan stops here; without this line the button would
             // simply reappear and look like nothing happened.
@@ -215,18 +237,93 @@ struct OnboardingView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .frame(maxWidth: 440)
+                    .padding(.top, 14)
             }
-            Spacer(minLength: 12)
+
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.shield.fill")
+                    .foregroundStyle(KeepersBrand.color)
+                Text("Nothing moves until you press Delete.")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.callout)
+            .padding(.top, 18)
         }
-        .padding(36)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color.accentColor.opacity(0.10), Color.clear],
-                startPoint: .top, endPoint: .center
+        .frame(maxWidth: 620)
+    }
+
+    private var deniedContent: some View {
+        VStack(spacing: 20) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.clear)
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(KeepersBrand.color)
+            }
+            .frame(width: 92, height: 92)
+            .nativeGlassCard(cornerRadius: 20)
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
+            Text("Keepers needs access to your photos.")
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Link(destination: URL(string:
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos")!) {
+                Text("Open System Settings")
+                    .frame(minWidth: 300)
+            }
+            .nativeProminentButton()
+            .controlSize(.large)
+            .nativeActionButtonShape()
+            .tint(KeepersBrand.color)
+        }
+        .frame(maxWidth: 520)
+    }
+
+    @ViewBuilder private var appIconView: some View {
+        if let icon = Self.appIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: KeepersBrand.color.opacity(0.32), radius: 20, y: 9)
+        } else {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(KeepersBrand.color)
+                .frame(width: 96, height: 96)
+        }
+    }
+
+    private static var appIcon: NSImage? {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }
+}
+
+private struct OnboardingBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            RadialGradient(
+                colors: [KeepersBrand.color.opacity(0.16), KeepersBrand.color.opacity(0.03), .clear],
+                center: UnitPoint(x: 0.5, y: 0.24),
+                startRadius: 20,
+                endRadius: 600
             )
-        )
-        .task { await model.resumeIfPossible() }
+            RadialGradient(
+                colors: [Color.accentColor.opacity(0.09), .clear],
+                center: UnitPoint(x: 0.88, y: 0.86),
+                startRadius: 10,
+                endRadius: 460
+            )
+        }
+        .ignoresSafeArea()
     }
 }
 
@@ -237,21 +334,22 @@ struct ScanningView: View {
     @ObservedObject var model: KeepersFlow
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 12) {
             ProgressView()
                 .controlSize(.large)
             Text(model.scanLabel.isEmpty ? "Preparing your library" : model.scanLabel)
-                .font(.body)
-                .foregroundStyle(.secondary)
+                .font(.title2.weight(.semibold))
+            if !model.scanDetail.isEmpty {
+                Text(model.scanDetail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
         }
-        .padding(48)
+        .padding(36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color.accentColor.opacity(0.08), Color.clear],
-                startPoint: .top, endPoint: .center
-            )
-        )
     }
 }
 
@@ -285,50 +383,90 @@ struct ReviewView: View {
     /// Real display scale, passed down to every tile: the pixel request must
     /// match the panel (a 3× panel needs 3× the pixels).
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let scrollSpace = "reviewScroll"
 
+    /// Card width: two photo tiles plus their gap and the card padding.
+    private var cardWidth: CGFloat {
+        CGFloat(model.tilePointSize) * 2 + 12 + 24
+    }
+
+    /// Cards keep their natural two-tile width and stack in balanced masonry
+    /// columns, so short cards fill the space beside tall ones instead of
+    /// leaving a row-height hole under them.
+    private func masonryColumns(for groups: [KeepersCore.Group],
+                                viewportWidth: CGFloat) -> [[KeepersCore.Group]] {
+        let width = cardWidth
+        let available = max(width, viewportWidth - 32)
+        let count = max(1, Int((available + 16) / (width + 16)))
+        return ReviewMasonry.distribute(groups, columnCount: count)
+    }
+
     var body: some View {
+        let groups = model.visibleGroups
         VStack(spacing: 0) {
             if model.externalLibraryChangeDetected {
                 externalChangeBanner
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if let notice = model.restoreNotice {
-                restoreBanner(notice)
+            if model.restoreNotice != nil {
+                restoreBanner
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             GeometryReader { viewport in
+                let columns = masonryColumns(for: groups, viewportWidth: viewport.size.width)
+                let columnHeights = columns.map {
+                    ReviewMasonry.columnHeight($0, tilePointSize: model.tilePointSize)
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
-                        if model.visibleGroups.isEmpty {
+                        if groups.isEmpty {
                             emptyState
                         } else {
-                            LazyVStack(spacing: 16) {
+                            VStack(spacing: 0) {
                                 // Zero-height sentinel for "back to the top" scroll
                                 // requests, preserving the stream's top padding.
                                 Color.clear
                                     .frame(height: 0)
                                     .id(ReviewScrollID.top)
-                                ForEach(model.visibleGroups, id: \.groupKey) { group in
-                                    GroupCardView(model: model, images: images, group: group,
-                                                  tileSize: model.tilePointSize,
-                                                  displayScale: displayScale,
-                                                  onCompare: { openCompareWindow(group) })
-                                        .id(ReviewScrollID.group(group.groupKey))
-                                        .background(cardBoundsReporter(for: group.groupKey))
-                                        .transition(.asymmetric(
-                                            insertion: .opacity.combined(with: .scale(scale: 0.97)),
-                                            removal: .opacity.combined(with: .scale(scale: 0.96))
-                                        ))
+                                HStack(alignment: .top, spacing: 16) {
+                                    ForEach(columns.indices, id: \.self) { index in
+                                        LazyVStack(spacing: CGFloat(ReviewMasonry.cardSpacing)) {
+                                            ForEach(columns[index], id: \.groupKey) { group in
+                                                GroupCardView(model: model, images: images,
+                                                              group: group,
+                                                              tileSize: model.tilePointSize,
+                                                              displayScale: displayScale,
+                                                              onPreview: { model.openPreview(group) })
+                                                    .id(ReviewScrollID.group(group.groupKey))
+                                                    .background(cardBoundsReporter(for: group.groupKey))
+                                                    .transition(.asymmetric(
+                                                        insertion: .opacity.combined(with: .scale(scale: 0.97)),
+                                                        removal: .opacity.combined(with: .scale(scale: 0.96))
+                                                    ))
+                                            }
+                                        }
+                                        .frame(width: cardWidth,
+                                               height: CGFloat(columnHeights[index]),
+                                               alignment: .top)
+                                    }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .center)
                             }
                             .padding(16)
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
+                            .animation(reduceMotion ? nil
+                                       : .spring(response: 0.42, dampingFraction: 0.84),
+                                       value: groups.map(\.groupKey))
+                            .animation(reduceMotion ? nil
+                                       : .spring(response: 0.34, dampingFraction: 0.86),
+                                       value: model.tilePointSize)
+                            .animation(reduceMotion ? nil
+                                       : .spring(response: 0.38, dampingFraction: 0.86),
+                                       value: columns.count)
                         }
                     }
                     .coordinateSpace(name: Self.scrollSpace)
@@ -349,7 +487,7 @@ struct ReviewView: View {
                     .onPreferenceChange(ReviewCardBoundsKey.self) { bounds in
                         let height = Double(viewport.size.height)
                         model.noteReviewLayout(bounds, viewportHeight: height)
-                        prefetchAroundVisible(bounds, viewportHeight: height)
+                        prefetchAroundVisible(bounds, viewportHeight: height, ordered: groups)
                     }
                     // A scroll request can exist before this view mounts
                     // (relaunch focus restore from a cached scan); consume it
@@ -361,28 +499,37 @@ struct ReviewView: View {
                     // the only way to stop the long passes (Esc also does).
                     .overlay(alignment: .top) {
                         if (model.reclusterPending || model.passesPending) && !model.isCommitting {
-                            HStack(spacing: 8) {
+                            HStack(alignment: .top, spacing: 8) {
                                 ProgressView()
                                     .controlSize(.small)
-                                if model.passesPending && !model.reclusterPending {
-                                    Text("Checking more photos")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(model.scanLabel.isEmpty
+                                         ? "Checking more photos"
+                                         : model.scanLabel)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                    if !model.scanDetail.isEmpty {
+                                        Text(model.scanDetail)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: 360, alignment: .leading)
+                                    }
                                 }
                                 Button("Stop") {
                                     model.cancelScan()
                                 }
-                                .buttonStyle(.borderless)
-                                .controlSize(.small)
+                                .nativeBarButton()
                                 .help("Stop scanning and keep the current groups (Esc)")
                                 .accessibilityLabel("Stop scanning")
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
+                            .padding(.vertical, 5)
+                            .nativeGlassBar(cornerRadius: 18)
                             .padding(.top, 10)
                             .transition(.move(edge: .top).combined(with: .opacity))
+                            .accessibilityElement(children: .contain)
                         }
                     }
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2),
@@ -402,34 +549,47 @@ struct ReviewView: View {
                     }
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
                 .disabled(model.isCommitting)
         }
+        .navigationTitle("Review")
         .frame(minWidth: 720, minHeight: 480)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
                    value: model.externalLibraryChangeDetected)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22),
                    value: model.restoreNotice)
-        // Keyboard flow for the whole review, no mouse needed.
+        // Keyboard flow for the whole review, no mouse needed; the same bridge
+        // serves the stream and the preview overlay so arrows never double-fire.
         // KeyDownBridge: .onKeyPress needs macOS 14, the floor is 13.
         .background(
             KeyDownBridge(
-                onSpace: { model.toggleFocusedMark() },
-                onUp: { model.focusPrevious() },
-                onDown: { model.focusNext() },
-                onReturn: { model.focusNext() },
-                onEscape: { model.cancelScan() },
+                onSpace: { model.togglePreview() },
+                onLeft: { model.focusLeft() },
+                onRight: { model.focusRight() },
+                onUp: { model.focusPreviousGroup() },
+                onDown: { model.focusNextGroup() },
+                onReturn: { model.toggleFocusedMark() },
+                onEscape: { model.handleEscape() },
                 onCommandDelete: { Task { await model.commit() } },
                 onSwipeLeft: { model.focusNextGroup() },
                 onSwipeRight: { model.focusPreviousGroup() }
             )
             .frame(width: 0, height: 0)
         )
-    }
-
-    private func openCompareWindow(_ group: KeepersCore.Group) {
-        model.openCompare(group)
-        openWindow(id: CompareWindowID.id)
+        .overlay {
+            if model.previewIdentifier != nil {
+                PhotoPreviewOverlay(model: model, images: images)
+                    .transition(reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.94, anchor: .center)))
+                    .zIndex(20)
+            }
+        }
+        .animation(reduceMotion ? nil
+                   : .spring(response: 0.32, dampingFraction: 0.86),
+                   value: model.previewIdentifier != nil)
     }
 
     /// Bring Photos forward so Recently Deleted — where the commit just moved
@@ -461,43 +621,40 @@ struct ReviewView: View {
         }
     }
 
-    /// Empty review: a calm line, with the levers in the bar below.
+    /// Empty review: one calm line.
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Text(model.groups.isEmpty ? "No similar photos found." : "Nothing left to review.")
-                .font(.title3)
-            Text(model.groups.isEmpty
-                 ? "Try Look wider or Include copies."
-                 : (model.showBurstsOnly ? "Uncheck Bursts only to see every group."
-                    : "Uncheck Unfinished only to see finished groups."))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 32)
-        .padding(.vertical, 120)
-        .accessibilityElement(children: .combine)
+        Text(model.groups.isEmpty ? "No similar photos found." : "Nothing left to review.")
+            .font(.title3)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 120)
+            .accessibilityElement(children: .combine)
     }
 
     /// External library change while reviewing: quiet bar + Refresh, which
     /// preserves the scroll position through the rebuild.
     private var externalChangeBanner: some View {
         HStack(spacing: 12) {
-            Label("Your library changed", systemImage: "exclamationmark.triangle")
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                Text("Your library changed")
+                    .font(.callout)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Refresh") {
                 Task { await model.refreshScan() }
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
+            .nativeBarButton()
             .help("Rescan the library and keep your place")
             .accessibilityLabel("Refresh scan")
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .nativeGlassBar(cornerRadius: 18)
         .padding(.horizontal, 16)
-        .background(.yellow.opacity(0.12))
+        .padding(.top, 8)
         .accessibilityElement(children: .contain)
     }
 
@@ -516,9 +673,9 @@ struct ReviewView: View {
     /// so scrolling, shuffling and jumping land on sharp tiles instead of gray
     /// placeholders. Requests are deduped by the coordinator.
     private func prefetchAroundVisible(_ bounds: [String: ReviewCardBounds],
-                                       viewportHeight: Double) {
+                                       viewportHeight: Double,
+                                       ordered: [KeepersCore.Group]) {
         guard !bounds.isEmpty, !model.reclusterPending, !model.isCommitting else { return }
-        let ordered = model.visibleGroups
         guard !ordered.isEmpty else { return }
         let visibleKeys = Set(bounds.filter {
             $0.value.maxY > 0 && $0.value.minY < viewportHeight
@@ -533,9 +690,15 @@ struct ReviewView: View {
         guard last >= first else { return }
         let lower = max(0, first - 2)
         let upper = min(ordered.count - 1, last + 5)
-        let pixels = CGFloat(max(240, model.tilePointSize * Double(displayScale)))
         for index in lower...upper {
-            for identifier in ordered[index].assetIdentifiers {
+            let identifiers = ordered[index].assetIdentifiers
+            for (offset, identifier) in identifiers.enumerated() {
+                let isStretchedLone = identifiers.count % 2 == 1
+                    && offset == identifiers.count - 1
+                let pointSize = isStretchedLone
+                    ? model.tilePointSize * 2 + 12
+                    : model.tilePointSize
+                let pixels = max(CGFloat(pointSize), 240 / max(1, displayScale))
                 ThumbnailCoordinator.shared.request(identifier, pixelSize: pixels, fit: .fill)
             }
         }
@@ -552,52 +715,56 @@ struct ReviewView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(24)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .nativeGlassCard(cornerRadius: 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.opacity(0.05))
     }
 
-    /// Two different facts, two different sentences: the library itself moved
-    /// under the session, or only the grouping did. Saying "your library
-    /// changed" after a sensitivity switch was a lie.
-    private func restoreBanner(_ notice: KeepersFlow.RestoreNotice) -> some View {
-        let text = notice == .libraryChanged
-            ? "Your library changed — take another look before deleting."
-            : "These groups changed — take another look before deleting."
-        return HStack {
-            Label(text, systemImage: "exclamationmark.triangle")
+    /// The library itself moved under the session (add, delete, edit); saved
+    /// marks were not applied. A regroup of the same library never warns.
+    private var restoreBanner: some View {
+        let text = "Your library changed. Saved marks were cleared."
+        return HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(text)
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-                .padding(.horizontal, 16)
         }
-        .background(.yellow.opacity(0.12))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .nativeGlassBar(cornerRadius: 18)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
         .onTapGesture { model.dismissRestoreNotice() }
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(text)
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             // One quiet line after a commit (outcome, skipped photos, or the
             // error); cleared by the next action.
             if let status = model.commitStatus {
-                HStack(spacing: 12) {
-                    Spacer(minLength: 0)
+                HStack(spacing: 10) {
                     if status.offersOpenInPhotos {
-                        Button("Open Photos") { openPhotos() }
-                            .buttonStyle(.link)
-                            .controlSize(.small)
-                            .help("Open Photos to see Recently Deleted")
-                            .accessibilityLabel("Open Photos to see Recently Deleted")
+                        Button {
+                            openPhotos()
+                        } label: {
+                            Label("Open Photos", systemImage: "photo.on.rectangle")
+                        }
+                        .nativeBarButton()
+                        .help("Open Photos to see Recently Deleted")
+                        .accessibilityLabel("Open Photos to see Recently Deleted")
                     }
                     Text(status.line)
                         .font(.callout)
                         .foregroundStyle(status.isError ? Color.primary : Color.secondary)
                         .accessibilityLabel(status.line)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .nativeGlassPill()
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             // The plan's own refusal, in plain words. Silent when there is
@@ -606,134 +773,49 @@ struct ReviewView: View {
                 Text(blocker)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 24)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .nativeGlassPill()
                     .transition(.opacity)
             }
 
-            ReviewBarLayout(spacing: 10, lineSpacing: 8) {
-                // Grouping: five stops, ends named, no numbers (invariant 6).
-                // The drag writes a draft index; the re-cluster happens once,
-                // on edit end — each stop costs a full re-cluster.
-                HStack(spacing: 6) {
-                    Text("Grouping")
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .fixedSize()
-                    Text("Strict")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                    Slider(
-                        value: $model.sensitivityDragIndex,
-                        in: 0...Double(GroupingSettings.Sensitivity.allCases.count - 1),
-                        step: 1,
-                        onEditingChanged: { editing in
-                            guard !editing else { return }
-                            Task { await model.commitSensitivityDrag() }
-                        }
-                    )
-                    .frame(width: 100)
-                    .help("Drag to change how strictly similar photos are grouped")
-                    .accessibilityLabel("How strictly to group similar photos")
-                    .accessibilityHint("Drag between Strict and Loose")
-                    Text("Loose")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-                .fixedSize()
-
-                if !model.albums.isEmpty {
-                    Picker("Album", selection: Binding(
-                        get: { model.selectedAlbumID ?? "" },
-                        set: { selected in
-                            Task { await model.setAlbum(selected.isEmpty ? nil : selected) }
-                        }
-                    )) {
-                        Text("All albums").tag("")
-                        ForEach(model.albums) { album in
-                            Text(album.title).tag(album.id)
-                        }
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button {
+                        model.parametersPresented = true
+                    } label: {
+                        Label("Parameters…", systemImage: "slider.horizontal.3")
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .fixedSize()
-                    .controlSize(.small)
-                    .disabled(model.reclusterPending || model.isCommitting)
-                    .help("Review only the photos in one album")
-                    .accessibilityLabel("Album")
-                    .accessibilityValue(model.selectedAlbumTitle ?? "All albums")
+                    .nativeBarButton()
+                    .help("Parameters (⌘,)")
+                    .accessibilityLabel("Parameters")
+                    .accessibilityHint("Opens the parameters window")
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .nativeGlassBar(cornerRadius: 22)
 
-                Toggle("Include screenshots", isOn: Binding(
-                    get: { model.screenshotsEnabled },
-                    set: { _ in Task { await model.toggleScreenshots() } }
-                ))
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .fixedSize()
-                .help("Group duplicate screenshots across time")
-                .accessibilityLabel("Include screenshots")
-                .accessibilityHint("Groups duplicate screenshots across time")
-
-                Toggle("Include copies", isOn: Binding(
-                    get: { model.lookalikesEnabled },
-                    set: { _ in Task { await model.toggleLookalikes() } }
-                ))
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .fixedSize()
-                .help("Group re-imported copies and look-alikes across time")
-                .accessibilityLabel("Include copies")
-                .accessibilityHint("Groups re-imported copies and look-alikes across time")
-
-                Toggle("Unfinished only", isOn: $model.showOnlyUnfinished)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Hide groups where every photo is marked")
-                    .accessibilityLabel("Unfinished only")
-                    .accessibilityHint("Hides groups where every photo is marked")
-
-                Toggle("Bursts only", isOn: $model.showBurstsOnly)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Show only groups with a burst")
-                    .accessibilityLabel("Bursts only")
-                    .accessibilityHint("Shows only groups with a burst")
-
-                Menu("Order") {
-                    Button("Newest") { model.setGroupOrder(.newest) }
-                    Button("Oldest") { model.setGroupOrder(.oldest) }
-                    Button("Largest groups") { model.setGroupOrder(.largest) }
-                    Button("Shuffled") { model.setGroupOrder(.shuffled) }
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .controlSize(.small)
-                .help("Choose the order of groups (⇧⌘S shuffles)")
-                .accessibilityLabel("Group order")
-                .accessibilityHint("Newest, Oldest, Largest groups, or Shuffled")
-
-                Button(model.commitButtonTitle) {
+                Button {
                     Task { await model.commit() }
+                } label: {
+                    Label(model.commitButtonTitle, systemImage: "trash")
                 }
-                .buttonStyle(.borderedProminent)
+                .nativeProminentButton()
                 .controlSize(.large)
                 .keyboardShortcut(.delete, modifiers: .command)
                 .help("Move marked photos to Recently Deleted (⌘⌫)")
                 .disabled(!model.canCommit || model.reclusterPending || model.isCommitting)
             }
             .focusSection()
-            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.commitStatus)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2),
                    value: model.commitBlockerMessage)
-        .padding(.vertical, 12)
-        .background(.bar)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 14)
+        .padding(.top, 4)
     }
 }
 
@@ -747,38 +829,48 @@ struct GroupCardView: View {
     let group: KeepersCore.Group
     var tileSize: Double = 132
     var displayScale: CGFloat = 2
-    var onCompare: () -> Void = {}
+    var onPreview: () -> Void = {}
     @StateObject private var hover = TileHoverState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Adaptive, not a fixed HStack: a ten-photo burst must wrap instead of
-    /// running off the card (the overflow defect). The minimum tracks the
-    /// user's chosen tile size, so View > Bigger widens the tiles and the
-    /// grid reflows to fewer per row.
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: tileSize, maximum: tileSize), spacing: 12)]
+    /// Photos wrap two per row; a lone last photo stretches across the full
+    /// card width instead of leaving an empty half-row, which is what made
+    /// odd-sized groups look broken.
+    private var rows: [[String]] {
+        let identifiers = group.assetIdentifiers
+        return stride(from: 0, to: identifiers.count, by: 2).map { start in
+            Array(identifiers[start..<min(start + 2, identifiers.count)])
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                ForEach(group.assetIdentifiers, id: \.self) { identifier in
-                    PhotoTileView(model: model, images: images,
-                                  identifier: identifier,
-                                  pointSize: tileSize,
-                                  displayScale: displayScale)
-                        .id(ReviewScrollID.tile(identifier))
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(rows.indices, id: \.self) { rowIndex in
+                    let row = rows[rowIndex]
+                    HStack(spacing: 12) {
+                        ForEach(row, id: \.self) { identifier in
+                            PhotoTileView(model: model, images: images,
+                                          identifier: identifier,
+                                          pointSize: tileSize,
+                                          tileWidth: row.count == 1
+                                              ? CGFloat(tileSize) * 2 + 12
+                                              : CGFloat(tileSize),
+                                          displayScale: displayScale)
+                                .id(ReviewScrollID.tile(identifier))
+                        }
+                    }
                 }
             }
             HStack(spacing: 14) {
                 Button {
-                    onCompare()
+                    onPreview()
                 } label: {
-                    Label("Compare", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label("Preview", systemImage: "eye")
                 }
                 .buttonStyle(.borderless)
-                .help("Compare this group side by side")
-                .accessibilityLabel("Compare group")
+                .help("Preview this group")
+                .accessibilityLabel("Preview group")
 
                 Button {
                     model.toggleGroupReviewed(group)
@@ -792,17 +884,14 @@ struct GroupCardView: View {
                 .accessibilityLabel(model.isGroupReviewed(group) ? "Unfinish group" : "Finish group")
             }
             .font(.callout)
+            .frame(height: 20, alignment: .center)
             .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.background)
-                .shadow(color: .black.opacity(hover.isHovering ? 0.12 : 0.06),
-                        radius: hover.isHovering ? 9 : 4, y: hover.isHovering ? 3 : 1)
-        )
+        .nativeGlassCard(cornerRadius: 14)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(model.isGroupReviewed(group)
                         ? Color.green.opacity(0.35)
                         : (hover.isHovering ? Color.accentColor.opacity(0.28)
@@ -834,8 +923,9 @@ struct PhotoTileView: View {
     @ObservedObject var images: ReviewImagesStore
     let identifier: String
     var pointSize: Double = 132
+    /// Wider than tall for the stretched lone tile of an odd group; nil = square.
+    var tileWidth: CGFloat? = nil
     var displayScale: CGFloat = 2
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hover = TileHoverState()
 
@@ -850,11 +940,11 @@ struct PhotoTileView: View {
         return tileContent(marked: marked, reverted: reverted,
                            protected: protected, focused: focused, live: live)
             .contentShape(RoundedRectangle(cornerRadius: 8))
-            // Single click marks/keeps; double-click opens the side-by-side
-            // quick look window. Exclusive ordering makes a double-click win.
+            // Single click marks/keeps; double-click opens the preview on this
+            // photo. Exclusive ordering makes a double-click win.
             .gesture(
                 TapGesture(count: 2).onEnded {
-                    openQuickLook()
+                    openPreview()
                 }
                 .exclusively(before: TapGesture(count: 1).onEnded {
                     model.handleTileTap(identifier)
@@ -869,8 +959,8 @@ struct PhotoTileView: View {
                         model.allowDeletion(identifier)
                     }
                 }
-                Button("Inspect") {
-                    openQuickLook()
+                Button("Preview") {
+                    openPreview()
                 }
             }
             .onHover { hover.isHovering = $0 }
@@ -886,23 +976,23 @@ struct PhotoTileView: View {
             .accessibilityAction(named: "Allow deletion") {
                 model.allowDeletion(identifier)
             }
-            .accessibilityAction(named: "Inspect") {
-                openQuickLook()
+            .accessibilityAction(named: "Preview") {
+                openPreview()
             }
             .accessibilityAction(named: "Keep Only This") {
                 model.deleteOthers(keeping: identifier)
             }
     }
 
-    private func openQuickLook() {
-        model.openCompare(focusing: identifier)
-        openWindow(id: CompareWindowID.id)
+    private func openPreview() {
+        model.openPreview(focusing: identifier)
     }
 
     private func tileContent(marked: Bool, reverted: Bool,
                              protected: String?, focused: Bool, live: Bool) -> some View {
         ThumbnailView(identifier: identifier, store: images,
-                      pointSize: pointSize, displayScale: displayScale)
+                      pointSize: pointSize, width: tileWidth,
+                      displayScale: displayScale)
             .saturation(marked && !reverted ? 0.18 : 1)
             .opacity(reverted ? 0.58 : (marked ? 0.78 : 1))
             .overlay(alignment: .topTrailing) {
@@ -920,14 +1010,14 @@ struct PhotoTileView: View {
                             .foregroundStyle(.red)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.thinMaterial, in: Capsule())
+                            .nativeGlassPill()
                             .padding(6)
                     } else {
                         Text(label)
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.thinMaterial, in: Capsule())
+                            .nativeGlassPill()
                             .padding(6)
                     }
                 }
@@ -939,7 +1029,7 @@ struct PhotoTileView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(.thinMaterial, in: Capsule())
+                        .nativeGlassPill()
                         .padding(6)
                 }
             }
@@ -973,11 +1063,11 @@ struct PhotoTileView: View {
         if let label = protected, !model.hasAnyUnlock(identifier) {
             return model.isAwaitingUnlockConfirmation(identifier)
                 ? "Click again to allow deleting this photo"
-                : "\(label) — click to see how to allow deletion; double-click to inspect"
+                : "\(label) — click to allow deletion; double-click to preview"
         }
         let liveNote = live ? "Live Photo — kept or deleted as one item. " : ""
-        return liveNote + (marked ? "Click to keep; double-click to inspect"
-                                  : "Click to mark for deletion; double-click to inspect")
+        return liveNote + (marked ? "Click to keep; double-click to preview"
+                                  : "Click to mark for deletion; double-click to preview")
     }
 
     private func hintText(protected: String?, live: Bool) -> String {
@@ -988,7 +1078,7 @@ struct PhotoTileView: View {
         }
         return live
             ? "Live Photo, kept or deleted as one item; press to mark for deletion"
-            : "Marks this photo for deletion; double-click to inspect"
+            : "Marks this photo for deletion; double-click to preview"
     }
 
     private func alternativeDescription(marked: Bool, protected: String?,
@@ -1029,6 +1119,7 @@ enum UIPreferences {
     private static let sensitivityKey = "KeepersSensitivity"
     private static let screenshotsKey = "KeepersIncludeScreenshots"
     private static let lookalikesKey = "KeepersIncludeCopies"
+    private static let groupingOverridesKey = "KeepersGroupingOverrides"
     private static let onlyUnfinishedKey = "KeepersUnfinishedOnly"
     private static let burstsOnlyKey = "KeepersBurstsOnly"
     private static let albumKey = "KeepersSelectedAlbum"
@@ -1076,6 +1167,23 @@ enum UIPreferences {
     static var lookalikes: Bool {
         get { UserDefaults.standard.bool(forKey: lookalikesKey) }
         set { UserDefaults.standard.set(newValue, forKey: lookalikesKey) }
+    }
+
+    /// Power-user overrides encoded as JSON; absent means "follow the preset".
+    static var groupingOverrides: GroupingOverrides {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: groupingOverridesKey),
+                  let decoded = try? JSONDecoder().decode(GroupingOverrides.self, from: data)
+            else { return GroupingOverrides() }
+            return decoded
+        }
+        set {
+            if newValue.isEmpty {
+                UserDefaults.standard.removeObject(forKey: groupingOverridesKey)
+            } else if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: groupingOverridesKey)
+            }
+        }
     }
 
     static var onlyUnfinished: Bool {
@@ -1184,6 +1292,7 @@ struct KeepersDesktopApp: App {
                 preferredSensitivity: UIPreferences.sensitivity,
                 preferredScreenshots: UIPreferences.screenshots,
                 preferredLookalikes: UIPreferences.lookalikes,
+                preferredGroupingOverrides: UIPreferences.groupingOverrides,
                 preferredOnlyUnfinished: UIPreferences.onlyUnfinished,
                 preferredFocusedIdentifier: UIPreferences.lastFocusedIdentifier,
                 cache: .defaultStore(),
@@ -1244,6 +1353,10 @@ struct KeepersDesktopApp: App {
                     guard !DemoMode.isActive else { return }
                     UIPreferences.lookalikes = newValue
                 }
+                .onChange(of: model.groupingOverrides) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.groupingOverrides = newValue
+                }
                 .onChange(of: model.showOnlyUnfinished) { newValue in
                     guard !DemoMode.isActive else { return }
                     UIPreferences.onlyUnfinished = newValue
@@ -1276,14 +1389,7 @@ struct KeepersDesktopApp: App {
                     Text("Your marks for this scan will be cleared. Photos already moved to Recently Deleted stay recoverable.")
                 }
         }
-        .windowResizability(.contentMinSize)
-
-        // Compare lives in its own resizable window (dark backdrop, standard
-        // green-button full screen, can sit on a second display).
-        Window("Compare", id: CompareWindowID.id) {
-            CompareWindowView(model: model, images: images)
-                .onAppear { ThumbnailCoordinator.shared.destination = images }
-        }
+        .defaultSize(width: 1100, height: 860)
         .windowResizability(.contentMinSize)
 
         .commands {
@@ -1394,13 +1500,21 @@ struct KeepersDesktopApp: App {
                 .disabled(!model.hasSavedSession)
             }
 
+            // Standard macOS Settings slot (⌘,): every grouping and review
+            // parameter lives here, away from the calm review surface.
+            CommandGroup(replacing: .appSettings) {
+                Button("Parameters…") {
+                    model.parametersPresented = true
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+
             CommandGroup(replacing: .help) {
                 Button("How Keepers Works") {
                     model.helpPresented = true
                 }
 
                 Button("Shortcuts & Trackpad") {
-                    model.closeCompare()
                     model.shortcutsPresented = true
                 }
             }
@@ -1424,100 +1538,6 @@ struct KeepersDesktopApp: App {
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(TileZoom.smaller(than: model.tilePointSize) == nil)
             }
-        }
-    }
-}
-
-/// The review bar's bottom line: every control keeps its label on one line,
-/// and the controls wrap as whole elements onto extra rows when the window is
-/// too narrow to hold them all. The commit button is always the last child
-/// and stays right-aligned — beside the controls when the last row has room
-/// for it, otherwise on a row of its own.
-struct ReviewBarLayout: Layout {
-    var spacing: CGFloat = 10
-    var lineSpacing: CGFloat = 8
-
-    private struct Row {
-        var indices: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private struct Plan {
-        var rows: [Row]
-        var commitIndex: Int
-        var commitSize: CGSize
-        var size: CGSize
-    }
-
-    /// Measures controls at their ideal single-line size and packs them into
-    /// rows no wider than `maxWidth`; the commit button joins the last row
-    /// only when it really fits beside the controls.
-    private func makePlan(maxWidth: CGFloat, subviews: Subviews) -> Plan {
-        let commitIndex = subviews.count - 1
-        var rows: [Row] = []
-        var current = Row()
-        if commitIndex > 0 {
-            for index in 0..<commitIndex {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                let lead = current.indices.isEmpty ? 0 : spacing
-                if !current.indices.isEmpty && current.width + lead + size.width > maxWidth {
-                    rows.append(current)
-                    current = Row()
-                }
-                let gap = current.indices.isEmpty ? 0 : spacing
-                current.indices.append(index)
-                current.width += gap + size.width
-                current.height = max(current.height, size.height)
-            }
-            if !current.indices.isEmpty { rows.append(current) }
-        }
-
-        let commitSize = subviews[commitIndex].sizeThatFits(.unspecified)
-        if let last = rows.last, last.width + spacing + commitSize.width <= maxWidth {
-            rows[rows.count - 1].height = max(last.height, commitSize.height)
-        } else {
-            rows.append(Row(indices: [commitIndex], width: commitSize.width,
-                            height: commitSize.height))
-        }
-        let height = rows.map(\.height).reduce(0, +)
-            + CGFloat(max(0, rows.count - 1)) * lineSpacing
-        let widest = rows.map(\.width).max() ?? 0
-        let width = maxWidth.isFinite ? maxWidth : max(widest, commitSize.width)
-        return Plan(rows: rows, commitIndex: commitIndex,
-                    commitSize: commitSize, size: CGSize(width: width, height: height))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
-                      cache: inout ()) -> CGSize {
-        makePlan(maxWidth: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
-                       subviews: Subviews, cache: inout ()) {
-        let plan = makePlan(maxWidth: bounds.width, subviews: subviews)
-        var y = bounds.minY
-        for (rowIndex, row) in plan.rows.enumerated() {
-            var x = bounds.minX
-            for index in row.indices where index != plan.commitIndex {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(
-                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
-                    anchor: .topLeading,
-                    proposal: ProposedViewSize(size)
-                )
-                x += size.width + spacing
-            }
-            if rowIndex == plan.rows.count - 1 {
-                let size = plan.commitSize
-                subviews[plan.commitIndex].place(
-                    at: CGPoint(x: bounds.maxX - size.width,
-                                y: y + (row.height - size.height) / 2),
-                    anchor: .topLeading,
-                    proposal: ProposedViewSize(size)
-                )
-            }
-            y += row.height + lineSpacing
         }
     }
 }

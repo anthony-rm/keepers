@@ -78,8 +78,8 @@ struct SampleGroupCard: View {
             }
             HStack(spacing: 8) {
                 Text(demo.marked.isEmpty
-                     ? "Tap a photo to mark it for deletion — everything else stays."
-                     : "Marked photos move to Recently Deleted in Photos for 30 days.")
+                     ? "Tap a photo to mark it. The rest stay."
+                     : "Marked photos go to Recently Deleted in Photos.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -93,13 +93,10 @@ struct SampleGroupCard: View {
             .animation(.easeInOut(duration: 0.2), value: demo.marked.isEmpty)
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(.regularMaterial)
-                .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
-        )
+        .nativeGlassCard(cornerRadius: 18)
+        .shadow(color: .black.opacity(0.11), radius: 18, y: 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sample group: tap a sample photo to try marking it for deletion")
+        .accessibilityLabel("Sample group. Tap a photo to mark it for deletion")
     }
 
     private func sampleTile(_ index: Int) -> some View {
@@ -225,18 +222,19 @@ struct HowItWorksView: View {
                 .font(.title2.weight(.semibold))
             SampleGroupCard()
             VStack(alignment: .leading, spacing: 10) {
-                point("hand.tap", "Tap a photo to mark it for deletion. Kept is the default.")
-                point("arrow.uturn.backward.circle", "Marked photos move to Recently Deleted in Photos — recoverable for 30 days.")
-                point("lock.shield", "Favorites, edited, hidden photos and videos need a second deliberate tap to allow deletion.")
-                point("checkmark.shield", "Nothing is deleted until you press Delete (or ⌘⌫). Keepers never writes to the library; Photos does.")
+                point("hand.tap", "Tap a photo to mark it for deletion.")
+                point("arrow.uturn.backward.circle", "Marked photos go to Recently Deleted in Photos for 30 days.")
+                point("lock.shield", "Favorites, edited, hidden photos and videos need a second tap.")
+                point("checkmark.shield", "Nothing is deleted until you press Delete. Photos makes the change, not Keepers.")
             }
             HStack {
                 Spacer()
                 Button("Done") { onClose() }
+                    .nativeButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(26)
+        .padding(28)
         .frame(minWidth: 500, minHeight: 480)
         .accessibilityElement(children: .contain)
     }
@@ -244,7 +242,7 @@ struct HowItWorksView: View {
     private func point(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol)
-                .foregroundStyle(.tint)
+                .foregroundStyle(KeepersBrand.color)
                 .frame(width: 20)
             Text(text)
                 .font(.callout)
@@ -262,20 +260,16 @@ struct HistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Move History")
-                .font(.title3.weight(.semibold))
+                .font(.title2.weight(.semibold))
             if model.historyEntries.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("No photos moved yet.")
-                        .font(.callout)
-                    Text("Commits appear here after you delete marked photos.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 24)
+                Text("No photos moved yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 24)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(model.historyEntries.enumerated()), id: \.offset) { _, entry in
                             historyRow(entry)
                         }
@@ -288,11 +282,12 @@ struct HistoryView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { onClose() }
+                    .nativeButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(minWidth: 480, minHeight: 380)
+        .padding(28)
+        .frame(minWidth: 520, minHeight: 380)
         .accessibilityElement(children: .contain)
         .onAppear { model.loadHistory() }
     }
@@ -314,7 +309,7 @@ struct HistoryView: View {
                     .monospacedDigit()
             }
             if entry.deleted.isEmpty {
-                Text("Photos that looked protected at commit time stay in your library.")
+                Text("Protected photos stayed in your library.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -324,10 +319,10 @@ struct HistoryView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.06)))
+        .nativeGlassCard(cornerRadius: 10)
         .accessibilityElement(children: .combine)
     }
 }
@@ -340,36 +335,36 @@ struct StatsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Your progress")
-                .font(.title3.weight(.semibold))
+            Text("Progress")
+                .font(.title2.weight(.semibold))
             if model.stats.hasMovedPhotos {
                 HStack(alignment: .top, spacing: 48) {
-                    stat(localized("Photos moved"), "\(model.stats.photosMoved)")
-                    stat(localized("Space freed"), freedText)
+                    stat(localized("Photos moved"), "\(model.stats.photosMoved)", size: 36)
+                    stat(localized("Space freed"), freedText, size: 36)
                 }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .nativeGlassCard(cornerRadius: 16)
                 Text(footnote)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nothing moved yet.")
-                        .font(.callout)
-                    Text("Commits appear here after you delete marked photos.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
+                Text("Nothing moved yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 12)
             }
             HStack {
                 Spacer()
                 Button("Done") { onClose() }
+                    .nativeButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(minWidth: 420)
+        .padding(28)
+        .frame(minWidth: 480)
         .accessibilityElement(children: .contain)
         .onAppear { model.loadStats() }
     }
@@ -384,17 +379,18 @@ struct StatsView: View {
         guard model.stats.hasSizeData, model.stats.sizedPhotos < model.stats.photosMoved else {
             return recovery
         }
-        return recovery + " " + localized("Space is estimated from the photos Photos could measure.")
+        return recovery + " " + localized("Space is estimated.")
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
-                .monospacedDigit()
+    private func stat(_ label: String, _ value: String, size: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(label)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .nativeNumericTextTransition()
         }
         .frame(minWidth: 130, alignment: .leading)
         .accessibilityElement(children: .combine)

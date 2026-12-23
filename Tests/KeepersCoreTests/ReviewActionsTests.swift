@@ -3,7 +3,7 @@ import Testing
 @testable import KeepersCore
 
 /// The follow-up review actions: keyboard focus follow, "Keep Only This",
-/// finish/unfinish from the stream, redo, compare grid focus, and grouping
+/// finish/unfinish from the stream, redo, preview keyboard flow, and grouping
 /// cancellation.
 
 private struct FakeAccess: LibraryAccess {
@@ -56,27 +56,133 @@ private func threeGroups() -> [AssetSnapshot] {
 @MainActor
 struct ReviewActionsTests {
 
-    // MARK: - Keyboard focus follow
+    // MARK: - Keyboard focus and preview
 
     @Test func focusStepsRequestScrollingTheFocusedTileIntoView() async {
         let flow = makeFlow(assets: threeGroups())
         await flow.requestAccessThenScan()
+        let ordered = flow.visibleGroups
 
-        flow.focusNext()
+        // Right from no focus lands on the first photo of the first group.
+        flow.focusRight()
         let first = flow.focusedIdentifier
         #expect(first == "c-a")
         #expect(flow.scrollRequest?.target == .item("c-a"))
         flow.clearScrollRequest(flow.scrollRequest!.id)
         #expect(flow.scrollRequest == nil)
 
-        flow.focusNext()
+        flow.focusRight()
         #expect(flow.focusedIdentifier == "c-b")
         #expect(flow.scrollRequest?.target == .item("c-b"))
         flow.clearScrollRequest(flow.scrollRequest!.id)
 
-        flow.focusPrevious()
+        // Clamped at the group's edge; Left walks back.
+        flow.focusRight()
+        #expect(flow.focusedIdentifier == "c-b")
+        flow.focusLeft()
         #expect(flow.focusedIdentifier == "c-a")
         #expect(flow.scrollRequest?.target == .item("c-a"))
+        flow.clearScrollRequest(flow.scrollRequest!.id)
+        flow.focusLeft()
+        #expect(flow.focusedIdentifier == "c-a", "clamped at the group start")
+
+        // Up/Down select the first photo of the adjacent group.
+        flow.focusNextGroup()
+        #expect(flow.focusedGroupKey == ordered[1].groupKey)
+        #expect(flow.focusedIdentifier == ordered[1].assetIdentifiers.first)
+        #expect(flow.scrollRequest?.target == .group(ordered[1].groupKey))
+        flow.focusNextGroup()
+        #expect(flow.focusedGroupKey == ordered[2].groupKey)
+        #expect(flow.focusedIdentifier == ordered[2].assetIdentifiers.first)
+        flow.focusNextGroup()
+        #expect(flow.focusedIdentifier == ordered[2].assetIdentifiers.first,
+                "clamped at the last group")
+        flow.focusPreviousGroup()
+        #expect(flow.focusedGroupKey == ordered[1].groupKey)
+        #expect(flow.focusedIdentifier == ordered[1].assetIdentifiers.first)
+        flow.focusPreviousGroup()
+        #expect(flow.focusedGroupKey == ordered[0].groupKey)
+        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.first)
+        flow.focusPreviousGroup()
+        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.first,
+                "clamped at the first group")
+    }
+
+    @Test func spaceOpensPreviewAndArrowsBrowseWithoutClosingIt() async {
+        let flow = makeFlow(assets: threeGroups())
+        await flow.requestAccessThenScan()
+        let ordered = flow.visibleGroups
+
+        // Space with no focus previews the first photo of the first group.
+        flow.togglePreview()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first)
+        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.first)
+
+        // Left/Right move inside the group and clamp; preview stays open.
+        flow.focusRight()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers[1])
+        #expect(flow.previewPosition == 1)
+        flow.focusRight()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers[1])
+        flow.focusLeft()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first)
+
+        // Up/Down jump to the first photo of the previous/next group; preview
+        // stays open.
+        flow.focusNextGroup()
+        #expect(flow.previewIdentifier == ordered[1].assetIdentifiers.first)
+        #expect(flow.focusedGroupKey == ordered[1].groupKey)
+        flow.focusNextGroup()
+        #expect(flow.previewIdentifier == ordered[2].assetIdentifiers.first)
+        flow.focusNextGroup()
+        #expect(flow.previewIdentifier == ordered[2].assetIdentifiers.first,
+                "clamped at the last group")
+        flow.focusPreviousGroup()
+        #expect(flow.previewIdentifier == ordered[1].assetIdentifiers.first)
+        flow.focusPreviousGroup()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first)
+        flow.focusPreviousGroup()
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first,
+                "clamped at the first group")
+
+        // Return marks/unmarks the shown photo and never closes the preview.
+        flow.toggleFocusedMark()
+        #expect(flow.isMarked(ordered[0].assetIdentifiers[0]))
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first)
+        flow.toggleFocusedMark()
+        #expect(!flow.isMarked(ordered[0].assetIdentifiers[0]))
+        #expect(flow.previewIdentifier == ordered[0].assetIdentifiers.first)
+
+        // Space closes the preview and leaves focus on the shown photo.
+        flow.togglePreview()
+        #expect(flow.previewIdentifier == nil)
+        #expect(flow.focusedIdentifier == ordered[0].assetIdentifiers.first)
+        #expect(flow.scrollRequest?.target == .item(ordered[0].assetIdentifiers[0]))
+    }
+
+    @Test func openPreviewOnATileShowsThatPhotoAndGroupPreviewSkipsMarked() async {
+        let flow = makeFlow(assets: [photo("a", at: 0), photo("b", at: 3), photo("c", at: 6)])
+        await flow.requestAccessThenScan()
+        #expect(flow.groups.first?.size == 3)
+
+        flow.openPreview(focusing: "b")
+        #expect(flow.previewIdentifier == "b")
+        #expect(flow.previewMembers == flow.groups[0].assetIdentifiers)
+        #expect(flow.previewPosition == 1)
+
+        flow.closePreview()
+        flow.toggleMark("a")
+        flow.openPreview(flow.groups[0])
+        #expect(flow.previewIdentifier == "b", "group preview starts at the first unmarked photo")
+    }
+
+    @Test func escapeClosesThePreviewBeforeStoppingAScan() async {
+        let flow = makeFlow(assets: threeGroups())
+        await flow.requestAccessThenScan()
+        flow.openPreview(focusing: "c-a")
+        #expect(flow.previewIdentifier == "c-a")
+        flow.handleEscape()
+        #expect(flow.previewIdentifier == nil)
     }
 
     // MARK: - Keep Only This
@@ -136,7 +242,7 @@ struct ReviewActionsTests {
             photo("a", at: 0), photo("b", at: 3), photo("c", at: 6),
         ])
         await flow.requestAccessThenScan()
-        flow.focusNext()   // focuses a
+        flow.focusRight()   // focuses a
         #expect(flow.focusedIdentifier == "a")
         #expect(flow.canKeepOnlyFocused)
         flow.keepOnlyFocusedPhoto()
@@ -239,38 +345,6 @@ struct ReviewActionsTests {
         #expect(!flow.reviewedGroupKeys.contains(topKey))
         #expect(flow.visibleGroups.map(\.groupKey) == before.map(\.groupKey))
         #expect(flow.announcement?.text == "Group unfinished")
-    }
-
-    // MARK: - Compare grid focus
-
-    @Test func compareQuickLookFocusesTheTappedTileAndGridNavigationClamps() async {
-        let flow = makeFlow(assets: [
-            photo("a", at: 0), photo("b", at: 3), photo("c", at: 6), photo("d", at: 9),
-        ])
-        await flow.requestAccessThenScan()
-        #expect(flow.groups.first?.size == 4)
-        let ids = flow.groups[0].assetIdentifiers
-        let third = ids[2]
-
-        flow.openCompare(focusing: third)
-        #expect(flow.compareGroup != nil)
-        #expect(flow.compareIndex == 2)
-        #expect(flow.compareIdentifier == third)
-
-        flow.moveCompareFocus(by: 1)
-        #expect(flow.compareIndex == 3)
-        flow.moveCompareFocus(by: 10)
-        #expect(flow.compareIndex == 3, "clamped at the group end")
-        flow.moveCompareFocus(by: -10)
-        #expect(flow.compareIndex == 0)
-
-        flow.compareTap(ids[1])
-        #expect(flow.compareIndex == 1)
-        #expect(flow.isMarked(ids[1]))
-        flow.compareTap(ids[1])
-        #expect(!flow.isMarked(ids[1]))
-        flow.closeCompare()
-        #expect(flow.compareGroup == nil)
     }
 
     // MARK: - Scan cancellation

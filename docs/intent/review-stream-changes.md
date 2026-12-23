@@ -14,7 +14,8 @@ commit and clears on the next action.
 
 ## 2. Cmd+Delete commits
 
-Triggers the same commit as the button, from review and compare, accepting both
+Triggers the same commit as the button, from the review stream or preview,
+accepting both
 Cmd+Backspace (keyCode 51) and Cmd+ForwardDelete (keyCode 117). No-op while the
 commit button is disabled — protections and the bottom-bar blocker line are
 unchanged.
@@ -28,13 +29,13 @@ returns to newest-first.
 
 ## 4. Reviewed memory
 
-A group counts as reviewed when confirmed via compare/Enter (the green ring) or
-when the user has scrolled past it (the card was visible and its bottom edge
-moved above the viewport top). Stored in `session.json` across relaunches. Order:
-unreviewed first, reviewed at the bottom; Shuffle shuffles within each bucket, so
-reviewed groups still sink. The sink-reorder is applied at stable moments only —
-relaunch, Refresh, sensitivity re-cluster, Shuffle pressed, jump to next
-unfinished group (Cmd+Opt+N), closing compare after Enter, and undoing
+A group counts as reviewed when finished explicitly with Finish (the green
+ring) or when the user has scrolled past it (the card was visible and its
+bottom edge moved above the viewport top). Stored in `session.json` across
+relaunches. Order: unreviewed first, reviewed at the bottom; Shuffle shuffles
+within each bucket, so reviewed groups still sink. The sink-reorder is applied
+at stable moments only — relaunch, Refresh, sensitivity re-cluster, Shuffle
+pressed, jump to next unfinished group (Cmd+Opt+N), and undoing
 "group finished". Continuous scrolling never moves cards. "Unfinished only"
 keeps hiding groups where every photo is marked.
 

@@ -251,17 +251,23 @@ struct KeepersFlowTests {
         #expect(!staleFlow.isMarked("x-b"))
     }
 
-    @Test func sameLibraryDifferentGroupingGetsTheGroupsNotice() async throws {
+    @Test func sameLibraryDifferentGroupingKeepsSelectionsWithoutNotice() async throws {
         let home = TestHome()
         try home.store.save(SessionState(
             fingerprint: "fingerprint-of-a-different-grouping",
-            selections: [SavedSelection(identifier: "x-b", action: .delete)],
+            selections: [
+                SavedSelection(identifier: "x-b", action: .delete),
+                SavedSelection(identifier: "gone", action: .delete),
+            ],
+            reviewedGroupKeys: [],
             libraryChangeToken: "token"
         ))
 
         let (freshFlow, _, _) = makeFlow(assets: pair(id: "x", at: 0), home: home)
         await freshFlow.requestAccessThenScan()
-        #expect(freshFlow.restoreNotice == .groupsChanged)
+        #expect(freshFlow.restoreNotice == nil)
+        #expect(freshFlow.isMarked("x-b"))
+        #expect(!freshFlow.isMarked("gone"))
     }
 
     @Test func matchingSessionRestoresMarksAndUnlocks() async throws {

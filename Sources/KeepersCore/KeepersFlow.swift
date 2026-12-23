@@ -151,15 +151,13 @@ public final class KeepersFlow: ObservableObject {
         case review
     }
 
-    /// Why a scan's saved decisions were not restored. The banner must say
-    /// which — "your library changed" and "these groups changed" are
-    /// different facts to the user, and the old single flag conflated them.
+    /// The saved decisions were not restored because the library itself
+    /// changed underneath the session (add, delete, edit). A different
+    /// grouping of the same library is not an external change: the user's
+    /// marks are per photo and stay valid, so no warning is raised for it.
     public enum RestoreNotice: Equatable {
         /// The library itself changed since the session (add, delete, edit).
         case libraryChanged
-        /// The library is unchanged but the analysis differs (settings moved,
-        /// or a different app run regrouped). Nothing was lost — take a look.
-        case groupsChanged
     }
 
     /// A single user action that can be undone and redone with Cmd+Z /
@@ -205,10 +203,22 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var authorization: LibraryAccessStatus = .notDetermined
     @Published public private(set) var groups: [Group] = []
     @Published public private(set) var scanLabel: String = ""
+    /// Optional second line: the estimated time left once progress exists.
+    @Published public private(set) var scanDetail: String = ""
+    /// Seconds left, rounded estimate from comparer progress; nil when the
+    /// remaining time is not known yet.
+    @Published public private(set) var estimatedSecondsRemaining: TimeInterval?
     @Published public private(set) var sensitivity: GroupingSettings.Sensitivity = .normal
     @Published public private(set) var screenshotsEnabled = false
     /// The look-alike pass: opt-in like screenshots, off by default.
     @Published public private(set) var lookalikesEnabled = false
+    /// Power-user overrides on top of the sensitivity preset; empty by default.
+    @Published public private(set) var groupingOverrides = GroupingOverrides()
+    /// Draft slider positions for the fine-tuning overrides. Committed on
+    /// drag end so one drag costs one re-cluster, not one per tick.
+    @Published public var likenessOverrideDraft: Double = 0.55
+    @Published public var timeReachOverrideDraft: Double = 1.0
+    @Published public var burstSlackOverrideDraft: Double = 0.10
     @Published public private(set) var restoreNotice: RestoreNotice?
 
     /// Albums the review can be narrowed to. Empty when the library exposes
@@ -219,24 +229,27 @@ public final class KeepersFlow: ObservableObject {
     /// Narrow the stream to groups that contain a burst cluster.
     @Published public var showBurstsOnly = false
 
-    /// The group whose fullscreen compare sheet is open, and which member is
-    /// showing. Lives on the model — not `@State` — because this CLT cannot
-    /// expand SwiftUI's State macro (no plugin dylib in the CLT).
-    @Published public var compareGroup: Group?
-    @Published public var compareIndex: Int = 0
+    /// The photo shown in the full-window preview; nil when preview is closed.
+    /// Lives on the model — not `@State` — because this CLT cannot expand
+    /// SwiftUI's State macro (no plugin dylib in the CLT).
+    @Published public private(set) var previewIdentifier: String?
 
     /// identifier → the user's mark. Absent = kept (the UX contract: kept is
     /// the default, marks are the exception).
     @Published public private(set) var marks: [String: PlanAction] = [:]
     @Published public private(set) var overrides: [String: Set<OverrideCode>] = [:]
-    @Published public private(set) var reviewedGroupKeys: Set<String> = []
+    /// Groups scrolled past (or finished via the button). Deliberately not
+    /// `@Published`: scroll-past updates arrive many times per gesture and
+    /// publishing each one re-evaluated the whole stream mid-scroll. Explicit
+    /// actions notify; scroll-past memory notifies once in `flushReviewedMemory`.
+    public private(set) var reviewedGroupKeys: Set<String> = []
 
     /// True for the duration of one commit. The phase stays `.review` so the
     /// review stream stays mounted and its scroll position survives.
     @Published public private(set) var isCommitting = false
     /// One calm line for the bar after a commit; cleared by the next action.
     @Published public private(set) var commitStatus: CommitStatus?
-    /// The stream's next programmatic scroll (shuffle, compare close, commit
+    /// The stream's next programmatic scroll (shuffle, preview close, commit
     /// anchor restore, keyboard focus follow). The view consumes and clears it.
     @Published public private(set) var scrollRequest: ReviewScrollRequest?
     /// The seed for the current shuffled order; nil when the order is not
@@ -250,13 +263,13 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var pendingUnlockIdentifier: String?
     /// Photos changed while the review is open (external change observer).
     @Published public private(set) var externalLibraryChangeDetected = false
-    /// Whether compare tiles pan together while zoomed.
-    @Published public var compareLinkZoom = true
     /// Spoken-feedback message for the latest action; the app posts each new
     /// id to `NSAccessibility`.
     @Published public private(set) var announcement: Announcement?
     /// Help > Keyboard Shortcuts sheet, driven from the menu.
     @Published public var shortcutsPresented = false
+    /// App Settings / review bar Parameters window.
+    @Published public var parametersPresented = false
     /// Help > How Keepers Works sheet (replays the onboarding explainer).
     @Published public var helpPresented = false
 
@@ -278,17 +291,6 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var stats: DeletionStats = .empty
     @Published public var statsPresented = false
 
-    /// Compare's flicker overlay: cross-fade the focused photo with its
-    /// neighbour so near-duplicate differences pop. Purely presentation.
-    @Published public var compareFlickerEnabled = false
-    /// Compare's overlay: hold the focused photo and its neighbour blended
-    /// half-and-half so small differences stand out without animation.
-    @Published public var compareOverlayEnabled = false
-    /// Compare's motion: play the focused Live Photo's motion while enabled.
-    @Published public var compareMotionEnabled = false
-    /// Compare limited to the largest burst cluster in the group (burst-linked
-    /// photos only); still user-decided, never auto-ranked.
-    @Published public var compareShowsBurstOnly = false
     /// Bumped at stable ordering moments so the view can animate group moves
     /// (sinking reviewed cards, shuffle, pass merge).
     @Published public private(set) var orderRevision = 0
@@ -363,8 +365,7 @@ public final class KeepersFlow: ObservableObject {
     }
 
     /// The "forget saved decisions" alert lives on the model because `@State`
-    /// does not compile in an `App` struct with this CLT — same reason
-    /// `compareGroup` does.
+    /// does not compile in an `App` struct with this CLT.
     @Published public var forgetConfirmationPresented = false
 
     /// Set by "Close Library": `OnboardingView.task` re-runs
@@ -384,6 +385,7 @@ public final class KeepersFlow: ObservableObject {
     private let store: SessionStore
     private let cache: GroupingCacheStore?
     private let changeObserver: LibraryChangeObserving?
+    private var isObservingLibrary = false
     private var preferredFocusedIdentifier: String?
     /// Observer echoes from our own commit can arrive in more than one wave —
     /// and a trailing Photos transaction can land after the first token
@@ -396,6 +398,13 @@ public final class KeepersFlow: ObservableObject {
     /// Seconds after an own commit during which observer callbacks are
     /// treated as echoes of that commit. Internal test seam: 0 disables it.
     var ownChangeSuppressionSeconds: TimeInterval = 3.0
+    /// Internal test seam so remaining-time estimates are deterministic
+    /// without sleeping in tests.
+    var progressNow: () -> Date = { Date() }
+    private var progressBatchStartedAt: Date?
+    private var progressBatchTotal = 0
+    private var progressBatchCompleted = 0
+    private var progressBatchActive = false
     private let committerFactory: (LibraryLoader, String) -> Committer
     private let libraryOpener: ExternalLibraryOpening
     private let historyLog: DeletionLog
@@ -437,8 +446,8 @@ public final class KeepersFlow: ObservableObject {
     private var scanGeneration = 0
 
     /// The reviewed keys the current order has sunk. Snapshotted at stable
-    /// moments only (scan, shuffle, compare validation, next-unfinished jump),
-    /// never mid-scroll — cards must not jump under the reader.
+    /// moments only (scan, shuffle, next-unfinished jump), never mid-scroll —
+    /// cards must not jump under the reader.
     private var appliedReviewedKeys: Set<String> = []
     /// The top visible card while the stream is scrolled off the top; nil at
     /// the document top. Reported by the view's geometry pass.
@@ -468,6 +477,7 @@ public final class KeepersFlow: ObservableObject {
         preferredSensitivity: GroupingSettings.Sensitivity = .normal,
         preferredScreenshots: Bool = false,
         preferredLookalikes: Bool = false,
+        preferredGroupingOverrides: GroupingOverrides = GroupingOverrides(),
         preferredOnlyUnfinished: Bool = false,
         preferredFocusedIdentifier: String? = nil,
         cache: GroupingCacheStore? = nil,
@@ -501,6 +511,7 @@ public final class KeepersFlow: ObservableObject {
         self.sensitivityDragIndex = Double(preferredSensitivity.sliderIndex)
         self.screenshotsEnabled = preferredScreenshots
         self.lookalikesEnabled = preferredLookalikes
+        self.groupingOverrides = preferredGroupingOverrides
         self.showOnlyUnfinished = preferredOnlyUnfinished
         self.showBurstsOnly = preferredBurstsOnly
         self.selectedAlbumID = preferredAlbumID
@@ -508,13 +519,12 @@ public final class KeepersFlow: ObservableObject {
         self.preferredFocusedIdentifier = preferredFocusedIdentifier
         self.stats = DeletionStats(entries: self.historyLog.recentEntries())
         self.committerFactory = committerFactory
-        if let changeObserver {
-            changeObserver.startObserving { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.handleLibraryChangeNotification()
-                }
-            }
-        }
+        syncOverrideDrafts()
+        // Deliberately no Photos observer here: registering with
+        // PHPhotoLibrary is the first Photos API touch that can make macOS
+        // show the permission prompt. Observation starts only once access was
+        // granted through the user's explicit "Open my photo library" click
+        // (or on a returning launch that was already authorized).
     }
 
     deinit {
@@ -528,10 +538,114 @@ public final class KeepersFlow: ObservableObject {
     // MARK: - Settings (one derived place)
 
     private var currentSettings: GroupingSettings {
-        var settings = sensitivity.settings
+        var settings = groupingOverrides.applying(to: sensitivity.settings)
         settings.clusterScreenshots = screenshotsEnabled
         settings.clusterLookalikes = lookalikesEnabled
         return settings
+    }
+
+    /// The settings a scan would use right now (preset + enabled overrides).
+    public var effectiveGroupingSettings: GroupingSettings { currentSettings }
+
+    /// True while any grouping/review parameter differs from its default.
+    public var hasCustomParameters: Bool {
+        sensitivity != .normal || screenshotsEnabled || lookalikesEnabled
+            || !groupingOverrides.isEmpty || selectedAlbumID != nil
+            || showOnlyUnfinished || showBurstsOnly || groupOrder != .newest
+    }
+
+    private func syncOverrideDrafts() {
+        let base = sensitivity.settings
+        likenessOverrideDraft = Double(groupingOverrides.likenessDistance
+                                       ?? base.featurePrintMaxDistance)
+        timeReachOverrideDraft = groupingOverrides.timeReach ?? 1.0
+        burstSlackOverrideDraft = Double(groupingOverrides.burstSlack
+                                         ?? base.rapidBurstLikenessMargin)
+    }
+
+    private func regroupAfterParameterChange() async {
+        guard authorization == .granted, phase == .review else { return }
+        await scan(silent: true)
+    }
+
+    /// Replace the power-user overrides and re-cluster a review already on
+    /// screen. The app persists `groupingOverrides` alongside the other UI
+    /// preferences; the session fingerprint naturally picks up the result.
+    public func setGroupingOverrides(_ overrides: GroupingOverrides) async {
+        guard !isCommitting, !reclusterPending, !passesPending else { return }
+        guard overrides != groupingOverrides else { return }
+        groupingOverrides = overrides
+        syncOverrideDrafts()
+        await regroupAfterParameterChange()
+    }
+
+    public func toggleLikenessOverride(_ enabled: Bool) async {
+        var next = groupingOverrides
+        next.likenessDistance = enabled ? Float(likenessOverrideDraft) : nil
+        await setGroupingOverrides(next)
+    }
+
+    public func commitLikenessOverrideDrag() async {
+        guard groupingOverrides.likenessDistance != nil else { return }
+        var next = groupingOverrides
+        next.likenessDistance = Float(likenessOverrideDraft)
+        await setGroupingOverrides(next)
+    }
+
+    public func toggleTimeReachOverride(_ enabled: Bool) async {
+        var next = groupingOverrides
+        next.timeReach = enabled ? timeReachOverrideDraft : nil
+        await setGroupingOverrides(next)
+    }
+
+    public func commitTimeReachOverrideDrag() async {
+        guard groupingOverrides.timeReach != nil else { return }
+        var next = groupingOverrides
+        next.timeReach = timeReachOverrideDraft
+        await setGroupingOverrides(next)
+    }
+
+    public func toggleBurstSlackOverride(_ enabled: Bool) async {
+        var next = groupingOverrides
+        next.burstSlack = enabled ? Float(burstSlackOverrideDraft) : nil
+        await setGroupingOverrides(next)
+    }
+
+    public func commitBurstSlackOverrideDrag() async {
+        guard groupingOverrides.burstSlack != nil else { return }
+        var next = groupingOverrides
+        next.burstSlack = Float(burstSlackOverrideDraft)
+        await setGroupingOverrides(next)
+    }
+
+    /// Reset grouping, pass, review-filter and order parameters to defaults.
+    /// One re-cluster follows if anything visible changed; nothing else is
+    /// touched (marks stay as they are until the scan's own safe restore).
+    public func resetParameters() async {
+        guard !isCommitting, !reclusterPending, !passesPending else { return }
+        var needsRegroup = sensitivity != .normal || screenshotsEnabled
+            || lookalikesEnabled || !groupingOverrides.isEmpty
+        sensitivity = .normal
+        sensitivityDragIndex = Double(GroupingSettings.Sensitivity.normal.sliderIndex)
+        screenshotsEnabled = false
+        lookalikesEnabled = false
+        groupingOverrides = GroupingOverrides()
+        syncOverrideDrafts()
+        showOnlyUnfinished = false
+        showBurstsOnly = false
+        if selectedAlbumID != nil {
+            selectedAlbumID = nil
+            needsRegroup = true
+        }
+        if phase == .review, !groups.isEmpty {
+            if groupOrder != .newest { setGroupOrder(.newest) }
+        } else {
+            groupOrder = .newest
+            preferredGroupOrder = .newest
+            shuffleSeed = nil
+        }
+        guard needsRegroup else { return }
+        await regroupAfterParameterChange()
     }
 
     // MARK: - Authorization
@@ -545,6 +659,7 @@ public final class KeepersFlow: ObservableObject {
     public func requestAccessThenScan() async {
         await requestAccess()
         if authorization == .granted {
+            beginObservingLibraryIfNeeded()
             await scan()
         }
     }
@@ -556,7 +671,22 @@ public final class KeepersFlow: ObservableObject {
         guard phase == .onboarding, !resumeSuppressed else { return }
         authorization = await access.currentStatus()
         if authorization == .granted {
+            beginObservingLibraryIfNeeded()
             await scan()
+        }
+    }
+
+    /// Register the Photos change observer only after access is granted.
+    /// Doing this at init made macOS raise the photo-library permission prompt
+    /// on launch, before the onboarding button was clicked.
+    private func beginObservingLibraryIfNeeded() {
+        guard !isObservingLibrary, authorization == .granted,
+              let changeObserver else { return }
+        isObservingLibrary = true
+        changeObserver.startObserving { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleLibraryChangeNotification()
+            }
         }
     }
 
@@ -590,6 +720,7 @@ public final class KeepersFlow: ObservableObject {
 
     public func scan(silent: Bool = false, useCache: Bool = true) async {
         guard authorization == .granted, !isCommitting else { return }
+        beginObservingLibraryIfNeeded()
         clearCommitStatus()
         flushReviewedMemory()
         // Any scan supersedes a previous one's pending passes (the generation
@@ -609,13 +740,18 @@ public final class KeepersFlow: ObservableObject {
             // are frozen (the restore pass will rebuild them) but the stream
             // stays scrollable, and the Stop control / Esc can cancel.
             reclusterPending = true
+            scanLabel = localized("Updating your matches")
+            scanDetail = ""
+            estimatedSecondsRemaining = 0
         } else if !silent {
             phase = .scanning
             scanLabel = localized("Preparing your library")
+            scanDetail = ""
+            estimatedSecondsRemaining = nil
         }
-        // A scan can fire while compare is open (menu-triggered); the
+        // A scan can fire while preview is open (menu-triggered); the
         // memberships it is about to rebuild must not stay on screen.
-        closeCompare()
+        closePreview()
         pendingUnlockIdentifier = nil
         invalidatePlan()
 
@@ -623,13 +759,17 @@ public final class KeepersFlow: ObservableObject {
         let generation = scanGeneration
         let cancellation = ScanCancellation()
         scanCancellation = cancellation
+        installProgressHandler(generation: generation)
         defer {
             if scanCancellation === cancellation { scanCancellation = nil }
         }
 
         do {
             let settings = currentSettings
-            if let albumLister {
+            // Silent scans are parameter changes over a library already listed:
+            // re-enumerating every album (and counting its assets) is a
+            // PhotoKit round trip per album that the picker does not need.
+            if let albumLister, !silent || albums.isEmpty {
                 albums = await albumLister.albums()
                 if let selected = selectedAlbumID,
                    !albums.contains(where: { $0.id == selected }) {
@@ -646,7 +786,7 @@ public final class KeepersFlow: ObservableObject {
                entry.albumID == selectedAlbumID,
                tokens.isUnchanged(since: entry.libraryChangeToken) {
                 applyScanResult(assets: entry.assets, result: entry.result,
-                                settings: settings, anchor: anchor,
+                                anchor: anchor,
                                 reviewOnScreen: reviewOnScreen, silent: silent,
                                 token: entry.libraryChangeToken)
                 revalidateCacheInBackground(token: entry.libraryChangeToken,
@@ -666,11 +806,16 @@ public final class KeepersFlow: ObservableObject {
             guard let libraryAssets = loadedAssets else { return }
             let assets = await scopedAssets(libraryAssets)
             guard generation == scanGeneration else { return }
-            if !silent { scanLabel = localized("Finding similar photos") }
+            if !silent {
+                scanLabel = localized("Finding similar photos")
+                scanDetail = ""
+                estimatedSecondsRemaining = nil
+            }
 
             let effectiveComparer = comparer
             let effectivePrefilter = prefilter
             effectiveComparer.prepareForLibrary(changeToken: loadedAssetsToken)
+            effectivePrefilter?.prepareForLibrary(changeToken: loadedAssetsToken)
 
             // First screen: the time-clustered groups publish as soon as the
             // sub-second pass finishes, then the opt-in screenshot/look-alike
@@ -688,7 +833,7 @@ public final class KeepersFlow: ObservableObject {
                 if cancellation.isCancelled {
                     reclusterPending = false
                     passesPending = false
-                    scanLabel = ""
+                    clearProgress()
                     return
                 }
                 // The content pass runs whenever a real comparer can measure:
@@ -700,7 +845,7 @@ public final class KeepersFlow: ObservableObject {
                     }
                 let hasPasses = wantsContentPass
                     || settings.clusterScreenshots || settings.clusterLookalikes
-                applyScanResult(assets: assets, result: timeResult, settings: settings,
+                applyScanResult(assets: assets, result: timeResult,
                                 anchor: anchor, reviewOnScreen: false, silent: silent,
                                 token: loadedAssetsToken,
                                 deferRestore: hasPasses)
@@ -710,6 +855,13 @@ public final class KeepersFlow: ObservableObject {
                 }
 
                 passesPending = true
+                scanLabel = localized("Measuring your photos")
+                scanDetail = ""
+                estimatedSecondsRemaining = nil
+                progressBatchActive = false
+                progressBatchTotal = 0
+                progressBatchCompleted = 0
+                progressBatchStartedAt = nil
                 let merged = await Task.detached(priority: .userInitiated) {
                     groupAssetsAddTimeFreePasses(
                         timeResult, assets: assets, settings: settings,
@@ -720,7 +872,7 @@ public final class KeepersFlow: ObservableObject {
                 if cancellation.isCancelled {
                     passesPending = false
                     reclusterPending = false
-                    scanLabel = ""
+                    clearProgress()
                     return
                 }
                 finishPasses(merged, assets: assets, settings: settings)
@@ -743,11 +895,11 @@ public final class KeepersFlow: ObservableObject {
             if cancellation.isCancelled {
                 reclusterPending = false
                 passesPending = false
-                scanLabel = ""
+                clearProgress()
                 return
             }
 
-            applyScanResult(assets: assets, result: finalResult, settings: settings,
+            applyScanResult(assets: assets, result: finalResult,
                             anchor: anchor, reviewOnScreen: reviewOnScreen,
                             silent: silent, token: loadedAssetsToken)
             saveGroupingCache(assets: assets, result: finalResult, settings: settings)
@@ -772,6 +924,7 @@ public final class KeepersFlow: ObservableObject {
             reclusterPending = false
             passesPending = false
             deferSessionRestore = false
+            clearProgress()
             scanFailureMessage = localized("Could not read your photo library.")
             phase = .onboarding
         }
@@ -790,12 +943,12 @@ public final class KeepersFlow: ObservableObject {
         let pendingOverrides = overrides
         let pendingReviewed = reviewedGroupKeys
         groups = result.groups
-        scanLabel = ""
+        clearProgress()
         passesPending = false
         reclusterPending = false
         deferSessionRestore = false
 
-        restoreSessionIfFresh(result: result, settings: settings,
+        restoreSessionIfFresh(result: result,
                               assetIdentifiers: Array(assetsByIdentifier.keys))
         consumeStaleNoticeSuppression()
         for (identifier, action) in pendingMarks {
@@ -817,6 +970,100 @@ public final class KeepersFlow: ObservableObject {
         }
     }
 
+    // MARK: - Scan progress and remaining-time text
+
+    /// Install the comparer's batch-progress callback for this scan run.
+    /// Events from an older scan are dropped by the generation guard.
+    private func installProgressHandler(generation: Int) {
+        let handler: @Sendable (ComparerProgress) -> Void = { [weak self] progress in
+            Task { @MainActor [weak self] in
+                self?.handleComparerProgress(progress, generation: generation)
+            }
+        }
+        comparer.setProgressHandler(handler)
+        prefilter?.setProgressHandler(handler)
+    }
+
+    /// Turn a batch-progress tick into the calm status pair: what is
+    /// happening, the estimated time left, and that the user can leave the
+    /// window open and come back when it is ready. The estimate is linear
+    /// from the batch's own elapsed time (the first ~0.25 s stays
+    /// indeterminate so one fast tick cannot produce a wild number).
+    private func handleComparerProgress(_ progress: ComparerProgress, generation: Int) {
+        guard generation == scanGeneration, progress.total > 0,
+              !isCommitting, phase == .review || phase == .scanning else { return }
+        let now = progressNow()
+        if progress.completed == 0 || !progressBatchActive
+            || progress.total != progressBatchTotal {
+            progressBatchActive = true
+            progressBatchTotal = progress.total
+            progressBatchCompleted = 0
+            progressBatchStartedAt = now
+        } else if progress.completed <= progressBatchCompleted {
+            return
+        }
+        progressBatchCompleted = min(progress.completed, progress.total)
+        let total = progressBatchTotal
+        if progressBatchCompleted >= total {
+            let updating = localized("Updating your matches")
+            // Each @Published write re-renders the mounted review stream.
+            // Progress can tick at 10 Hz; publishing values that did not
+            // change pins the main thread — where PhotoKit also delivers its
+            // image callbacks — and makes the scan itself crawl.
+            if scanLabel != updating || !scanDetail.isEmpty
+                || estimatedSecondsRemaining != 0 {
+                scanLabel = updating
+                scanDetail = ""
+                estimatedSecondsRemaining = 0
+            }
+            return
+        }
+        let measuring = localized("Measuring your photos")
+        let elapsed = now.timeIntervalSince(progressBatchStartedAt ?? now)
+        guard progressBatchCompleted > 0, elapsed >= 0.25 else {
+            if scanLabel != measuring || !scanDetail.isEmpty
+                || estimatedSecondsRemaining != nil {
+                scanLabel = measuring
+                scanDetail = ""
+                estimatedSecondsRemaining = nil
+            }
+            return
+        }
+        let eta = elapsed * Double(total - progressBatchCompleted)
+            / Double(progressBatchCompleted)
+        let phrase = remainingTimePhrase(seconds: eta)
+        // The displayed phrase moves in coarse buckets (5 s, minutes); only
+        // publish when it actually changes.
+        guard scanLabel != measuring || scanDetail != phrase else { return }
+        scanLabel = measuring
+        scanDetail = phrase
+        estimatedSecondsRemaining = eta
+    }
+
+    /// Coarsely rounded remaining-time phrase so the line moves a handful of
+    /// times, never every tick.
+    private func remainingTimePhrase(seconds: TimeInterval) -> String {
+        let rounded = max(1, Int(seconds.rounded()))
+        if rounded < 10 { return localized("A few seconds left") }
+        if rounded < 60 {
+            let bucket = max(10, Int((Double(rounded) / 5).rounded()) * 5)
+            return localized("About %d seconds left", bucket)
+        }
+        if rounded < 120 { return localized("About 1 minute left") }
+        let minutes = max(2, Int((Double(rounded) / 60).rounded()))
+        return localized("About %d minutes left", minutes)
+    }
+
+    private func clearProgress() {
+        scanLabel = ""
+        scanDetail = ""
+        estimatedSecondsRemaining = nil
+        progressBatchStartedAt = nil
+        progressBatchTotal = 0
+        progressBatchCompleted = 0
+        progressBatchActive = false
+    }
+
     private func consumeStaleNoticeSuppression() {
         guard suppressStaleNoticeOnce else { return }
         suppressStaleNoticeOnce = false
@@ -824,15 +1071,14 @@ public final class KeepersFlow: ObservableObject {
     }
 
     private func applyScanResult(assets: [AssetSnapshot], result: GroupingResult,
-                                 settings: GroupingSettings, anchor: ScanAnchor,
-                                 reviewOnScreen: Bool, silent: Bool, token: String?,
-                                 deferRestore: Bool = false) {
+                                 anchor: ScanAnchor, reviewOnScreen: Bool, silent: Bool,
+                                 token: String?, deferRestore: Bool = false) {
         // Never cache the scoped snapshot as the loaded library: the full
         // enumeration lives in `loadedAssets`, and scoping happens per scan.
         assetsByIdentifier = Dictionary(uniqueKeysWithValues:
             assets.map { ($0.localIdentifier, $0) })
         groups = result.groups
-        scanLabel = ""
+        clearProgress()
         if let token { loadedAssetsToken = token }
 
         if deferRestore {
@@ -845,7 +1091,7 @@ public final class KeepersFlow: ObservableObject {
             hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
             sensitivityDragIndex = Double(sensitivity.sliderIndex)
         } else {
-            restoreSessionIfFresh(result: result, settings: settings,
+            restoreSessionIfFresh(result: result,
                                   assetIdentifiers: Array(assetsByIdentifier.keys))
             consumeStaleNoticeSuppression()
         }
@@ -957,35 +1203,38 @@ public final class KeepersFlow: ObservableObject {
         if passesPending && !reclusterPending {
             passesPending = false
             scanCancellation?.cancel()
+            clearProgress()
             announce("Scan stopped")
             return
         }
         guard reclusterPending else { return }
         scanCancellation?.cancel()
+        clearProgress()
         announce("Scan stopped")
     }
 
     public func changeSensitivity(to sensitivity: GroupingSettings.Sensitivity) async {
         guard !isCommitting else { return }
         sensitivityDragIndex = Double(sensitivity.sliderIndex)
-        guard sensitivity != self.sensitivity, authorization == .granted else { return }
+        guard sensitivity != self.sensitivity else { return }
         self.sensitivity = sensitivity
+        syncOverrideDrafts()
         // Silent: the library is loaded, this is a sub-second re-cluster, and
         // the whole-screen progress state is for reads that actually cost
         // something (open, refresh).
-        await scan(silent: true)
+        await regroupAfterParameterChange()
     }
 
     public func toggleScreenshots() async {
-        guard authorization == .granted, !isCommitting else { return }
+        guard !isCommitting else { return }
         screenshotsEnabled.toggle()
-        await scan(silent: true)
+        await regroupAfterParameterChange()
     }
 
     public func toggleLookalikes() async {
-        guard authorization == .granted, !isCommitting else { return }
+        guard !isCommitting else { return }
         lookalikesEnabled.toggle()
-        await scan(silent: true)
+        await regroupAfterParameterChange()
     }
 
     /// The assets the review is about: the whole library, or just the members
@@ -1047,6 +1296,7 @@ public final class KeepersFlow: ObservableObject {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
+        objectWillChange.send()
         undoStack = []
         redoStack = []
         reviewedMemoryTask?.cancel()
@@ -1060,15 +1310,13 @@ public final class KeepersFlow: ObservableObject {
         restoreNotice = nil
     }
 
-    /// Apply the saved session only when it matches this scan *and* the
-    /// library itself has not changed since the session was saved. Two
-    /// independent gates, both fail-closed, and each produces its own notice:
-    ///  - change token mismatch → "your library changed" (facts may have moved);
-    ///  - fingerprint mismatch → "these groups changed" (same library,
-    ///    different analysis).
-    /// Decisions are never silently applied.
+    /// Apply the saved session unless the library itself changed since it
+    /// was saved (change token mismatch → "your library changed"; decisions
+    /// are not applied, fail-closed). A different grouping of the same
+    /// library is not an external change: marks are per photo, overrides
+    /// follow them, and reviewed groups survive only when the same group key
+    /// still exists — no warning is raised for the user's own settings.
     private func restoreSessionIfFresh(result: GroupingResult,
-                                       settings: GroupingSettings,
                                        assetIdentifiers: [String]) {
         marks = [:]
         overrides = [:]
@@ -1082,23 +1330,15 @@ public final class KeepersFlow: ObservableObject {
             restoreNotice = .libraryChanged
             return
         }
-        let current = SessionFingerprint(
-            settings: settings,
-            groups: result.groups,
-            assetIdentifiers: assetIdentifiers
-        )
-        switch store.freshness(of: saved, against: current) {
-        case .fresh:
-            for selection in saved.selections {
-                marks[selection.identifier] = selection.action
-                if !selection.overrides.isEmpty {
-                    overrides[selection.identifier] = Set(selection.overrides)
-                }
+        let known = Set(assetIdentifiers)
+        let groupKeys = Set(result.groups.map(\.groupKey))
+        for selection in saved.selections where known.contains(selection.identifier) {
+            marks[selection.identifier] = selection.action
+            if !selection.overrides.isEmpty {
+                overrides[selection.identifier] = Set(selection.overrides)
             }
-            reviewedGroupKeys = Set(saved.reviewedGroupKeys)
-        case .stale:
-            restoreNotice = .groupsChanged
         }
+        reviewedGroupKeys = Set(saved.reviewedGroupKeys).intersection(groupKeys)
     }
 
     public func dismissRestoreNotice() {
@@ -1263,6 +1503,7 @@ public final class KeepersFlow: ObservableObject {
             if reviewed.contains(key) { reviewedGroupKeys.insert(key) }
             else { reviewedGroupKeys.remove(key) }
         }
+        if !delta.reviewedKeys.isEmpty { objectWillChange.send() }
     }
 
     private func finishOrderAfterHistory(_ step: UndoStep) {
@@ -1314,10 +1555,6 @@ public final class KeepersFlow: ObservableObject {
     /// surface their unlock — the second tap is the explicit unlock (plan.py's
     /// per-asset override flow, made visible).
     public func handleTileTap(_ identifier: String) {
-        if compareGroup != nil {
-            handleCompareTap(identifier)
-            return
-        }
         if let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) }) {
             focusedGroupKey = group.groupKey
             focusedIdentifier = identifier
@@ -1443,8 +1680,8 @@ public final class KeepersFlow: ObservableObject {
         deleteOthers(keeping: identifier, within: group.assetIdentifiers)
     }
 
-    /// Same, limited to a scope (compare's Burst-only view): photos outside
-    /// the visible burst are never marked behind the user's back.
+    /// Same, limited to one group's members: photos outside it are never
+    /// marked behind the user's back.
     private func deleteOthers(keeping identifier: String, within members: [String]) {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         guard members.contains(identifier) else { return }
@@ -1541,6 +1778,7 @@ public final class KeepersFlow: ObservableObject {
         let key = group.groupKey
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [key])
         reviewedGroupKeys.insert(key)
+        objectWillChange.send()
         pushUndoStep(.markGroup(key), identifiers: [], reviewedKeys: [key], before: before)
         persist()
         announce("Group finished")
@@ -1552,6 +1790,7 @@ public final class KeepersFlow: ObservableObject {
         clearCommitStatus()
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [groupKey])
         reviewedGroupKeys.remove(groupKey)
+        objectWillChange.send()
         pushUndoStep(.unmarkGroup(groupKey), identifiers: [], reviewedKeys: [groupKey],
                      before: before)
         persist()
@@ -1605,114 +1844,170 @@ public final class KeepersFlow: ObservableObject {
         finishOrderAfterHistory(step)
     }
 
-    // MARK: - Keyboard focus (Space marks, arrows move)
+    // MARK: - Keyboard focus (Space previews, arrows move, Return marks)
 
-    /// Space: mark or unmark the focused photo.
+    /// Space: open the preview over the focused photo, or close it when open.
+    public func togglePreview() {
+        guard phase == .review, !reclusterPending, !isCommitting else { return }
+        if previewIdentifier != nil {
+            closePreview()
+            return
+        }
+        if let identifier = focusedIdentifier,
+           visibleGroups.contains(where: { $0.assetIdentifiers.contains(identifier) }) {
+            openPreview(focusing: identifier)
+            return
+        }
+        guard let group = visibleGroups.first,
+              let first = group.assetIdentifiers.first else { return }
+        openPreview(focusing: first)
+    }
+
+    /// Open the preview on one photo (double-click / context menu).
+    public func openPreview(focusing identifier: String) {
+        guard phase == .review, !reclusterPending, !isCommitting else { return }
+        guard let group = visibleGroups.first(where: { $0.assetIdentifiers.contains(identifier) })
+                ?? groups.first(where: { $0.assetIdentifiers.contains(identifier) }) else { return }
+        clearCommitStatus()
+        focusedGroupKey = group.groupKey
+        focusedIdentifier = identifier
+        previewIdentifier = identifier
+    }
+
+    /// Open the preview for a group, starting on its first unmarked photo so a
+    /// quick look lands where the decision still is.
+    public func openPreview(_ group: Group) {
+        guard phase == .review, !reclusterPending, !isCommitting else { return }
+        let current = visibleGroups.first(where: { $0.groupKey == group.groupKey }) ?? group
+        let target = current.assetIdentifiers.first { !isMarked($0) }
+            ?? current.assetIdentifiers.first
+        guard let target else { return }
+        openPreview(focusing: target)
+    }
+
+    /// Close the preview, leaving focus on the photo last shown so the stream
+    /// scrolls back to it.
+    public func closePreview() {
+        guard previewIdentifier != nil else { return }
+        previewIdentifier = nil
+        if let identifier = focusedIdentifier,
+           visibleGroups.contains(where: { $0.assetIdentifiers.contains(identifier) }) {
+            requestScroll(to: .item(identifier))
+        }
+    }
+
+    /// Photos in the previewed photo's group, in group order.
+    public var previewMembers: [String] {
+        guard let identifier = previewIdentifier,
+              let group = visibleGroups.first(where: { $0.assetIdentifiers.contains(identifier) })
+                ?? groups.first(where: { $0.assetIdentifiers.contains(identifier) })
+        else { return [] }
+        return group.assetIdentifiers
+    }
+
+    /// Zero-based position of the previewed photo inside its group.
+    public var previewPosition: Int {
+        guard let identifier = previewIdentifier,
+              let index = previewMembers.firstIndex(of: identifier) else { return 0 }
+        return index
+    }
+
+    /// Esc: close the preview when open, otherwise stop a background scan/pass.
+    public func handleEscape() {
+        if previewIdentifier != nil {
+            closePreview()
+        } else {
+            cancelScan()
+        }
+    }
+
+    /// Return: mark or unmark the focused/previewed photo. Never closes the
+    /// preview — the decision is visible right on the photo.
     public func toggleFocusedMark() {
         guard !isCommitting else { return }
-        guard let identifier = focusedIdentifier else { return }
-        handleTileTap(identifier)
+        guard let identifier = previewIdentifier ?? focusedIdentifier else { return }
+        toggleMark(identifier)
     }
 
-    /// Enter/down: next photo, advancing to the next group at the end of one.
-    /// The order is the *display* order (newest first), because keyboard
-    /// movement must match what the eye sees. The focused tile is brought into
-    /// view on every step.
-    public func focusNext() {
-        guard !isCommitting else { return }
-        clearCommitStatus()
-        let previous = focusedIdentifier
-        let ordered = visibleGroups
-        guard let first = ordered.first else { return }
-        if let key = focusedGroupKey,
-           let gIndex = ordered.firstIndex(where: { $0.groupKey == key }),
-           let identifier = focusedIdentifier,
-           let iIndex = ordered[gIndex].assetIdentifiers.firstIndex(of: identifier),
-           iIndex + 1 < ordered[gIndex].assetIdentifiers.count {
-            focusedIdentifier = ordered[gIndex].assetIdentifiers[iIndex + 1]
-            focusedGroupKey = ordered[gIndex].groupKey
-            scrollFocusIfChanged(from: previous)
-            return
-        }
-        // advance group
-        if let key = focusedGroupKey,
-           let gIndex = ordered.firstIndex(where: { $0.groupKey == key }),
-           gIndex + 1 < ordered.count {
-            let next = ordered[gIndex + 1]
-            focusedGroupKey = next.groupKey
-            focusedIdentifier = next.assetIdentifiers.first
-        } else {
-            focusedGroupKey = first.groupKey
-            focusedIdentifier = first.assetIdentifiers.first
-        }
-        scrollFocusIfChanged(from: previous)
+    /// Left arrow: previous photo of the same group, clamped at the edge.
+    /// In preview it moves the previewed photo and keeps preview open.
+    public func focusLeft() {
+        moveWithinGroup(by: -1)
     }
 
-    /// Up: previous photo, stepping back a group at the start of one.
-    public func focusPrevious() {
-        guard !isCommitting else { return }
-        clearCommitStatus()
-        let previous = focusedIdentifier
-        let ordered = visibleGroups
-        guard let key = focusedGroupKey,
-              let gIndex = ordered.firstIndex(where: { $0.groupKey == key }),
-              let identifier = focusedIdentifier,
-              let iIndex = ordered[gIndex].assetIdentifiers.firstIndex(of: identifier) else {
-            focusNext()
-            return
-        }
-        if iIndex > 0 {
-            focusedIdentifier = ordered[gIndex].assetIdentifiers[iIndex - 1]
-        } else if gIndex > 0 {
-            let previousGroup = ordered[gIndex - 1]
-            focusedGroupKey = previousGroup.groupKey
-            focusedIdentifier = previousGroup.assetIdentifiers.last
-        }
-        scrollFocusIfChanged(from: previous)
+    /// Right arrow: next photo of the same group, clamped at the edge.
+    /// In preview it moves the previewed photo and keeps preview open.
+    public func focusRight() {
+        moveWithinGroup(by: 1)
     }
 
-    private func scrollFocusIfChanged(from previous: String?) {
-        guard let identifier = focusedIdentifier, identifier != previous else { return }
-        requestScroll(to: .item(identifier))
-    }
-
-    /// Two-finger swipe left: focus the next group in display order (clamped
-    /// at the last group; from no focus, the first group).
-    public func focusNextGroup() {
+    private func moveWithinGroup(by delta: Int) {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         clearCommitStatus()
         let ordered = visibleGroups
         guard !ordered.isEmpty else { return }
-        let index: Int
-        if let key = focusedGroupKey,
-           let current = ordered.firstIndex(where: { $0.groupKey == key }) {
-            index = min(current + 1, ordered.count - 1)
-        } else {
-            index = 0
+        let previewing = previewIdentifier != nil
+        let currentIdentifier = previewing ? previewIdentifier : focusedIdentifier
+        guard let identifier = currentIdentifier,
+              let groupIndex = ordered.firstIndex(where: {
+                  $0.assetIdentifiers.contains(identifier)
+              }),
+              let position = ordered[groupIndex].assetIdentifiers.firstIndex(of: identifier)
+        else {
+            if let first = ordered.first?.assetIdentifiers.first {
+                setFocus(first, in: ordered[0], previewing: previewing,
+                         scroll: .item(first))
+            }
+            return
         }
-        let group = ordered[index]
-        focusedGroupKey = group.groupKey
-        focusedIdentifier = group.assetIdentifiers.first
-        requestScroll(to: .group(group.groupKey))
+        let members = ordered[groupIndex].assetIdentifiers
+        let next = min(max(0, position + delta), members.count - 1)
+        guard next != position else { return }
+        let target = members[next]
+        setFocus(target, in: ordered[groupIndex], previewing: previewing,
+                 scroll: .item(target))
     }
 
-    /// Two-finger swipe right: focus the previous group in display order.
+    /// Up arrow / swipe: first photo of the previous group in display order.
     public func focusPreviousGroup() {
+        moveToAdjacentGroup(by: -1)
+    }
+
+    /// Down arrow / swipe: first photo of the next group in display order.
+    public func focusNextGroup() {
+        moveToAdjacentGroup(by: 1)
+    }
+
+    private func moveToAdjacentGroup(by delta: Int) {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         clearCommitStatus()
         let ordered = visibleGroups
         guard !ordered.isEmpty else { return }
-        let index: Int
-        if let key = focusedGroupKey,
-           let current = ordered.firstIndex(where: { $0.groupKey == key }) {
-            index = max(current - 1, 0)
+        let previewing = previewIdentifier != nil
+        let currentIdentifier = previewing ? previewIdentifier : focusedIdentifier
+        let targetIndex: Int
+        if let identifier = currentIdentifier,
+           let current = ordered.firstIndex(where: { $0.assetIdentifiers.contains(identifier) })
+            ?? focusedGroupKey.flatMap({ key in
+                ordered.firstIndex(where: { $0.groupKey == key })
+            }) {
+            targetIndex = delta > 0 ? min(current + 1, ordered.count - 1)
+                                    : max(current - 1, 0)
         } else {
-            index = ordered.count - 1
+            targetIndex = delta > 0 ? 0 : ordered.count - 1
         }
-        let group = ordered[index]
+        let group = ordered[targetIndex]
+        guard let first = group.assetIdentifiers.first else { return }
+        setFocus(first, in: group, previewing: previewing,
+                 scroll: .group(group.groupKey))
+    }
+
+    private func setFocus(_ identifier: String, in group: Group, previewing: Bool,
+                          scroll: ReviewScrollTarget) {
         focusedGroupKey = group.groupKey
-        focusedIdentifier = group.assetIdentifiers.last
-        requestScroll(to: .group(group.groupKey))
+        focusedIdentifier = identifier
+        if previewing { previewIdentifier = identifier }
+        requestScroll(to: scroll)
     }
 
     /// Jump to the next group with something still unmarked, from wherever
@@ -1725,9 +2020,13 @@ public final class KeepersFlow: ObservableObject {
         applyOrderSnapshot()
         let ordered = visibleGroups
         guard !ordered.isEmpty else { return }
+        let previewing = previewIdentifier != nil
         let start: Int
         if let key = focusedGroupKey,
            let idx = ordered.firstIndex(where: { $0.groupKey == key }) {
+            start = idx + 1
+        } else if let identifier = previewIdentifier,
+                  let idx = ordered.firstIndex(where: { $0.assetIdentifiers.contains(identifier) }) {
             start = idx + 1
         } else {
             start = 0
@@ -1735,9 +2034,11 @@ public final class KeepersFlow: ObservableObject {
         for offset in 0..<ordered.count {
             let group = ordered[(start + offset) % ordered.count]
             guard !reviewedGroupKeys.contains(group.groupKey),
-                  group.assetIdentifiers.contains(where: { !isMarked($0) }) else { continue }
+                  let target = group.assetIdentifiers.first(where: { !isMarked($0) })
+            else { continue }
             focusedGroupKey = group.groupKey
-            focusedIdentifier = group.assetIdentifiers.first { !isMarked($0) }
+            focusedIdentifier = target
+            if previewing { previewIdentifier = target }
             requestScroll(to: .group(group.groupKey))
             return
         }
@@ -1760,8 +2061,7 @@ public final class KeepersFlow: ObservableObject {
         return result
     }
 
-    /// True when at least two members of the group share a burst identifier —
-    /// the same cluster compare's "Burst Only" narrows to.
+    /// True when at least two members of the group share a burst identifier.
     public func groupHasBurst(_ group: Group) -> Bool {
         var counts: [String: Int] = [:]
         for identifier in group.assetIdentifiers {
@@ -1872,11 +2172,6 @@ public final class KeepersFlow: ObservableObject {
         setGroupOrder(.shuffled)
     }
 
-    public func toggleCompareZoomLink() {
-        compareLinkZoom.toggle()
-        announce(compareLinkZoom ? "Zoom linked" : "Zoom unlinked")
-    }
-
     /// One quiet line after a commit; the next action clears it.
     public func clearCommitStatus() {
         guard commitStatus != nil else { return }
@@ -1957,124 +2252,11 @@ public final class KeepersFlow: ObservableObject {
         reviewedMemoryTask?.cancel()
         reviewedMemoryTask = nil
         guard reviewedMemoryDirty else { return }
+        objectWillChange.send()
         persist()
     }
 
-    // MARK: - Compare-mode movement (fullscreen, one group at a time)
-
-    /// Step forward inside the compare group only; clamps at the group's end
-    /// (fullscreen compare never spills into the next group).
-    public func advanceWithinFocusedGroup() {
-        let members = compareMembers
-        guard compareGroup != nil,
-              members.indices.contains(compareIndex) else { return }
-        let next = compareIndex + 1
-        guard members.indices.contains(next) else { return }
-        compareIndex = next
-        focusedIdentifier = members[next]
-    }
-
-    public func retreatWithinFocusedGroup() {
-        let members = compareMembers
-        guard compareGroup != nil,
-              members.indices.contains(compareIndex) else { return }
-        let previous = compareIndex - 1
-        guard members.indices.contains(previous) else { return }
-        compareIndex = previous
-        focusedIdentifier = members[previous]
-    }
-
-    public func openCompare(_ group: Group) {
-        openCompare(group, focusing: nil)
-    }
-
-    /// Quick look from a stream tile: open compare with that member shown as
-    /// the focused photo.
-    public func openCompare(focusing identifier: String) {
-        guard let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) }) else { return }
-        openCompare(group, focusing: identifier)
-    }
-
-    private func openCompare(_ group: Group, focusing identifier: String?) {
-        guard !isCommitting else { return }
-        clearCommitStatus()
-        compareGroup = group
-        compareShowsBurstOnly = false
-        focusedGroupKey = group.groupKey
-        if let identifier, let idx = group.assetIdentifiers.firstIndex(of: identifier) {
-            compareIndex = idx
-            focusedIdentifier = identifier
-        } else {
-            // Resume at the first unmarked member — reopening a group lands
-            // where the deciding actually happens.
-            compareIndex = group.assetIdentifiers.firstIndex { !isMarked($0) } ?? 0
-            focusedIdentifier = group.assetIdentifiers[compareIndex]
-        }
-    }
-
-    public func closeCompare() {
-        compareGroup = nil
-        compareShowsBurstOnly = false
-        compareIndex = 0
-        compareFlickerEnabled = false
-        compareOverlayEnabled = false
-        compareMotionEnabled = false
-    }
-
-    /// A click inside the side-by-side grid: select that member and toggle its
-    /// mark (the same meaning a click had in single-photo compare).
-    public func compareTap(_ identifier: String) {
-        let members = compareMembers
-        guard compareGroup != nil,
-              let idx = members.firstIndex(of: identifier) else { return }
-        compareIndex = idx
-        focusedIdentifier = identifier
-        toggleMark(identifier)
-    }
-
-    /// Keyboard navigation in the side-by-side grid (clamped to the group).
-    public func moveCompareFocus(by delta: Int) {
-        let members = compareMembers
-        guard compareGroup != nil, !members.isEmpty else { return }
-        let next = min(max(0, compareIndex + delta), members.count - 1)
-        guard next != compareIndex else { return }
-        compareIndex = next
-        focusedIdentifier = members[next]
-        focusedGroupKey = compareGroup?.groupKey
-    }
-
-    /// Enter in compare mode: the group counts as reviewed (its key joins
-    /// `reviewedGroupKeys`, which the stream renders as the quiet green ring)
-    /// and the sheet closes.
-    public func validateCompareGroup(onClose: () -> Void) {
-        let group = compareGroup
-        if let group {
-            markGroupReviewed(group)
-        }
-        // Closing compare with Enter is a stable ordering moment: a reviewed
-        // group sinks and stays in view as the sheet closes.
-        applyOrderSnapshot()
-        closeCompare()
-        onClose()
-        if let group,
-           visibleGroups.contains(where: { $0.groupKey == group.groupKey }) {
-            requestScroll(to: .group(group.groupKey))
-        }
-    }
-
-    /// Inside compare mode: the identifier currently shown as the focused tile.
-    public var compareIdentifier: String? {
-        let members = compareMembers
-        guard compareGroup != nil, members.indices.contains(compareIndex)
-        else { return nil }
-        return members[compareIndex]
-    }
-
-    private func handleCompareTap(_ identifier: String) {
-        toggleMark(identifier)
-    }
-
-    // MARK: - Another library, move history, compare extras
+    // MARK: - Another library and move history
 
     /// True while any rescan/background pass is running over the review.
     public var scanInProgress: Bool { reclusterPending || passesPending }
@@ -2087,6 +2269,8 @@ public final class KeepersFlow: ObservableObject {
         guard !isCommitting else { return }
         clearCommitStatus()
         flushReviewedMemory()
+        authorization = await access.currentStatus()
+        beginObservingLibraryIfNeeded()
         let name = url.deletingPathExtension().lastPathComponent
         libraryOpenError = nil
         openingLibraryName = name
@@ -2141,110 +2325,6 @@ public final class KeepersFlow: ObservableObject {
         statsPresented = false
     }
 
-    /// Compare's visible members: the whole group, or the dominant burst
-    /// cluster when the user narrowed to a burst.
-    public var compareMembers: [String] {
-        guard let group = compareGroup else { return [] }
-        if compareShowsBurstOnly, let burst = dominantBurst(in: group) {
-            return burst.members
-        }
-        return group.assetIdentifiers
-    }
-
-    /// True when the compare group has at least two photos sharing a burst id.
-    public var compareHasBurstCluster: Bool {
-        guard let group = compareGroup else { return false }
-        return dominantBurst(in: group) != nil
-    }
-
-    private func dominantBurst(in group: Group) -> (id: String, members: [String])? {
-        let grouped = Dictionary(grouping: group.assetIdentifiers, by: {
-            assetsByIdentifier[$0]?.burstIdentifier
-        })
-        let bursts = grouped.compactMap { key, ids -> (id: String, members: [String])? in
-            guard let key, ids.count >= 2 else { return nil }
-            return (key, group.assetIdentifiers.filter { ids.contains($0) })
-        }
-        return bursts.max { lhs, rhs in
-            if lhs.members.count != rhs.members.count {
-                return lhs.members.count < rhs.members.count
-            }
-            let l = group.assetIdentifiers.firstIndex(of: lhs.members[0]) ?? Int.max
-            let r = group.assetIdentifiers.firstIndex(of: rhs.members[0]) ?? Int.max
-            return l > r
-        }
-    }
-
-    /// "Burst only" in compare: show just the burst-linked photos side by side
-    /// so the user can pick the keeper themselves. Never auto-ranked.
-    public func toggleCompareBurstOnly() {
-        guard compareGroup != nil, compareHasBurstCluster else { return }
-        compareShowsBurstOnly.toggle()
-        let members = compareMembers
-        compareIndex = members.firstIndex { !isMarked($0) } ?? 0
-        if members.indices.contains(compareIndex) {
-            focusedIdentifier = members[compareIndex]
-        }
-        announce(compareShowsBurstOnly ? "Showing burst only" : "Showing whole group")
-    }
-
-    /// Compare's flicker overlay: cross-fade the focused photo with its next
-    /// neighbour so differences pop.
-    public func toggleCompareFlicker() {
-        guard compareGroup != nil, compareMembers.count >= 2 else { return }
-        compareFlickerEnabled.toggle()
-        if compareFlickerEnabled { compareOverlayEnabled = false }
-        announce(compareFlickerEnabled ? "Flicker on" : "Flicker off")
-    }
-
-    /// The photo flickered against the focused one (next member, wrapping).
-    public var compareFlickerReference: String? {
-        let members = compareMembers
-        guard compareFlickerEnabled, members.count >= 2,
-              members.indices.contains(compareIndex) else { return nil }
-        return members[(compareIndex + 1) % members.count]
-    }
-
-    /// Compare's overlay: the focused photo and its neighbour held blended
-    /// half-and-half. Same reference as flicker, without animation.
-    public func toggleCompareOverlay() {
-        guard compareGroup != nil, compareMembers.count >= 2 else { return }
-        compareOverlayEnabled.toggle()
-        if compareOverlayEnabled { compareFlickerEnabled = false }
-        announce(compareOverlayEnabled ? "Overlay on" : "Overlay off")
-    }
-
-    /// The photo blended behind the focused one (next member, wrapping).
-    public var compareOverlayReference: String? {
-        let members = compareMembers
-        guard compareOverlayEnabled, members.count >= 2,
-              members.indices.contains(compareIndex) else { return nil }
-        return members[(compareIndex + 1) % members.count]
-    }
-
-    /// True when the compare group has at least one Live Photo whose motion
-    /// can be played.
-    public var compareHasLivePhoto: Bool {
-        guard compareGroup != nil else { return false }
-        return compareMembers.contains { assetsByIdentifier[$0]?.isLive == true }
-    }
-
-    /// Compare's motion: play Live Photo motion on the focused cell.
-    public func toggleCompareMotion() {
-        guard compareGroup != nil, compareHasLivePhoto else { return }
-        compareMotionEnabled.toggle()
-        announce(compareMotionEnabled ? "Motion on" : "Motion off")
-    }
-
-    /// Number key 1–9 in compare: keep the Nth visible member only. In Burst
-    /// only mode the marks stay inside the burst; otherwise the whole group.
-    public func keepOnlyCompareMember(at index: Int) {
-        guard compareGroup != nil else { return }
-        let members = compareMembers
-        guard members.indices.contains(index) else { return }
-        deleteOthers(keeping: members[index], within: members)
-    }
-
     // MARK: - Commit
 
     /// Delete the marked photos in place: the review stream stays mounted and
@@ -2259,9 +2339,9 @@ public final class KeepersFlow: ObservableObject {
         clearCommitStatus()
         pendingUnlockIdentifier = nil
         isCommitting = true
-        // A compare window cannot survive the memberships it shows being
-        // rewritten; close it before the commit starts.
-        closeCompare()
+        // The preview shows memberships a commit may rewrite; close it before
+        // the commit starts.
+        closePreview()
         let committer = committerFactory(loader, sensitivity.rawValue)
         do {
             let outcome = try await committer.commit(plan: plan)
@@ -2346,13 +2426,13 @@ public final class KeepersFlow: ObservableObject {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
+        clearProgress()
         restoreNotice = nil
         scanFailureMessage = nil
         undoStack = []
         redoStack = []
         clearFocus()
-        compareGroup = nil
-        compareIndex = 0
+        previewIdentifier = nil
         groupOrder = preferredGroupOrder
         shuffleSeed = nil
         pendingUnlockIdentifier = nil
@@ -2364,14 +2444,11 @@ public final class KeepersFlow: ObservableObject {
         scrollAnchorKey = nil
         scrollRequest = nil
         commitStatus = nil
-        compareFlickerEnabled = false
-        compareOverlayEnabled = false
-        compareMotionEnabled = false
-        compareShowsBurstOnly = false
         openingLibraryName = nil
         libraryOpenError = nil
         historyPresented = false
         statsPresented = false
+        parametersPresented = false
         resetLayoutTracking()
         scanGeneration += 1
         scanCancellation?.cancel()

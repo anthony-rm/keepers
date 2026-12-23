@@ -28,30 +28,3 @@ public struct PhotoKitAssetSizes: AssetSizeProviding, @unchecked Sendable {
         return result
     }
 }
-
-/// Loads the Live Photo (still + motion) for compare's Motion view.
-///
-/// Lives in the PhotoKit target because `PHLivePhoto` is a Photos type; the
-/// app layer only hands the result to `PHLivePhotoView`.
-public enum LivePhotoMotionLoader {
-    public static func request(identifier: String, targetPixelSize: CGFloat,
-                               completion: @escaping @Sendable (PHLivePhoto?) -> Void) {
-        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil)
-        guard let asset = fetch.firstObject else {
-            completion(nil)
-            return
-        }
-        let options = PHLivePhotoRequestOptions()
-        options.deliveryMode = .highQualityFormat
-        options.isNetworkAccessAllowed = true
-        let size = CGSize(width: targetPixelSize, height: targetPixelSize)
-        PHImageManager.default().requestLivePhoto(
-            for: asset,
-            targetSize: size,
-            contentMode: .aspectFit,
-            options: options
-        ) { livePhoto, _ in
-            completion(livePhoto)
-        }
-    }
-}

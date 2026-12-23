@@ -15,11 +15,14 @@ struct ThumbnailView: View {
     let identifier: String
     /// identifier → loaded image, owned by `ReviewImagesStore` (injected).
     @ObservedObject var store: ReviewImagesStore
-    /// Drawn frame: the review's current tile size; compare passes its own.
+    /// Drawn frame: the review's current tile size; preview passes its own.
     var pointSize: CGFloat = 132
-    /// Fill (square tiles, cropped) or fit (compare, whole photo visible).
+    /// Drawn width when a tile spans more than a square (the lone last photo
+    /// of an odd group); the height stays `pointSize`.
+    var width: CGFloat? = nil
+    /// Fill (square tiles, cropped) or fit (preview, whole photo visible).
     var fit: Bool = false
-    /// Let the image take all offered space beyond `pointSize` (compare).
+    /// Let the image take all offered space beyond `pointSize` (preview).
     var expands: Bool = false
     /// The display's scale, for pixel-count math. Every caller passes the real
     /// `\.displayScale`: a hardcoded 2 under-requests on a 3× panel (blurry)
@@ -28,6 +31,7 @@ struct ThumbnailView: View {
 
     var body: some View {
         let image = store.image(for: identifier, fit: fit)
+        let drawnWidth = width ?? pointSize
         return ZStack {
             if let image {
                 if fit {
@@ -38,7 +42,7 @@ struct ThumbnailView: View {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: pointSize, height: pointSize)
+                        .frame(width: drawnWidth, height: pointSize)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
             } else {
@@ -48,10 +52,10 @@ struct ThumbnailView: View {
                                      fit: fit, pixelSize: pixelRequest)
             }
         }
-        .frame(maxWidth: expands ? .infinity : pointSize,
+        .frame(maxWidth: expands ? .infinity : drawnWidth,
                maxHeight: expands ? .infinity : pointSize,
                alignment: .center)
-        .frame(width: expands ? nil : pointSize,
+        .frame(width: expands ? nil : drawnWidth,
                height: expands ? nil : pointSize,
                alignment: .center)
         // `.task(id:)` re-runs whenever the identifier, pixel ask, or image
@@ -74,11 +78,21 @@ struct ThumbnailView: View {
     }
 
     /// Pixels to request: the drawn size at the display's scale, never below
-    /// the tile floor. Compare asks for screen-class pixels — longest
+    /// the tile floor. Preview asks for screen-class pixels — longest
     /// plausible edge (a window can be tall) × the display's scale.
     private var pixelRequest: CGFloat {
-        guard expands else { return max(240, pointSize * max(1, displayScale)) }
-        return 700 * max(1, displayScale)
+        let scale = max(1, displayScale)
+        let drawnWidth = width ?? pointSize
+        guard expands else {
+            // PHImageManager's targetSize is in points and already returns
+            // pixels scaled for the display. Multiplying by displayScale here
+            // asked for 4× the pixels (1056×1408 for a 264 pt tile, 2160×2880
+            // for a stretched odd tile), which filled the bounded image store
+            // and evicted visible tiles while scrolling.
+            let desiredPixels = max(240, max(pointSize, drawnWidth) * scale)
+            return desiredPixels / scale
+        }
+        return 700 * scale
     }
 }
 
@@ -125,7 +139,7 @@ struct PhotoLoadPlaceholder: View {
 }
 
 /// Store key: a fit box and a fill crop are different images and must never
-/// overwrite each other (compare's fit image used to displace a stream tile's
+/// overwrite each other (the preview's fit image used to displace a stream tile's
 /// fill crop under the same identifier).
 struct ReviewImageKey: Hashable {
     let identifier: String
@@ -134,7 +148,7 @@ struct ReviewImageKey: Hashable {
 
 /// The app's shared image dictionary — one object, observed by every view it
 /// feeds. Bounded in cost (~256 MB) and count so a long scroll, prefetch and
-/// compare cannot grow memory without limit; evicted images are forgotten by
+/// preview cannot grow memory without limit; evicted images are forgotten by
 /// the coordinator so a still-visible tile can ask again.
 @MainActor
 final class ReviewImagesStore: ObservableObject {
@@ -210,7 +224,7 @@ final class ReviewImagesStore: ObservableObject {
 /// the same asset while the LazyVStack settles; this runs each request once.
 /// Requests are *size-aware*: the largest pixel size requested for an
 /// identifier wins, and a bigger request replaces a smaller cached image —
-/// that is what makes fullscreen compare sharp over an already-shown tile.
+/// that is what makes the fullscreen preview sharp over an already-shown tile.
 /// They are also *mode-aware*: a fit box and a fill crop are different images
 /// and never satisfy each other's request.
 @MainActor

@@ -5,10 +5,10 @@ import Foundation
 ///
 /// It captures exactly what decides the review queue — the grouping settings
 /// and the group membership — and nothing that changes on every scan
-/// (timestamps, thumbnails, float noise). Two scans of an unchanged library
-/// therefore share a fingerprint, so saved decisions survive a rescan; an
-/// added or removed photo changes it, so a mismatch is detectable rather than
-/// silently applied.
+/// (timestamps, thumbnails, float noise). Stored with the session as a record
+/// of the analysis that produced it; restoration itself is gated on the
+/// library change token, because marks are per photo and remain valid when a
+/// regrouping only changes membership.
 public struct SessionFingerprint: Hashable, Sendable {
     public var value: String
 
@@ -126,12 +126,13 @@ public enum SessionStoreError: Error, CustomStringConvertible {
     }
 }
 
-/// Where restored decisions stand relative to the scan now on screen.
+/// Where a saved session's analysis stands relative to the scan now on screen.
 public enum SessionFreshness: Hashable, Sendable {
-    /// Fingerprints match: decisions still describe this analysis.
+    /// Fingerprints match: identical analysis.
     case fresh
-    /// The library or settings changed: decisions are *not* applied, and the
-    /// caller must say so. Never silently reuse them.
+    /// Same library, different grouping (settings or analysis changed).
+    /// The fingerprint is recorded for diagnostics; restoration keeps
+    /// per-photo decisions and only the group keys that still exist.
     case stale(saved: String, current: String)
 }
 

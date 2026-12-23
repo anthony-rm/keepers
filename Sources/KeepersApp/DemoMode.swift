@@ -10,18 +10,18 @@ import KeepersPhotoKit
 enum DemoMode {
     static var isActive = false
     static var onboardingOnly = false
-    static var autoOpenCompare = false
+    static var autoOpenPreview = false
     static var presetMarks: [String] = []
     static var didApplyScene = false
 
     static func configure(from arguments: [String]) {
         let demo = arguments.contains("--demo")
             || arguments.contains("--demo-onboarding")
-            || arguments.contains("--demo-compare")
+            || arguments.contains("--demo-preview")
             || arguments.contains("--demo-marked")
         isActive = demo
         onboardingOnly = arguments.contains("--demo-onboarding")
-        autoOpenCompare = arguments.contains("--demo-compare")
+        autoOpenPreview = arguments.contains("--demo-preview")
         presetMarks = arguments.contains("--demo-marked")
             ? ["demo-burst-2", "demo-sunset-2"] : []
         didApplyScene = false
@@ -118,7 +118,7 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
             if index == 3 { asset.isLive = true }
             result.append(asset)
         }
-        // Burst group: two burst-linked frames (Burst Only in compare).
+        // Burst group: two burst-linked frames (Bursts only filter).
         for index in 1...2 {
             var asset = AssetSnapshot(
                 localIdentifier: "demo-burst-\(index)",

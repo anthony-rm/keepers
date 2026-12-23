@@ -5,13 +5,12 @@ import SwiftUI
 ///
 /// An `NSView` in the responder chain plus a window-scoped local key monitor:
 /// the monitor makes the shortcuts work even when a bottom-bar control holds
-/// first responder, and it only claims events for its own window so the compare
-/// sheet and the review stream never fight over keys.
+/// first responder, and it only claims events for its own window.
 ///
-/// The bridge reports raw key roles; each screen maps them to its own flow:
-/// review (Space marks, Return/Down advance, Up back, Esc stops a rescan),
-/// compare (Space marks, arrows/Return move and finish, Esc closes, Cmd+Delete
-/// commits from either).
+/// The bridge reports raw key roles; the review screen maps them to the flow:
+/// Space opens/closes the preview, Left/Right move within the group, Up/Down
+/// move between groups' first photos, Return marks for deletion, Esc closes
+/// the preview or stops a background scan, and Cmd+Delete commits.
 struct KeyDownBridge: NSViewRepresentable {
     var onSpace: (() -> Void)? = nil
     var onLeft: (() -> Void)? = nil
@@ -23,8 +22,6 @@ struct KeyDownBridge: NSViewRepresentable {
     var onCommandDelete: (() -> Void)? = nil
     var onSwipeLeft: (() -> Void)? = nil
     var onSwipeRight: (() -> Void)? = nil
-    var onDigit: ((Int) -> Void)? = nil
-    var onCharacter: ((String) -> Void)? = nil
 
     func makeNSView(context: Context) -> KeyCatcher {
         let view = KeyCatcher()
@@ -51,8 +48,6 @@ struct KeyDownBridge: NSViewRepresentable {
         view.onCommandDelete = onCommandDelete
         view.onSwipeLeft = onSwipeLeft
         view.onSwipeRight = onSwipeRight
-        view.onDigit = onDigit
-        view.onCharacter = onCharacter
         view.updateMonitorsIfNeeded()
     }
 
@@ -67,8 +62,6 @@ struct KeyDownBridge: NSViewRepresentable {
         var onCommandDelete: (() -> Void)?
         var onSwipeLeft: (() -> Void)?
         var onSwipeRight: (() -> Void)?
-        var onDigit: ((Int) -> Void)?
-        var onCharacter: ((String) -> Void)?
 
         private var monitor: Any?
         private var scrollMonitor: Any?
@@ -90,7 +83,7 @@ struct KeyDownBridge: NSViewRepresentable {
             installScrollMonitorIfNeeded()
             // Sheets become key only after presentation; capturing on this
             // run-loop turn (not construction) is what makes Esc/arrows work
-            // in compare mode without a click.
+            // without a click.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window != nil else { return }
                 self.window?.makeFirstResponder(self)
@@ -210,17 +203,11 @@ struct KeyDownBridge: NSViewRepresentable {
                 onEscape?()
                 return true
             }
-            // Digits 1–9 (compare: Keep Only This member N) and single plain
-            // letters (compare: F toggles flicker). Only claimed when the
-            // screen wiring a callback wants them, so review keys stay free.
-            if let chars = event.charactersIgnoringModifiers, chars.count == 1,
-               let digit = Int(chars), (1...9).contains(digit), let onDigit {
-                onDigit(digit)
-                return true
-            }
-            if let chars = event.charactersIgnoringModifiers?.lowercased(),
-               chars.count == 1, chars.first!.isLetter, let onCharacter {
-                onCharacter(chars)
+            // Return and keypad Enter arrive as "\r"/"\n"; handle them by
+            // characters so both keyboards trigger the mark action.
+            if event.charactersIgnoringModifiers == "\r"
+                || event.charactersIgnoringModifiers == "\n" {
+                onReturn?()
                 return true
             }
             switch event.specialKey {

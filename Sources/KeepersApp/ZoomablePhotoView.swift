@@ -1,33 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// A compare-grid photo cell with AppKit-native zoom and pan.
+/// The preview photo view with AppKit-native zoom and pan.
 ///
 /// Fit shows the whole photo. Double-click toggles fit ↔ 100% (one image pixel
 /// per screen pixel, re-requesting a sharper fit image on demand); trackpad
 /// pinch zooms continuously; dragging pans while zoomed. Single click is
-/// delivered after a short delay that a double-click cancels, so marks stay a
-/// single click and double-click stays free for zoom. State lives in the NSView
-/// (not `@State`: the CLT cannot expand SwiftUI's State macro).
+/// delivered after a short delay that a double-click cancels, so a mark stays
+/// a single click and double-click stays free for zoom. State lives in the
+/// NSView (not `@State`: the CLT cannot expand SwiftUI's State macro).
 struct ZoomablePhotoView: NSViewRepresentable {
     let identifier: String
     let image: NSImage?
     let displayScale: CGFloat
-    var linkEnabled: Bool = true
-    /// Optional second photo blended over the first: compare's flicker
-    /// (animated cross-fade) or overlay (static half-and-half).
-    var blendImage: NSImage? = nil
-    var blendStatic: Bool = false
     let onSingleClick: () -> Void
 
     func makeNSView(context: Context) -> ZoomablePhotoNSView {
         let view = ZoomablePhotoNSView()
         view.photoIdentifier = identifier
         view.displayScale = displayScale
-        view.linkEnabled = linkEnabled
         view.onSingleClick = onSingleClick
         view.setImage(image)
-        view.setBlendImage(blendImage, static: blendStatic)
         return view
     }
 
@@ -38,31 +31,13 @@ struct ZoomablePhotoView: NSViewRepresentable {
             view.photoIdentifier = identifier
             view.resetZoom()
         }
-        if view.linkEnabled != linkEnabled {
-            view.linkEnabled = linkEnabled
-            if linkEnabled { view.applyLinkedCenter() }
-        }
         view.setImage(image)
-        view.setBlendImage(blendImage, static: blendStatic)
     }
-}
-
-/// Shared focus for linked compare tiles: the normalized point of the image
-/// currently shown at the center of the viewport. When Link is on, dragging
-/// one zoomed tile pans the others to the same region.
-final class CompareZoomLinkCoordinator {
-    static let shared = CompareZoomLinkCoordinator()
-    var normalizedCenter = CGPoint(x: 0.5, y: 0.5)
-}
-
-extension Notification.Name {
-    static let compareZoomFocusChanged = Notification.Name("Keepers.compareZoomFocusChanged")
 }
 
 final class ZoomablePhotoNSView: NSView {
     var photoIdentifier: String = ""
     var displayScale: CGFloat = 2
-    var linkEnabled: Bool = true
     var onSingleClick: (() -> Void)?
 
     private enum ZoomMode {
@@ -74,11 +49,6 @@ final class ZoomablePhotoNSView: NSView {
     private var zoomMode: ZoomMode = .fit
     private var panOffset: CGPoint = .zero
     private var image: NSImage?
-    private var blendImage: NSImage?
-    private var blendStatic = false
-    private var blendTimer: Timer?
-    private var blendStart: CFTimeInterval = 0
-    private var blendAlpha: CGFloat = 0
     private var pendingSingleClick: DispatchWorkItem?
     private var dragStart: CGPoint?
     private var dragStartOffset: CGPoint = .zero
@@ -93,147 +63,28 @@ final class ZoomablePhotoNSView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        configurePressureAndNotifications()
+        pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepClick)
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        configurePressureAndNotifications()
-    }
-
-    private func configurePressureAndNotifications() {
-        // Force Touch deep press peeks at 100% while held.
         pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepClick)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(linkedZoomFocusChanged(_:)),
-            name: .compareZoomFocusChanged,
-            object: nil
-        )
     }
 
     deinit {
         pendingSingleClick?.cancel()
-        blendTimer?.invalidate()
-        NotificationCenter.default.removeObserver(self)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil {
-            blendTimer?.invalidate()
-            blendTimer = nil
-        } else if blendImage != nil {
-            if blendStatic {
-                blendAlpha = 0.5
-                needsDisplay = true
-            } else {
-                startBlendTimer()
-            }
-        }
-    }
-
-    @objc private func linkedZoomFocusChanged(_ notification: Notification) {
-        guard linkEnabled, (notification.object as? ZoomablePhotoNSView) !== self else { return }
-        applyLinkedCenter()
-    }
-
-    /// Center the shared normalized image point in this tile's viewport.
-    func applyLinkedCenter() {
-        guard isZoomed, bounds.width > 0 else { return }
-        guard let pixel = imagePixelSize else { return }
-        let fit = fitSize(for: pixel)
-        let factor = currentFactor()
-        let drawn = CGSize(width: fit.width * factor, height: fit.height * factor)
-        let shared = CompareZoomLinkCoordinator.shared.normalizedCenter
-        panOffset = CGPoint(x: (0.5 - shared.x) * drawn.width,
-                            y: (0.5 - shared.y) * drawn.height)
-        clampPan()
+    func resetZoom() {
+        zoomMode = .fit
+        panOffset = .zero
         needsDisplay = true
-    }
-
-    /// Tell the other tiles which image region is centered here.
-    private func broadcastFocusIfLinked() {
-        guard linkEnabled, isZoomed, bounds.width > 0, bounds.height > 0,
-              let pixel = imagePixelSize else { return }
-        let fit = fitSize(for: pixel)
-        let factor = currentFactor()
-        let drawn = CGSize(width: fit.width * factor, height: fit.height * factor)
-        guard drawn.width > 0, drawn.height > 0 else { return }
-        let origin = CGPoint(x: bounds.midX - drawn.width / 2 + panOffset.x,
-                             y: bounds.midY - drawn.height / 2 + panOffset.y)
-        let nx = min(1, max(0, (bounds.midX - origin.x) / drawn.width))
-        let ny = min(1, max(0, (bounds.midY - origin.y) / drawn.height))
-        CompareZoomLinkCoordinator.shared.normalizedCenter = CGPoint(x: nx, y: ny)
-        NotificationCenter.default.post(name: .compareZoomFocusChanged, object: self)
     }
 
     func setImage(_ newImage: NSImage?) {
         guard image !== newImage else { return }
         image = newImage
         if isZoomed { clampPan() }
-        needsDisplay = true
-    }
-
-    /// Flicker overlay: smoothly cross-fade the reference photo over the
-    /// focused one; static 50/50 when Reduce Motion is on. Overlay: a fixed
-    /// 50/50 blend with no animation.
-    func setBlendImage(_ newImage: NSImage?, static isStatic: Bool = false) {
-        guard blendImage !== newImage || blendStatic != isStatic else { return }
-        blendImage = newImage
-        blendStatic = isStatic
-        if newImage == nil {
-            blendTimer?.invalidate()
-            blendTimer = nil
-            blendAlpha = 0
-        } else if isStatic || reduceMotionEnabled {
-            blendTimer?.invalidate()
-            blendTimer = nil
-            blendStart = CACurrentMediaTime()
-            blendAlpha = 0.5
-        } else {
-            startBlendTimer()
-        }
-        needsDisplay = true
-    }
-
-    private var reduceMotionEnabled: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
-
-    private func startBlendTimer() {
-        if reduceMotionEnabled {
-            blendTimer?.invalidate()
-            blendTimer = nil
-            blendStart = CACurrentMediaTime()
-            blendAlpha = 0.5
-            needsDisplay = true
-            return
-        }
-        guard blendTimer == nil else { return }
-        blendStart = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.tickBlend()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        blendTimer = timer
-    }
-
-    private func tickBlend() {
-        guard blendImage != nil, !blendStatic else { return }
-        if reduceMotionEnabled {
-            blendAlpha = 0.5
-        } else {
-            // One gentle 1.1 s cross-fade cycle: 0 → 1 → 0.
-            let elapsed = CACurrentMediaTime() - blendStart
-            blendAlpha = CGFloat(0.5 - 0.5 * cos(elapsed * 2 * .pi / 1.1))
-        }
-        needsDisplay = true
-    }
-
-    func resetZoom() {
-        zoomMode = .fit
-        panOffset = .zero
         needsDisplay = true
     }
 
@@ -335,13 +186,6 @@ final class ZoomablePhotoNSView: NSView {
         image.draw(in: drawRect,
                    from: .zero, operation: .sourceOver, fraction: 1,
                    respectFlipped: true, hints: nil)
-        if let blendImage, blendAlpha > 0.001 {
-            // Same drawn frame as the focused photo so the cross-fade compares
-            // aligned compositions even if the neighbour's aspect differs.
-            blendImage.draw(in: drawRect,
-                            from: .zero, operation: .sourceOver, fraction: blendAlpha,
-                            respectFlipped: true, hints: nil)
-        }
         NSGraphicsContext.restoreGraphicsState()
     }
 
@@ -362,10 +206,6 @@ final class ZoomablePhotoNSView: NSView {
                 pixelSize: 1600 * max(1, displayScale),
                 fit: .fit
             )
-            if linkEnabled {
-                applyLinkedCenter()
-                broadcastFocusIfLinked()
-            }
         }
         clampPan()
         needsDisplay = true
@@ -390,10 +230,6 @@ final class ZoomablePhotoNSView: NSView {
                 pixelSize: 1600 * max(1, displayScale),
                 fit: .fit
             )
-            if linkEnabled {
-                applyLinkedCenter()
-                broadcastFocusIfLinked()
-            }
             clampPan()
             needsDisplay = true
             Haptics.levelChange()
@@ -410,7 +246,6 @@ final class ZoomablePhotoNSView: NSView {
         clampPan()
         needsDisplay = true
         Haptics.selection()
-        if linkEnabled { broadcastFocusIfLinked() }
     }
 
     /// Two-finger double-tap (smart zoom): toggle fit ↔ 100%.
@@ -421,8 +256,8 @@ final class ZoomablePhotoNSView: NSView {
     /// Force press is our zoom peek, never a system Quick Look panel.
     override func quickLook(with event: NSEvent) {}
 
-    /// Two-finger drag pans a zoomed tile instead of the compare grid;
-    /// when not zoomed the scroll passes through so the grid scrolls normally.
+    /// Two-finger drag pans a zoomed photo; when not zoomed the scroll passes
+    /// through so the underlying stream scrolls normally.
     override func scrollWheel(with event: NSEvent) {
         guard isZoomed, !peekActive else {
             super.scrollWheel(with: event)
@@ -433,7 +268,6 @@ final class ZoomablePhotoNSView: NSView {
         panOffset.y -= event.scrollingDeltaY * scale
         clampPan()
         needsDisplay = true
-        broadcastFocusIfLinked()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -462,7 +296,6 @@ final class ZoomablePhotoNSView: NSView {
         panOffset = CGPoint(x: dragStartOffset.x + dx, y: dragStartOffset.y + dy)
         clampPan()
         needsDisplay = true
-        broadcastFocusIfLinked()
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -493,12 +326,7 @@ final class ZoomablePhotoNSView: NSView {
         } else {
             let wasFit = base <= 1.01
             zoomMode = .pinched(proposed)
-            if linkEnabled {
-                applyLinkedCenter()
-            } else {
-                clampPan()
-            }
-            broadcastFocusIfLinked()
+            clampPan()
             if wasFit { Haptics.selection() }
         }
         needsDisplay = true

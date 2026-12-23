@@ -444,6 +444,23 @@ private final class GatedContentComparer: ImageComparer, @unchecked Sendable {
     }
 }
 
+private final class ContentPrefilterRecorder: PairPrefilter, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _token: String?
+    private var _handlerInstalled = false
+    var token: String? { lock.lock(); defer { lock.unlock() }; return _token }
+    var handlerInstalled: Bool {
+        lock.lock(); defer { lock.unlock() }; return _handlerInstalled
+    }
+    func candidatePairs(for identifiers: [String]) -> [(Int, Int)] { [] }
+    func prepareForLibrary(changeToken: String?) {
+        lock.lock(); _token = changeToken; lock.unlock()
+    }
+    func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?) {
+        lock.lock(); _handlerInstalled = handler != nil; lock.unlock()
+    }
+}
+
 @MainActor
 private func waitForContent(_ condition: @MainActor () -> Bool) async -> Bool {
     for _ in 0..<300 {
@@ -502,6 +519,25 @@ struct ContentPassFlowTests {
         #expect(recorded.first == "prepare:lib-1",
                 "the cache is keyed on the library token before any prefetch")
         #expect(recorded.dropFirst().first == "prefetch:a,b")
+    }
+
+    @Test func flowPreparesThePrefilterForTheLibraryTokenWithProgress() async {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keepers-content-\(UUID().uuidString)", isDirectory: true)
+        let store = SessionStore(fileURL: home.appendingPathComponent("session.json"))
+        let log = DeletionLog(fileURL: home.appendingPathComponent("DeletionLog.json"))
+        let prefilter = ContentPrefilterRecorder()
+        let flow = KeepersFlow(
+            access: ContentFlowAccess(), tokens: ContentFlowTokens(token: "lib-1"),
+            loader: ContentFlowLibrary(assets: [photo("a", at: 0), photo("b", at: 3)]),
+            store: store, comparer: ContentEventRecorder(), prefilter: prefilter,
+            historyLog: log
+        )
+        await flow.requestAccessThenScan()
+        #expect(prefilter.token == "lib-1",
+                "the hash cache is keyed on the library token like the prints")
+        #expect(prefilter.handlerInstalled,
+                "prefilter batch progress reaches the same calm status line")
     }
 
     @Test func noOpComparerSkipsTheContentPassEntirely() async {

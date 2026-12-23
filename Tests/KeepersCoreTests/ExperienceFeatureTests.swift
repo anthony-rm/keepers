@@ -3,7 +3,7 @@ import Testing
 @testable import KeepersCore
 
 /// Contracts for the 2026-12-20 experience pass: album scoping, bursts-only
-/// filter, compare Motion/Overlay, persisted order, Open Photos offer, and
+/// filter, persisted order, Open Photos offer, and
 /// deletion sizes feeding the progress panel.
 
 private struct ExperienceAccess: LibraryAccess {
@@ -198,62 +198,6 @@ struct ExperienceFeatureTests {
 
         flow.showBurstsOnly = false
         #expect(flow.visibleGroups.count == 2)
-    }
-
-    // MARK: - Compare Motion & Overlay
-
-    @Test func motionOnlyOffersItselfWhenTheGroupHasALivePhoto() async {
-        let assets = [
-            photo("still", at: 0),
-            photo("live", at: 3) { $0.isLive = true },
-        ]
-        let (flow, _) = experienceFlow(assets: assets)
-        await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-        #expect(flow.compareHasLivePhoto)
-
-        flow.toggleCompareMotion()
-        #expect(flow.compareMotionEnabled)
-        flow.toggleCompareMotion()
-        #expect(!flow.compareMotionEnabled)
-
-        flow.closeCompare()
-        let plain = [photo("x", at: 0), photo("y", at: 3)]
-        let (plainFlow, _) = experienceFlow(assets: plain)
-        await plainFlow.requestAccessThenScan()
-        plainFlow.openCompare(plainFlow.groups[0])
-        #expect(!plainFlow.compareHasLivePhoto)
-        plainFlow.toggleCompareMotion()
-        #expect(!plainFlow.compareMotionEnabled)
-    }
-
-    @Test func overlayAndFlickerAreMutuallyExclusiveAndShareTheReference() async {
-        let (flow, _) = experienceFlow(
-            assets: [photo("a", at: 0), photo("b", at: 3), photo("c", at: 6)]
-        )
-        await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-
-        flow.toggleCompareFlicker()
-        #expect(flow.compareFlickerEnabled)
-        #expect(!flow.compareOverlayEnabled)
-
-        flow.toggleCompareOverlay()
-        #expect(flow.compareOverlayEnabled)
-        #expect(!flow.compareFlickerEnabled)
-        #expect(flow.compareOverlayReference == "b")
-        #expect(flow.compareFlickerReference == nil)
-
-        flow.moveCompareFocus(by: 1)
-        #expect(flow.compareOverlayReference == "c")
-
-        flow.toggleCompareFlicker()
-        #expect(flow.compareFlickerEnabled)
-        #expect(!flow.compareOverlayEnabled)
-        #expect(flow.compareOverlayReference == nil)
-
-        flow.closeCompare()
-        #expect(!flow.compareFlickerEnabled && !flow.compareOverlayEnabled)
     }
 
     // MARK: - Persisted order

@@ -3,7 +3,7 @@ import Testing
 @testable import KeepersCore
 
 /// Core contracts for the 2026-12 feature pass: staged publishing, keep-only
-/// by number, flicker, burst-only compare, library switching, move history.
+/// by number, library switching, move history.
 
 private struct FeatureAccess: LibraryAccess {
     var status: LibraryAccessStatus = .granted
@@ -148,60 +148,6 @@ private func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
 
 @MainActor
 struct FlowFeatureTests {
-
-    @Test func numberKeyKeepsOnlyTheChosenCompareMember() async {
-        let (flow, _, _) = featureFlow(assets: trio())
-        await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-        flow.keepOnlyCompareMember(at: 1)
-        #expect(flow.isMarked("a"))
-        #expect(!flow.isMarked("b"))
-        #expect(flow.isMarked("c"))
-        #expect(flow.currentPlan().ok)
-        #expect(flow.canCommit)
-    }
-
-    @Test func burstOnlyCompareScopesKeepOnlyToTheBurst() async {
-        let assets = [
-            photo("a", at: 0) { $0.burstIdentifier = "B1" },
-            photo("b", at: 3) { $0.burstIdentifier = "B1" },
-            photo("c", at: 6),
-        ]
-        let (flow, _, _) = featureFlow(assets: assets)
-        await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-        #expect(flow.compareHasBurstCluster)
-        #expect(flow.compareMembers.count == 3)
-
-        flow.toggleCompareBurstOnly()
-        #expect(flow.compareShowsBurstOnly)
-        #expect(flow.compareMembers == ["a", "b"])
-        flow.keepOnlyCompareMember(at: 0)
-        #expect(!flow.isMarked("a"))
-        #expect(flow.isMarked("b"))
-        #expect(!flow.isMarked("c"), "photos outside the visible burst must not be marked")
-
-        flow.toggleCompareBurstOnly()
-        #expect(flow.compareMembers.count == 3)
-    }
-
-    @Test func flickerReferenceFollowsFocusAndWraps() async {
-        let (flow, _, _) = featureFlow(assets: trio())
-        await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-        flow.toggleCompareFlicker()
-        #expect(flow.compareFlickerEnabled)
-        #expect(flow.compareFlickerReference == "b")
-
-        flow.moveCompareFocus(by: 1)
-        #expect(flow.compareFlickerReference == "c")
-        flow.moveCompareFocus(by: 1)
-        #expect(flow.compareFlickerReference == "a")
-
-        flow.toggleCompareFlicker()
-        #expect(!flow.compareFlickerEnabled)
-        #expect(flow.compareFlickerReference == nil)
-    }
 
     @Test func stagedScanPublishesTimeGroupsBeforePassesFinishAndBlocksCommit() async {
         let comparer = GatedComparer()

@@ -137,13 +137,13 @@ struct ReviewControlTests {
         #expect(flow.phase == .onboarding)
     }
 
-    @Test func scanClosesAnOpenCompareSheet() async {
+    @Test func scanClosesAnOpenPreview() async {
         let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
         await flow.requestAccessThenScan()
-        flow.openCompare(flow.groups[0])
-        #expect(flow.compareGroup != nil)
+        flow.openPreview(flow.groups[0])
+        #expect(flow.previewIdentifier != nil)
         await flow.refreshScan()
-        #expect(flow.compareGroup == nil, "no stale-group sheet may survive a scan")
+        #expect(flow.previewIdentifier == nil, "no stale preview may survive a scan")
     }
 
     @Test func settingsChangeKeepsTheReviewOnScreen() async {

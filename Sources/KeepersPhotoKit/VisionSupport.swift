@@ -10,7 +10,7 @@ import Vision
 /// must not import Photos (module boundary) yet must tell the store how it is
 /// going to draw the image.
 public enum ThumbnailFit: Sendable {
-    /// Whole photo inside the square (compare mode draws `.fit`).
+    /// Whole photo inside the square (preview draws `.fit`).
     case fit
     /// Center-crop filling the square (review tiles draw `.fill`).
     case fill
@@ -28,7 +28,7 @@ public enum ThumbnailFit: Sendable {
 /// a hold.
 public enum ThumbnailStore {
     private static let manager = PHImageManager.default()
-    /// Count is not the constraint that matters: a compare-mode image is
+    /// Count is not the constraint that matters: a preview image is
     /// ~1400 px on the long edge and costs tens of megabytes, so 600 of them
     /// could be gigabytes. Cost-limited instead (~256 MB), with each entry
     /// charged its real pixel footprint.
@@ -45,7 +45,7 @@ public enum ThumbnailStore {
     /// PhotoKit then returns a true center-crop at the full requested
     /// resolution. Requesting `.aspectFit` for a fill-drawn square hands back
     /// a fit box (264×198 for a 4:3 photo) that the square then upscales on
-    /// its short edge. Compare draws `.aspectRatio(fit)`, so it keeps
+    /// its short edge. Preview draws `.aspectRatio(fit)`, so it keeps
     /// `.aspectFit`.
     ///
     /// Delivery is **one frame, at full requested quality** — never
@@ -143,6 +143,36 @@ public enum ThumbnailStore {
     private static func cost(of image: NSImage) -> Int {
         guard let rep = image.representations.first else { return 0 }
         return max(1, rep.pixelsWide * rep.pixelsHigh * 4)
+    }
+
+    /// A fit frame already cached for this photo (e.g. by feature-print
+    /// derivation), so the perceptual hash can reuse it without a request.
+    static func cachedFitImage(for identifier: String) -> NSImage? {
+        let cacheKey = "\(identifier)|fit" as NSString
+        return cache.object(forKey: cacheKey)
+    }
+}
+
+/// Current `modificationDate` stamps for the requested assets, read in
+/// chunks through PhotoKit fetches. Missing identifiers mean the asset is
+/// gone or has no modification date.
+enum PhotoAssetStamps {
+    static func fetch(_ identifiers: [String]) -> [String: Double] {
+        var result: [String: Double] = [:]
+        result.reserveCapacity(identifiers.count)
+        var start = 0
+        let chunkSize = 500
+        while start < identifiers.count {
+            let end = min(start + chunkSize, identifiers.count)
+            let slice = Array(identifiers[start..<end])
+            let fetch = PHAsset.fetchAssets(withLocalIdentifiers: slice, options: nil)
+            fetch.enumerateObjects { asset, _, _ in
+                guard let modified = asset.modificationDate else { return }
+                result[asset.localIdentifier] = modified.timeIntervalSince1970
+            }
+            start = end
+        }
+        return result
     }
 }
 

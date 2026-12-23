@@ -27,11 +27,14 @@ struct ShortcutsView: View {
     }
 
     private let reviewRows: [Row] = [
-        Row(keys: "Space", action: "Mark or unmark the focused photo"),
-        Row(keys: "↑ / ↓", action: "Move the focused photo"),
-        Row(keys: "Return", action: "Next photo"),
-        Row(keys: "Double-click", action: "Inspect a photo side by side"),
+        Row(keys: "Space", action: "Preview the focused photo"),
+        Row(keys: "← / →", action: "Previous / next photo in the group"),
+        Row(keys: "↑ / ↓", action: "First photo of the previous / next group"),
+        Row(keys: "Return", action: "Mark or unmark the focused photo"),
+        Row(keys: "Esc", action: "Close the preview or stop scanning"),
+        Row(keys: "Double-click", action: "Preview a photo"),
         Row(keys: "⌘K", action: "Keep only the focused photo"),
+        Row(keys: "⌘,", action: "Open the Parameters window"),
         Row(keys: "⇧⌘↩", action: "Finish or unfinish the focused group"),
         Row(keys: "⌥⌘N", action: "Next unfinished group"),
         Row(keys: "⇧⌘S", action: "Shuffle group order"),
@@ -43,48 +46,46 @@ struct ShortcutsView: View {
         Row(keys: "⌘⌫", action: "Delete marked photos"),
     ]
 
-    private let compareRows: [Row] = [
-        Row(keys: "← / → / ↑ / ↓", action: "Move the highlight"),
-        Row(keys: "Space", action: "Mark or unmark the highlighted photo"),
+    private let previewRows: [Row] = [
+        Row(keys: "← / →", action: "Previous / next photo in the group"),
+        Row(keys: "↑ / ↓", action: "First photo of the previous / next group"),
+        Row(keys: "Return", action: "Mark or unmark the shown photo"),
+        Row(keys: "Space / Esc", action: "Close the preview"),
         Row(keys: "Double-click", action: "Zoom to 100% / back to fit"),
         Row(keys: "Pinch", action: "Zoom"),
         Row(keys: "Drag", action: "Pan while zoomed"),
-        Row(keys: "F", action: "Flicker with next photo"),
-        Row(keys: "O", action: "Overlay with next photo"),
-        Row(keys: "M", action: "Play Live Photo motion"),
-        Row(keys: "Return", action: "Finish the group and close"),
-        Row(keys: "Esc", action: "Close"),
         Row(keys: "⌘⌫", action: "Delete marked photos"),
     ]
 
     private let trackpadRows: [Row] = [
         Row(keys: "Pinch in the stream", action: "Resize photos"),
-        Row(keys: "Swipe left / right", action: "Next / previous group"),
-        Row(keys: "Two-finger drag", action: "Pan a zoomed compare photo"),
-        Row(keys: "Pinch in compare", action: "Zoom"),
-        Row(keys: "Two-finger double-tap", action: "Toggle 100% in compare"),
+        Row(keys: "Swipe left / right", action: "First photo of the next / previous group"),
+        Row(keys: "Two-finger drag in preview", action: "Pan a zoomed photo"),
+        Row(keys: "Pinch in preview", action: "Zoom"),
+        Row(keys: "Two-finger double-tap", action: "Toggle 100% in preview"),
         Row(keys: "Force press", action: "Peek at 100% while pressed"),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Shortcuts & Trackpad")
-                .font(.title3)
+                .font(.title2.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     section("Review", rows: reviewRows)
-                    section("Compare", rows: compareRows)
+                    section("Preview", rows: previewRows)
                     section("Trackpad", rows: trackpadRows)
                 }
             }
             HStack {
                 Spacer()
                 Button("Done") { onClose() }
+                    .nativeButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(minWidth: 460, minHeight: 640)
+        .padding(28)
+        .frame(minWidth: 500, minHeight: 640)
         .accessibilityElement(children: .contain)
     }
 

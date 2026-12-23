@@ -187,6 +187,53 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
     public var isValid: Bool { validationError == nil }
 }
 
+/// Power-user overrides applied on top of the chosen sensitivity preset.
+///
+/// Every field is `nil` by default, meaning "follow the preset". The
+/// Parameters sheet exposes each one behind an explicit enable toggle, so
+/// average users never see a number and power users can still fine-tune.
+public struct GroupingOverrides: Hashable, Sendable, Codable {
+    /// Custom Vision print distance (lower = stricter likeness).
+    public var likenessDistance: Float?
+    /// Multiplier applied to the preset's time windows and span caps.
+    public var timeReach: Double?
+    /// Extra likeness slack for frames inside the rapid-burst window.
+    public var burstSlack: Float?
+
+    public init(likenessDistance: Float? = nil,
+                timeReach: Double? = nil,
+                burstSlack: Float? = nil) {
+        self.likenessDistance = likenessDistance
+        self.timeReach = timeReach
+        self.burstSlack = burstSlack
+    }
+
+    public var isEmpty: Bool {
+        likenessDistance == nil && timeReach == nil && burstSlack == nil
+    }
+
+    /// Apply the enabled overrides to a preset's settings. Values are
+    /// clamped defensively so a restored preference can never make grouping
+    /// nonsensical; the UI offers narrower ranges (0.30–0.85, 0.5×–2×, 0–0.25).
+    public func applying(to base: GroupingSettings) -> GroupingSettings {
+        var settings = base
+        if let likenessDistance {
+            settings.featurePrintMaxDistance = min(max(likenessDistance, 0.10), 1.20)
+        }
+        if let timeReach {
+            let reach = min(max(timeReach, 0.25), 4.0)
+            settings.tightSeconds *= reach
+            settings.looseSeconds *= reach
+            settings.tightMaxSpanSeconds *= reach
+            settings.looseMaxSpanSeconds *= reach
+        }
+        if let burstSlack {
+            settings.rapidBurstLikenessMargin = min(max(burstSlack, 0), 0.5)
+        }
+        return settings
+    }
+}
+
 /// The similarity seam: distance between two identifiers' feature prints.
 ///
 /// Implemented in `KeepersPhotoKit` over Vision. `Grouping` calls it
@@ -194,6 +241,21 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
 /// (no print available) as "this pair cannot be compared" rather than as
 /// "different" — an iCloud-optimized asset with no local pixels must not
 /// *reduce* a group's confidence.
+///
+/// Coarse progress of a comparer batch: how many photos still need a print
+/// measurement out of the batch total. Counts stay in the engine — the UI only
+/// renders the flow's words and estimated time.
+public struct ComparerProgress: Equatable, Sendable {
+    public var completed: Int
+    public var total: Int
+
+    public init(completed: Int, total: Int) {
+        self.completed = completed
+        self.total = total
+    }
+}
+
+/// The similarity seam: distance between two identifiers' feature prints.
 public protocol ImageComparer: Sendable {
     func distance(between first: String, and second: String) -> Float?
     /// Whether this comparer can measure anything at all. The no-op comparer
@@ -211,12 +273,18 @@ public protocol ImageComparer: Sendable {
     /// saved prints on this token and drops them when the library changed,
     /// so edited photos never keep stale measurements. Default is a no-op.
     func prepareForLibrary(changeToken: String?)
+    /// Optional progress hook for `prefetch`: called with coarse batch
+    /// progress so the flow can show what is happening and estimate the
+    /// remaining time. Called off the main thread; nil clears it. Default
+    /// is a no-op.
+    func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?)
 }
 
 public extension ImageComparer {
     var canCompare: Bool { true }
     func prefetch(_ identifiers: [String]) {}
     func prepareForLibrary(changeToken: String?) {}
+    func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?) {}
 }
 
 /// No-op comparer: no similarity signal at all. Groups then reach only the
@@ -241,6 +309,14 @@ public protocol PairPrefilter: Sendable {
     /// pass hashes every leftover photo). Defaults to the uninterruptible call.
     func candidatePairs(for identifiers: [String],
                         isCancelled: @Sendable () -> Bool) -> [(Int, Int)]
+    /// Tell the prefilter which library snapshot it is hashing for, so its
+    /// persistent hash cache can be trusted or stamp-validated like the
+    /// comparer's prints. Default is a no-op.
+    func prepareForLibrary(changeToken: String?)
+    /// Optional progress hook while a prefilter derives missing hashes, using
+    /// the same batch shape as `ImageComparer.setProgressHandler`. Default is
+    /// a no-op.
+    func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?)
 }
 
 public extension PairPrefilter {
@@ -248,6 +324,8 @@ public extension PairPrefilter {
                         isCancelled: @Sendable () -> Bool) -> [(Int, Int)] {
         candidatePairs(for: identifiers)
     }
+    func prepareForLibrary(changeToken: String?) {}
+    func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?) {}
 }
 
 /// Pass-everything prefilter: the "no prefilter" default.

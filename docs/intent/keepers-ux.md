@@ -50,6 +50,32 @@ Order menu of words; no counts or values are printed beside it. The
 2026-12-20 amendment adds an Album picker (album titles only, never counts)
 and a "Bursts only" checkbox to the same cluster.
 
+## 2026-12-21 amendment — Parameters window
+
+The whole controls cluster moved out of the review bar into a **Parameters
+window** (standard app Settings slot, `⌘,`, and a single word-labeled
+Parameters button in the bar). The review bar now holds only that button and
+the commit button — the calm review surface stays free of settings.
+
+The Parameters window follows the Shrinkers pattern: defaults are simple and
+safe for average users, while power users can opt into fine-tuning.
+
+- **Grouping:** a five-stop Strict … Loose slider with the current stop named.
+- **More matches:** Include screenshots and Include copies.
+- **Review:** Album, Order (Newest, Oldest, Largest groups, Shuffled),
+  Unfinished only, Bursts only.
+- **Fine-tuning (optional, off by default):** Likeness threshold, Time reach,
+  and Burst slack sit behind per-control enable toggles with numeric readouts
+  (the Shrinkers override-slider pattern). They layer on top of the chosen
+  grouping preset, are clamped defensively, and join the session fingerprint
+  like any other grouping setting.
+- **Reset to Defaults:** puts grouping, passes, overrides, review filters,
+  order, and album back to defaults in one click.
+- **Safety:** nothing in the window deletes anything; the commit button remains
+  the only action that moves photos. The window closes with Done or Esc; while a
+  re-cluster or background pass runs, the parameters pause with the same calm
+  status line shown over the review.
+
 ## 2026-12-20 amendment — completing the experience
 
 Six additions, all under the same words-only rule for the review surface:
@@ -59,12 +85,12 @@ Six additions, all under the same words-only rule for the review surface:
   launches like the other review-bar controls.
 - **Bursts only.** A checkbox in the controls cluster that keeps only groups
   containing a burst. Presentation only; never changes grouping or the plan.
-- **Compare Motion.** When the group holds a Live Photo, a word-labeled
-  Motion toggle plays the focused Live Photo's motion (looping) so a still
-  frame cannot pass for the whole moment.
-- **Compare Overlay.** A word-labeled Overlay toggle blends the focused photo
-  with the next member half-and-half without animation. Overlay and Flicker
-  are mutually exclusive; both compare against the same neighbour.
+- **Photo preview.** Space opens a smooth full-window preview on the focused
+  photo; ← / → move through the photos of its group, ↑ / ↓ jump to the first
+  photo of the previous / next group, Return marks or unmarks the shown photo
+  without closing the preview, and Space or Esc closes it. The old Compare
+  window and its Flicker / Overlay / Motion / Burst-only features are removed —
+  there is one simple preview, one photo at a time.
 - **Open Photos.** Right after a commit that moved photos, the quiet status
   line offers "Open Photos", which brings the Photos app forward so Recently
   Deleted (30-day recovery) is one click away.
@@ -76,8 +102,9 @@ One deliberate exception to "no byte figures": **File › Progress…** opens a
 progress panel showing the total photos moved and the space they occupied,
 summed from the append-only deletion log (sizes are read from each asset's
 PhotoKit resources before it moves). The panel is reachable only from the
-menu; the review bar, tiles and compare window still show no counts, totals
-or byte figures. Photos without a reported size count toward the photo total
+menu; the review bar, tiles and preview still show no counts, totals
+or byte figures (the preview keeps only the sanctioned "N of M" position).
+Photos without a reported size count toward the photo total
 and are left out of the space estimate, and the panel says so.
 
 ## Out of scope
@@ -88,7 +115,8 @@ and are left out of the space estimate, and the panel says so.
   with one quiet status line in the bar
 - No dry-run
 - No per-item override toggles
-- No visible settings panel
+- No other visible settings panel — the Parameters window holds every grouping
+  and review parameter
 - No metadata display outside the menu-reachable Progress panel
 - No thumbnails in the commit step
 - No keeper ranking
