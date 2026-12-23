@@ -10,3 +10,5 @@ dist/
 *.sqlite-shm
 session.json
 DeletionLog.json
+AGENTS.md
+docs/agents/
