@@ -4,6 +4,8 @@
 
 Keepers is a free, open-source macOS app for clearing near-duplicate photos out of your Apple Photos library. It gathers the shots that look alike, shows you each group, and lets *you* decide what stays. When you commit, Photos itself moves the marked photos to Recently Deleted — recoverable for 30 days. Keepers never touches the library directly.
 
+Part of [Lightfast](https://github.com/anthony-rm/lightfast) — Keepers · [Shrinkers](https://github.com/anthony-rm/shrinkers) · Glimmers (soon).
+
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
@@ -16,9 +18,11 @@ Keepers is a free, open-source macOS app for clearing near-duplicate photos out 
 
 Your library is full of photos that are almost the same: three frames of the same sunset, a Live Photo plus a still, screenshots you saved twice, a photo and its edited cousin. Apple's built-in Duplicates album finds exact copies. Bulk duplicate cleaners ask you to trust a black box with delete access. Neither feels great when it's your memories on the line.
 
-Keepers takes the opposite stance:
+Keepers takes the opposite stance — local, fail-closed, and under your control.
 
-- **You decide. Nothing is ever auto-ranked or auto-kept.** Kept is the default; tapping a photo marks it for deletion.
+## Principles
+
+- **You decide.** Nothing is ever auto-ranked or auto-kept. Kept is the default; tapping a photo marks it for deletion.
 - **Fail-closed commit.** Before a single photo moves, Keepers re-reads every marked asset's favorite / edited / hidden state. Anything unanswered or newly protected blocks the *entire* batch. No partial deletes, ever.
 - **Photos does the deleting.** Keepers only asks `PHAssetChangeRequest.deleteAssets` to run inside Photos. Marked photos land in Recently Deleted with 30-day recovery. Keepers never writes to the photo library.
 - **Protected by default.** Favorites, edited photos, hidden photos, and videos require an explicit second unlock per photo. A whole group can never be deleted at once.
@@ -61,6 +65,14 @@ Keepers takes the opposite stance:
 - **Open another library** from File › Open Library… Keepers asks Photos to switch, verifies PhotoKit is serving that library, and refuses to scan or delete if it can't confirm. It will never touch the wrong library.
 - Light/dark mode, VoiceOver announcements, accessible labels, trackpad gestures, and six languages: English, Deutsch, Español, Français, 日本語, 简体中文.
 
+## Known limitations
+
+- **Ad-hoc signed, not notarized by Apple.** First launch needs System Settings → Privacy & Security → Open Anyway (or the `xattr` command in [Install](#install)).
+- **Apple Photos libraries only.** Keepers scans one Apple Photos library and has no folder source; [Shrinkers](https://github.com/anthony-rm/shrinkers) is the folder-friendly one.
+- **All-or-nothing commits.** A protected or unverified marked photo stops the whole batch instead of deleting around it — deliberate, but one unexpected favorite blocks the commit until unmarked.
+- **Not a photo editor or album manager.** It only marks photos for deletion and asks Photos to move them.
+- **macOS 13 Ventura or later.** No iPhone, iPad or Windows version.
+
 ## Install
 
 ### Download the app (unsigned, ad-hoc signed)
@@ -88,9 +100,9 @@ Keepers is free and open source, and the downloadable build is **not notarized b
 ### Homebrew (tap)
 
 ```bash
-brew tap anthony-rm/keepers
-brew trust --cask anthony-rm/keepers/keepers
-brew install --cask anthony-rm/keepers/keepers
+brew tap anthony-rm/lightfast
+brew trust --cask anthony-rm/lightfast/keepers
+brew install --cask anthony-rm/lightfast/keepers
 ```
 
 `brew trust` is Homebrew 7's trust step for third-party taps; on older Homebrew that doesn't have the command, skip it. `brew upgrade --cask keepers` (or `brew upgrade`) picks up new releases. The same first-launch Gatekeeper warning applies — the cask prints the Open Anyway step (or the `xattr` alternative) when it finishes installing.
@@ -124,6 +136,8 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ```
 
 The test suite runs with Swift Testing on the Command Line Tools (240 tests, 23 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+
+Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 
 ## How it's built
 
