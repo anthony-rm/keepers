@@ -32,6 +32,7 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 ## A look inside
 
 <img src="docs/assets/keepers-onboarding.png" width="520" alt="Onboarding: a sample group teaches tap-to-mark">
+<img src="docs/assets/keepers-preview.png" width="520" alt="Full-window photo preview with a quiet N of M counter">
 
 *(Screenshots are captured from the built-in demo library using `--demo`; no personal photos are involved.)*
 
@@ -53,7 +54,7 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 
 - Tap to mark for deletion — or use the keyboard like a native macOS photo app: **Space** opens a smooth full-window preview, **← / →** move through photos of the same group, **↑ / ↓** jump to the first photo of another group, **Return** marks or unmarks the shown photo without closing the preview, **Esc** or **Space** closes it. `⌘,` opens Parameters, `⌘K` keep-only-this, `⇧⌘↩` finish, `⌥⌘N` next unfinished, `⌘Z` / `⇧⌘Z` undo/redo, `⌘R` rescan, `⌘=` / `⌘−` resize, `⌘⌫` commit.
 - **Parameters window (`⌘,`):** the review bar stays calm — only a Parameters button and the Delete button. Grouping (Strict … Loose), More matches (Include screenshots, Include copies), Review (Album, Order, Unfinished only, Bursts only) live there, plus an optional **Fine-tuning** section for power users: Likeness threshold, Time reach and Burst slack sit behind per-control enable toggles with numeric readouts, and **Reset to Defaults** puts everything back. Nothing in the window deletes anything; the commit button stays the only action that moves photos.
-- **Photo preview:** one photo at a time over the review, with a smooth open/close animation and cross-fade between photos, zoom and pan (pinch, double-click, drag), force-press 100% peek, and a quiet "N of M" position. Click the photo to mark or keep; Return does the same without closing it.
+- **Photo preview:** one photo at a time over the review, with a smooth open/close animation, instant switches between photos in a group, and a fade between groups, zoom and pan (pinch, double-click, drag), force-press 100% peek, and a quiet "N of M" position. Click the photo to mark or keep; Return does the same without closing it.
 - **Zoomable stream:** pinch, swipe between groups, hover lift, spring transitions, and Force Touch haptics — all gated by Reduce Motion where it should be.
 - **Move History:** every commit is appended to `DeletionLog.json` and readable in-app under File › Move History, including what was left in place and why.
 
