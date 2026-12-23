@@ -2,18 +2,22 @@
 
 Notable changes to Keepers, newest first. Versions are SemVer; every release also has notes on GitHub Releases.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-23
 
 ### Added
 
-- Parameters window (⌘,): grouping sensitivity, More matches, review scope (album, order, unfinished/bursts only) and power-user fine-tuning with Reset to Defaults; it deletes nothing.
-- Photo preview over the review: click to mark or keep, zoom/pan, 100% peek, instant switches within a group and a fade between groups.
-- Scan and review polish with native controls.
+- Parameters window (⌘,): grouping sensitivity, More matches, review scope (album, order, unfinished/bursts only) and optional power-user fine-tuning (likeness threshold, time reach, burst slack) with Reset to Defaults; it deletes nothing.
+- Full-window photo preview over the review: click to mark or keep, zoom/pan, 100% peek, instant switches within a group and a fade between groups.
+- Native macOS 26 Liquid Glass controls with pre-26 fallbacks; calm scan progress with a remaining-time estimate.
+- Persistent aHash cache (`PhotoHashes.plist`) and batched fast-format hashing for fast cold look-alike passes.
+- Balanced masonry review columns with stretched lone tiles and pinned column heights.
 
 ### Fixed
 
-- Fully marked groups stay visible until commit.
-- Preview transitions: sequential fade between photos, fade only between groups, lighter stream cards.
+- Fully marked groups stay visible until commit; “Unfinished only” hides only groups explicitly finished with Finish.
+- Preview transitions: no flicker or double exposure; instant within a group, sequential fade between groups.
+- Thumbnail flicker during scroll (no more 4× oversized requests) and hover lift no longer twitches while scrolling.
+- Lighter solid surfaces for stream cards and history rows keep scrolling smooth.
 
 ## [0.3.0] - 2026-12-21
 
