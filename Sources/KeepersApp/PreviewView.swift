@@ -22,20 +22,8 @@ struct PhotoPreviewOverlay: View {
             VStack(spacing: 0) {
                 topBar
                 ZStack {
-                    if let outgoing = fade.outgoingIdentifier {
-                        preview(for: outgoing)
-                            .opacity(fade.outgoingOpacity)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
                     if let identifier = model.previewIdentifier {
-                        // While the model has already moved to the next photo
-                        // but the fade state has not caught up, keep the
-                        // incoming photo hidden so it cannot flash for a frame.
-                        let visible = (fade.currentIdentifier ?? identifier) == identifier
-                            ? fade.incomingOpacity : 0
-                        preview(for: identifier)
-                            .opacity(visible)
+                        previewLayers(for: identifier)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,9 +32,10 @@ struct PhotoPreviewOverlay: View {
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .onAppear {
-            fade.currentIdentifier = model.previewIdentifier
-            fade.outgoingIdentifier = nil
+            fade.shownIdentifier = model.previewIdentifier
+            fade.fadeTarget = nil
             fade.incomingOpacity = 1
+            fade.outgoingOpacity = 1
         }
         .onChange(of: model.previewIdentifier) { identifier in
             transition(to: identifier)
@@ -59,40 +48,61 @@ struct PhotoPreviewOverlay: View {
         }
     }
 
+    @ViewBuilder
+    private func previewLayers(for identifier: String) -> some View {
+        let previous = fade.shownIdentifier
+        let crossGroup = previous.map {
+            $0 != identifier && !model.previewMembers.contains($0)
+        } ?? false
+        let active = fade.fadeTarget == identifier
+        if crossGroup, let previous {
+            preview(for: previous)
+                .opacity(active ? fade.outgoingOpacity : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        preview(for: identifier)
+            .opacity(crossGroup ? (active ? fade.incomingOpacity : 0) : 1)
+    }
+
     private func transition(to identifier: String?) {
-        guard identifier != fade.currentIdentifier else { return }
-        let previous = fade.currentIdentifier
+        guard identifier != fade.shownIdentifier else { return }
+        let previous = fade.shownIdentifier
         fade.generation += 1
         let generation = fade.generation
         guard let identifier else {
-            fade.currentIdentifier = nil
-            fade.outgoingIdentifier = nil
-            fade.incomingOpacity = 1
-            return
-        }
-        guard !reduceMotion, let previous, previous != identifier else {
-            fade.currentIdentifier = identifier
-            fade.outgoingIdentifier = nil
+            fade.shownIdentifier = nil
+            fade.fadeTarget = nil
             fade.outgoingOpacity = 1
             fade.incomingOpacity = 1
             return
         }
-        // Fade the old photo to the dark backdrop, then fade the next one in.
-        // A cross-dissolve ghosts two different photos over each other.
-        fade.outgoingIdentifier = previous
+        // Same-group steps swap immediately; only a jump to another group
+        // fades: old photo to the dark backdrop, then the new one in.
+        let sameGroup = previous.map { model.previewMembers.contains($0) } ?? false
+        guard !reduceMotion, let previous, previous != identifier, !sameGroup else {
+            fade.shownIdentifier = identifier
+            fade.fadeTarget = nil
+            fade.outgoingOpacity = 1
+            fade.incomingOpacity = 1
+            return
+        }
+        fade.fadeTarget = identifier
         fade.outgoingOpacity = 1
         fade.incomingOpacity = 0
-        fade.currentIdentifier = identifier
         withAnimation(.easeIn(duration: 0.10)) {
             fade.outgoingOpacity = 0
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard fade.generation == generation else { return }
-            fade.outgoingIdentifier = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 fade.incomingOpacity = 1
             }
+            try? await Task.sleep(nanoseconds: 170_000_000)
+            guard fade.generation == generation else { return }
+            fade.shownIdentifier = identifier
+            fade.fadeTarget = nil
         }
     }
 
@@ -208,12 +218,13 @@ struct PhotoPreviewOverlay: View {
     }
 }
 
-/// Drives the preview's sequential fade without `@State` (the CLT cannot
-/// expand SwiftUI's State macro): old photo fades out, then the next fades in.
+/// Drives the preview's group-switch fade without `@State` (the CLT cannot
+/// expand SwiftUI's State macro): same-group steps swap instantly; a jump to
+/// another group fades the old photo out and the new one in.
 @MainActor
 private final class PreviewFadeState: ObservableObject {
-    @Published var currentIdentifier: String?
-    @Published var outgoingIdentifier: String?
+    @Published var shownIdentifier: String?
+    @Published var fadeTarget: String?
     @Published var outgoingOpacity: Double = 1
     @Published var incomingOpacity: Double = 1
     var generation = 0
