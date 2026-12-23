@@ -46,13 +46,62 @@ fi
 
 echo "module boundaries: ok"
 
+# --- no network code ---------------------------------------------------------
+# AGENTS invariant: no accounts, no uploads, no telemetry, no update check.
+# URL(string:) / URL(fileURLWithPath:) are local and allowed; these are the
+# APIs that would put a photo or a request off the Mac.
+network_tokens='URLSession|URLRequest|NWConnection|NWListener|NWPathMonitor|WKWebView|(^|[[:space:]])import[[:space:]]+(Network|WebKit|CFNetwork)([[:space:]]|$)'
+if grep -rEn "${network_tokens}" "${PKG_DIR}/Sources" >/dev/null 2>&1; then
+  grep -rEn "${network_tokens}" "${PKG_DIR}/Sources" >&2
+  fail "network APIs are forbidden in Sources"
+fi
+
+echo "no network code: ok"
+
+# --- localization parity ------------------------------------------------------
+# SwiftUI falls back to the raw English key when a lookup misses, so a string
+# missing from one locale is invisible in English and wrong everywhere else.
+# Every *.lproj must define the same keys as the first one, each once, with a
+# non-empty value.
+keys_dir="$(mktemp -d -t keepers-l10n)"
+trap 'rm -rf "${keys_dir}"' EXIT
+lproj_count=0
+ref_keys=""
+while IFS= read -r lproj; do
+  loc="$(basename "${lproj}" .lproj)"
+  strings="${lproj}/Localizable.strings"
+  [ -f "${strings}" ] || fail "missing Localizable.strings in ${loc}.lproj"
+  if grep -nE '^"[^"]*"[[:space:]]*=[[:space:]]*"";' "${strings}" >/dev/null 2>&1; then
+    grep -nE '^"[^"]*"[[:space:]]*=[[:space:]]*"";' "${strings}" >&2
+    fail "empty localization value in ${loc}.lproj"
+  fi
+  keys_file="${keys_dir}/${loc}.keys"
+  sed -n 's/^"\(.*\)"[[:space:]]*=[[:space:]]*"\(.*\)";$/\1/p' "${strings}" | LC_ALL=C sort > "${keys_file}"
+  if LC_ALL=C sort "${keys_file}" | uniq -d | grep . >/dev/null 2>&1; then
+    LC_ALL=C sort "${keys_file}" | uniq -d >&2
+    fail "duplicate localization keys in ${loc}.lproj"
+  fi
+  lproj_count=$((lproj_count + 1))
+  if [ -z "${ref_keys}" ]; then
+    ref_keys="${keys_file}"
+  elif ! diff -u "${ref_keys}" "${keys_file}" > "${keys_dir}/diff.txt"; then
+    cat "${keys_dir}/diff.txt" >&2
+    fail "localization keys differ between locales (reference vs ${loc}.lproj)"
+  fi
+done < <(find "${PKG_DIR}/Sources" -type d -name '*.lproj' | LC_ALL=C sort)
+
+if [ "${lproj_count}" -eq 0 ]; then
+  fail "no localization bundles found under Sources"
+fi
+echo "localization parity: ok (${lproj_count} locales, $(wc -l < "${ref_keys}" | tr -d ' ') keys)"
+
 # --- build + tests ----------------------------------------------------------
 cd "${PKG_DIR}"
 
 # swift build emits benign ld warnings about missing CLT framework search
 # paths; they are noise, not failures. Anything else gets surfaced.
 build_log="$(mktemp -t keepers-swift-build)"
-trap 'rm -f "${build_log}"' EXIT
+trap 'rm -f "${build_log}"; rm -rf "${keys_dir}"' EXIT
 
 # Any `swift` invocation can hit the macro-plugin resolution flake documented
 # below, so the build gets the same bounded retry as the tests.
