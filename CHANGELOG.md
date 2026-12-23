@@ -8,6 +8,10 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 - Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
 
+### Changed
+
+- New app icon: three stacked photo prints with the kept print forward and a check seal on a blue squircle tile — part of the shared Lightfast icon family with Shrinkers.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
