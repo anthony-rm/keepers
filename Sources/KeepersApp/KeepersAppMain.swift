@@ -1239,6 +1239,23 @@ enum UIPreferences {
 
 // MARK: - Entry point
 
+enum LightfastLinks {
+    static let suite = URL(string: "https://github.com/anthony-rm/lightfast")!
+    static let keepers = URL(string: "https://github.com/anthony-rm/keepers")!
+    static let shrinkers = URL(string: "https://github.com/anthony-rm/shrinkers")!
+}
+
+@MainActor func showLightfastAboutPanel() {
+    let credits = NSAttributedString(
+        string: localized("Part of Lightfast — a small suite of macOS apps for Apple Photos."),
+        attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+    )
+    NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
+}
+
 @main
 struct KeepersDesktopApp: App {
     @StateObject private var model: KeepersFlow
@@ -1401,6 +1418,12 @@ struct KeepersDesktopApp: App {
         .windowResizability(.contentMinSize)
 
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Keepers") {
+                    showLightfastAboutPanel()
+                }
+            }
+
             // Undo/redo for review actions — the instinct after a stray tap.
             // Replaces the empty system action so macOS does not beep.
             CommandGroup(replacing: .undoRedo) {
@@ -1524,6 +1547,20 @@ struct KeepersDesktopApp: App {
 
                 Button("Shortcuts & Trackpad") {
                     model.shortcutsPresented = true
+                }
+
+                Divider()
+
+                Menu("Lightfast") {
+                    Button("Keepers on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.keepers)
+                    }
+                    Button("Shrinkers on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.shrinkers)
+                    }
+                    Button("Lightfast suite on GitHub") {
+                        NSWorkspace.shared.open(LightfastLinks.suite)
+                    }
                 }
             }
 

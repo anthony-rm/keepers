@@ -2,6 +2,12 @@
 
 Notable changes to Keepers, newest first. Versions are SemVer; every release also has notes on GitHub Releases.
 
+## [Unreleased]
+
+### Added
+
+- Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
