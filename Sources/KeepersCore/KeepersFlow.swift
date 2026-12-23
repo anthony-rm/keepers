@@ -243,6 +243,10 @@ public final class KeepersFlow: ObservableObject {
     /// publishing each one re-evaluated the whole stream mid-scroll. Explicit
     /// actions notify; scroll-past memory notifies once in `flushReviewedMemory`.
     public private(set) var reviewedGroupKeys: Set<String> = []
+    /// Groups finished explicitly with Finish (not merely scrolled past or
+    /// fully marked). "Unfinished only" hides these; marking every photo for
+    /// deletion never hides a group before commit.
+    public private(set) var finishedGroupKeys: Set<String> = []
 
     /// True for the duration of one commit. The phase stays `.review` so the
     /// review stream stays mounted and its scroll position survives.
@@ -942,6 +946,7 @@ public final class KeepersFlow: ObservableObject {
         let pendingMarks = marks
         let pendingOverrides = overrides
         let pendingReviewed = reviewedGroupKeys
+        let pendingFinished = finishedGroupKeys
         groups = result.groups
         clearProgress()
         passesPending = false
@@ -956,6 +961,7 @@ public final class KeepersFlow: ObservableObject {
             if let codes = pendingOverrides[identifier] { overrides[identifier] = codes }
         }
         reviewedGroupKeys.formUnion(pendingReviewed)
+        finishedGroupKeys.formUnion(pendingFinished)
         if let focused = focusedIdentifier,
            !groups.contains(where: { $0.assetIdentifiers.contains(focused) }) {
             clearFocus()
@@ -1087,6 +1093,7 @@ public final class KeepersFlow: ObservableObject {
             marks = [:]
             overrides = [:]
             reviewedGroupKeys = []
+            finishedGroupKeys = []
             restoreNotice = nil
             hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
             sensitivityDragIndex = Double(sensitivity.sliderIndex)
@@ -1296,6 +1303,7 @@ public final class KeepersFlow: ObservableObject {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
+        finishedGroupKeys = []
         objectWillChange.send()
         undoStack = []
         redoStack = []
@@ -1321,6 +1329,7 @@ public final class KeepersFlow: ObservableObject {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
+        finishedGroupKeys = []
         restoreNotice = nil
         sensitivityDragIndex = Double(sensitivity.sliderIndex)
         hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
@@ -1339,6 +1348,7 @@ public final class KeepersFlow: ObservableObject {
             }
         }
         reviewedGroupKeys = Set(saved.reviewedGroupKeys).intersection(groupKeys)
+        finishedGroupKeys = Set(saved.finishedGroupKeys ?? []).intersection(groupKeys)
     }
 
     public func dismissRestoreNotice() {
@@ -1500,8 +1510,13 @@ public final class KeepersFlow: ObservableObject {
         for id in delta.identifiers { overrides[id] = overridesMap[id] }
         let reviewed = forward ? delta.reviewedAfter : delta.reviewedBefore
         for key in delta.reviewedKeys {
-            if reviewed.contains(key) { reviewedGroupKeys.insert(key) }
-            else { reviewedGroupKeys.remove(key) }
+            if reviewed.contains(key) {
+                reviewedGroupKeys.insert(key)
+                finishedGroupKeys.insert(key)
+            } else {
+                reviewedGroupKeys.remove(key)
+                finishedGroupKeys.remove(key)
+            }
         }
         if !delta.reviewedKeys.isEmpty { objectWillChange.send() }
     }
@@ -1778,6 +1793,7 @@ public final class KeepersFlow: ObservableObject {
         let key = group.groupKey
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [key])
         reviewedGroupKeys.insert(key)
+        finishedGroupKeys.insert(key)
         objectWillChange.send()
         pushUndoStep(.markGroup(key), identifiers: [], reviewedKeys: [key], before: before)
         persist()
@@ -1790,6 +1806,7 @@ public final class KeepersFlow: ObservableObject {
         clearCommitStatus()
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [groupKey])
         reviewedGroupKeys.remove(groupKey)
+        finishedGroupKeys.remove(groupKey)
         objectWillChange.send()
         pushUndoStep(.unmarkGroup(groupKey), identifiers: [], reviewedKeys: [groupKey],
                      before: before)
@@ -2053,7 +2070,7 @@ public final class KeepersFlow: ObservableObject {
                                     reviewed: appliedReviewedKeys)
         var result = ordered
         if showOnlyUnfinished {
-            result = result.filter { !$0.assetIdentifiers.allSatisfy(isMarked) }
+            result = result.filter { !finishedGroupKeys.contains($0.groupKey) }
         }
         if showBurstsOnly {
             result = result.filter(groupHasBurst)
@@ -2426,6 +2443,7 @@ public final class KeepersFlow: ObservableObject {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
+        finishedGroupKeys = []
         clearProgress()
         restoreNotice = nil
         scanFailureMessage = nil
@@ -2499,7 +2517,8 @@ public final class KeepersFlow: ObservableObject {
             sensitivity: sensitivity.rawValue,
             selections: selections,
             reviewedGroupKeys: reviewedGroupKeys.sorted(),
-            libraryChangeToken: loadedAssetsToken ?? tokens.captureToken()
+            libraryChangeToken: loadedAssetsToken ?? tokens.captureToken(),
+            finishedGroupKeys: finishedGroupKeys.sorted()
         )
         do {
             try store.save(state)

@@ -72,7 +72,8 @@ struct SessionStoreTests {
                                reason: "superseded"),
                 SavedSelection(identifier: "b", action: .keep),
             ],
-            reviewedGroupKeys: ["k1", "k2"]
+            reviewedGroupKeys: ["k1", "k2"],
+            finishedGroupKeys: ["k2"]
         )
         try store.save(state)
         let restored = try store.load()
@@ -84,6 +85,7 @@ struct SessionStoreTests {
         #expect(restored.selections[0].overrides == [.protect])
         #expect(restored.selections[0].reason == "superseded")
         #expect(restored.reviewedGroupKeys == ["k1", "k2"])
+        #expect(restored.finishedGroupKeys == ["k2"])
         #expect(restored.version == SessionState.currentVersion)
     }
 

@@ -37,7 +37,9 @@ within each bucket, so reviewed groups still sink. The sink-reorder is applied
 at stable moments only — relaunch, Refresh, sensitivity re-cluster, Shuffle
 pressed, jump to next unfinished group (Cmd+Opt+N), and undoing
 "group finished". Continuous scrolling never moves cards. "Unfinished only"
-keeps hiding groups where every photo is marked.
+hides groups finished with Finish; marking every photo for deletion never
+hides a group before commit. Scrolled-past memory still sinks cards but
+does not hide them.
 
 ## Constraint
 

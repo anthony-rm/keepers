@@ -196,7 +196,7 @@ struct ParametersView: View {
             }
             Toggle("Unfinished only", isOn: $model.showOnlyUnfinished)
                 .toggleStyle(.checkbox)
-                .help("Hide groups where every photo is marked.")
+                .help("Hide groups finished with Finish.")
             Toggle("Bursts only", isOn: $model.showBurstsOnly)
                 .toggleStyle(.checkbox)
                 .help("Show only groups with a burst.")

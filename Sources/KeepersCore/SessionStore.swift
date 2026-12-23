@@ -91,6 +91,9 @@ public struct SessionState: Codable, Sendable {
     /// Opaque PhotoKit change token from the last session (v2+). Absent on
     /// old sessions; absence reads as "cannot prove unchanged" — stale.
     public var libraryChangeToken: String?
+    /// `groupKey`s explicitly finished with Finish; "Unfinished only" hides
+    /// these. Optional so sessions written before this field still decode.
+    public var finishedGroupKeys: [String]?
 
     public init(
         version: Int = SessionState.currentVersion,
@@ -99,7 +102,8 @@ public struct SessionState: Codable, Sendable {
         sensitivity: String = "normal",
         selections: [SavedSelection] = [],
         reviewedGroupKeys: [String] = [],
-        libraryChangeToken: String? = nil
+        libraryChangeToken: String? = nil,
+        finishedGroupKeys: [String]? = nil
     ) {
         self.version = version
         self.fingerprint = fingerprint
@@ -108,6 +112,7 @@ public struct SessionState: Codable, Sendable {
         self.selections = selections
         self.reviewedGroupKeys = reviewedGroupKeys
         self.libraryChangeToken = libraryChangeToken
+        self.finishedGroupKeys = finishedGroupKeys
     }
 }
 

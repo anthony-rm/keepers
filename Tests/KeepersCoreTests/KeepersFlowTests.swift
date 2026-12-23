@@ -312,17 +312,20 @@ struct KeepersFlowTests {
         #expect(flow.focusedGroupKey == flow.groups[2].groupKey)
     }
 
-    @Test func unfinishedFilterHidesFullyMarkedGroups() async {
+    @Test func unfinishedFilterHidesFinishedNotFullyMarkedGroups() async {
         let assets = pair(id: "a", at: 0) + pair(id: "b", at: 1000)
         let (flow, _, _) = makeFlow(assets: assets)
         await flow.requestAccessThenScan()
-        // Mark one of two in the first group: still unfinished.
-        flow.handleTileTap("a-b")
-        #expect(flow.visibleGroups.count == 2)
         flow.showOnlyUnfinished = true
+        flow.handleTileTap("a-b")
+        flow.handleTileTap("a-a")   // all marked, still not committed
         #expect(flow.visibleGroups.count == 2)
-        flow.handleTileTap("a-a")   // both marked -> group is done
+        let groupA = try! #require(flow.visibleGroups.first {
+            $0.assetIdentifiers.contains("a-a")
+        })
+        flow.markGroupReviewed(groupA)
         #expect(flow.visibleGroups.count == 1)
+        #expect(flow.visibleGroups[0].assetIdentifiers.contains("b-a"))
     }
 
     // MARK: - Post-commit hygiene

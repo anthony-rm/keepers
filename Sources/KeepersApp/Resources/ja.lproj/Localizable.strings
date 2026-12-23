@@ -247,7 +247,7 @@
 "Find more matches" = "一致をさらに探す";
 "Find duplicate screenshots taken weeks apart." = "数週間離れて撮影された重複スクリーンショットを探します。";
 "Find re-imported copies and look-alikes across time." = "再インポートされたコピーや、時間をまたいだ類似写真を探します。";
-"Hide groups where every photo is marked." = "すべての写真が削除対象になっているグループを隠します。";
+"Hide groups finished with Finish." = "「完了」で終了したグループを隠します。";
 "Show only groups with a burst." = "連写を含むグループのみ表示します。";
 "Fine-tuning" = "微調整";
 "Optional overrides on top of your grouping choice." = "グループ化の選択に適用する任意の上書き設定。";

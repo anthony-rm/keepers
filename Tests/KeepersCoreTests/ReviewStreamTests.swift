@@ -297,14 +297,22 @@ struct ReviewStreamTests {
         #expect(relaunched.shuffleSeed == nil)
     }
 
-    @Test func unfinishedFilterStillHidesFullyMarkedGroups() async {
+    @Test func unfinishedFilterKeepsFullyMarkedGroupsUntilFinished() async {
         let assets = pair(id: "a", at: 0) + pair(id: "b", at: 1000)
         let (flow, _, _) = makeFlow(assets: assets)
         await flow.requestAccessThenScan()
         flow.showOnlyUnfinished = true
         flow.handleTileTap("a-a")
         flow.handleTileTap("a-b")
+        // All marked but not committed: the group stays in the stream.
+        #expect(flow.visibleGroups.count == 2)
+        let groupA = try! #require(flow.visibleGroups.first {
+            $0.assetIdentifiers.contains("a-a")
+        })
+        flow.markGroupReviewed(groupA)
         #expect(flow.visibleGroups.count == 1)
         #expect(flow.visibleGroups[0].assetIdentifiers.contains("b-a"))
+        flow.unmarkGroupReviewed(groupA.groupKey)
+        #expect(flow.visibleGroups.count == 2)
     }
 }

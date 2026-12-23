@@ -247,7 +247,7 @@
 "Find more matches" = "查找更多匹配";
 "Find duplicate screenshots taken weeks apart." = "查找相隔数周拍摄的重复截图。";
 "Find re-imported copies and look-alikes across time." = "查找重新导入的副本以及不同时间拍摄的相似照片。";
-"Hide groups where every photo is marked." = "隐藏所有照片都已标记的分组。";
+"Hide groups finished with Finish." = "隐藏已通过“完成”结束的分组。";
 "Show only groups with a burst." = "只显示包含连拍的分组。";
 "Fine-tuning" = "精细调整";
 "Optional overrides on top of your grouping choice." = "在当前分组选择之上应用的可选覆盖设置。";
