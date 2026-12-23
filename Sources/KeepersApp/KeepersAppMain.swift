@@ -831,6 +831,7 @@ struct GroupCardView: View {
     var displayScale: CGFloat = 2
     var onPreview: () -> Void = {}
     @StateObject private var hover = TileHoverState()
+    @StateObject private var scrollActivity = ScrollActivityMonitor.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Photos wrap two per row; a lone last photo stretches across the full
@@ -900,7 +901,10 @@ struct GroupCardView: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16),
                            value: hover.isHovering)
         )
-        .onHover { hover.isHovering = $0 }
+        .onHover { hover.setHovering($0, whileScrolling: scrollActivity.isScrolling) }
+        .onChange(of: scrollActivity.isScrolling) { scrolling in
+            if scrolling { hover.setHovering(false, whileScrolling: true) }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hover.isHovering)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Group of \(group.assetIdentifiers.count) photos")
@@ -928,6 +932,7 @@ struct PhotoTileView: View {
     var displayScale: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hover = TileHoverState()
+    @StateObject private var scrollActivity = ScrollActivityMonitor.shared
 
     var body: some View {
         let asset = model.assetsByIdentifier[identifier]
@@ -963,7 +968,10 @@ struct PhotoTileView: View {
                     openPreview()
                 }
             }
-            .onHover { hover.isHovering = $0 }
+            .onHover { hover.setHovering($0, whileScrolling: scrollActivity.isScrolling) }
+            .onChange(of: scrollActivity.isScrolling) { scrolling in
+                if scrolling { hover.setHovering(false, whileScrolling: true) }
+            }
             .help(helpText(marked: marked, protected: protected, live: live))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(alternativeDescription(marked: marked, protected: protected,

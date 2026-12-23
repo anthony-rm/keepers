@@ -170,7 +170,6 @@
 "Two-finger double-tap" = "双指双击";
 "Two-finger drag" = "双指拖动";
 "Uncheck Bursts only to see every group." = "取消勾选“仅连拍”以查看所有组。";
-"Uncheck Unfinished only to see finished groups." = "取消勾选“仅未完成”即可查看已完成的组。";
 "Undo" = "撤销";
 "Unfinish" = "重新打开";
 "Unfinish Group" = "重新打开分组";
@@ -260,7 +259,6 @@
 "Reset to Defaults" = "恢复默认设置";
 "Open Parameters to widen the grouping or include copies." = "打开参数以放宽分组或包含副本。";
 "Turn off Bursts only in Parameters to see every group." = "在参数中关闭“仅连拍”即可查看所有分组。";
-"Turn off Unfinished only in Parameters to see finished groups." = "在参数中关闭“仅未完成”即可查看已完成的分组。";
 "Grouping, passes, and review parameters (⌘,)" = "分组、处理与查看参数（⌘,）";
 "Opens the parameters window" = "打开参数窗口";
 "Open the Parameters window" = "打开参数窗口";

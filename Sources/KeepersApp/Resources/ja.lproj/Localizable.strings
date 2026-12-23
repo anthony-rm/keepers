@@ -170,7 +170,6 @@
 "Two-finger double-tap" = "2 本指ダブルタップ";
 "Two-finger drag" = "2 本指ドラッグ";
 "Uncheck Bursts only to see every group." = "すべてのグループを表示するには「連写のみ」のチェックを外します。";
-"Uncheck Unfinished only to see finished groups." = "「未完了のみ」を外すと完了したグループが表示されます。";
 "Undo" = "取り消す";
 "Unfinish" = "未完了に戻す";
 "Unfinish Group" = "グループを未完了に戻す";
@@ -260,7 +259,6 @@
 "Reset to Defaults" = "既定値にリセット";
 "Open Parameters to widen the grouping or include copies." = "パラメータを開いてグループ化を広げるか、コピーを含めてください。";
 "Turn off Bursts only in Parameters to see every group." = "すべてのグループを見るには、パラメータで「連写のみ」をオフにしてください。";
-"Turn off Unfinished only in Parameters to see finished groups." = "完了したグループを見るには、パラメータで「未完了のみ」をオフにしてください。";
 "Grouping, passes, and review parameters (⌘,)" = "グループ化・処理・確認のパラメータ（⌘,）";
 "Opens the parameters window" = "パラメータウィンドウを開きます";
 "Open the Parameters window" = "パラメータウィンドウを開く";

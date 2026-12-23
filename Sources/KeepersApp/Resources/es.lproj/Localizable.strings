@@ -170,7 +170,6 @@
 "Two-finger double-tap" = "Doble toque con dos dedos";
 "Two-finger drag" = "Arrastrar con dos dedos";
 "Uncheck Bursts only to see every group." = "Desmarca Solo ráfagas para ver todos los grupos.";
-"Uncheck Unfinished only to see finished groups." = "Desmarca Solo inacabados para ver los grupos terminados.";
 "Undo" = "Deshacer";
 "Unfinish" = "Reabrir";
 "Unfinish Group" = "Reabrir grupo";
@@ -260,7 +259,6 @@
 "Reset to Defaults" = "Restablecer valores predeterminados";
 "Open Parameters to widen the grouping or include copies." = "Abre Parámetros para ampliar la agrupación o incluir copias.";
 "Turn off Bursts only in Parameters to see every group." = "Desactiva Solo ráfagas en Parámetros para ver todos los grupos.";
-"Turn off Unfinished only in Parameters to see finished groups." = "Desactiva Solo inacabados en Parámetros para ver los grupos terminados.";
 "Grouping, passes, and review parameters (⌘,)" = "Agrupación, pasadas y parámetros de revisión (⌘,)";
 "Opens the parameters window" = "Abre la ventana de parámetros";
 "Open the Parameters window" = "Abrir la ventana de parámetros";

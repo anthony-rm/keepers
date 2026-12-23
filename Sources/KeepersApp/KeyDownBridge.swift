@@ -127,6 +127,7 @@ struct KeyDownBridge: NSViewRepresentable {
             guard scrollMonitor == nil else { return }
             scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
+                ScrollActivityMonitor.shared.noteScroll()
                 return self.handleScroll(event) ? nil : event
             }
         }
