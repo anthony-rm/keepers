@@ -414,6 +414,10 @@ struct BarHeightReader: NSViewRepresentable {
         var onChange: ((CGFloat) -> Void)?
         private var lastHeight: CGFloat = -1
 
+        /// Measurement only: never steal clicks or scroll-bar drags from the
+        /// scroll view underneath the bottom overlay.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
         override func layout() {
             super.layout()
             report()
@@ -625,7 +629,7 @@ struct ReviewView: View {
                             .disabled(model.isCommitting)
                             .background(BarHeightReader { height in
                                 barMetrics.height = height
-                            })
+                            }.allowsHitTesting(false))
                     }
                 }
             }
