@@ -326,3 +326,12 @@
 "Click to keep this photo" = "Cliquer pour garder cette photo";
 "Click to mark this photo for deletion" = "Cliquer pour marquer cette photo à supprimer";
 "Toggles whether this photo moves to Recently Deleted" = "Détermine si cette photo va dans Supprimés récemment";
+"Before You Move" = "Avant de déplacer";
+"Before You Move…" = "Avant de déplacer…";
+"Review what will move before committing (⌘I)" = "Vérifier ce qui sera déplacé avant de confirmer (⌘I)";
+"Photos moving" = "Photos à déplacer";
+"Groups" = "Groupes";
+"Space" = "Espace";
+"Photos staying" = "Photos conservées";
+"Protected, left in place" = "Protégées, laissées en place";
+"Needs your attention" = "À vérifier";

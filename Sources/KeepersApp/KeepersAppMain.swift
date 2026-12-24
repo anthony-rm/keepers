@@ -73,6 +73,12 @@ struct RootView: View {
                 GroupInspectorView(model: model, images: images, group: group)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { model.planSummaryPresented },
+            set: { if !$0 { model.dismissPlanSummary() } }
+        )) {
+            PlanSummaryView(model: model)
+        }
         .alert("Couldn't open that library", isPresented: Binding(
             get: { model.libraryOpenError != nil },
             set: { if !$0 { model.dismissLibraryOpenError() } }
@@ -799,6 +805,18 @@ struct ReviewView: View {
                     .help("Parameters (⌘,)")
                     .accessibilityLabel("Parameters")
                     .accessibilityHint("Opens the parameters window")
+
+                    if model.hasMarkedPhotos {
+                        Divider().frame(height: 18)
+                        Button {
+                            model.showPlanSummary()
+                        } label: {
+                            Label("Before You Move…", systemImage: "checklist")
+                        }
+                        .nativeBarButton()
+                        .help("Review what will move before committing (⌘I)")
+                        .accessibilityLabel("Before You Move")
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -1556,6 +1574,12 @@ struct KeepersDesktopApp: App {
             }
 
             CommandGroup(after: .saveItem) {
+                Button("Before You Move…") {
+                    model.showPlanSummary()
+                }
+                .keyboardShortcut("i", modifiers: .command)
+                .disabled(!model.hasMarkedPhotos)
+
                 Button("Move History…") {
                     model.showHistory()
                 }

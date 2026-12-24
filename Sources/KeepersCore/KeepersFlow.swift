@@ -302,6 +302,10 @@ public final class KeepersFlow: ObservableObject {
     @Published public var statsPresented = false
     /// Rough "keep one photo per group" space estimate for the progress sheet.
     @Published public private(set) var potentialSavings: PotentialSavings = .empty
+    /// Before You Move: read-only summary of the plan on screen.
+    @Published public var planSummaryPresented = false
+    @Published public private(set) var markedBytes: Int64 = 0
+    @Published public private(set) var markedSizedPhotos = 0
     @Published public private(set) var isEstimatingSavings = false
 
     /// Bumped at stable ordering moments so the view can animate group moves
@@ -2401,6 +2405,52 @@ public final class KeepersFlow: ObservableObject {
         statsPresented = false
     }
 
+    // MARK: - Before You Move
+
+    public var hasMarkedPhotos: Bool {
+        marks.values.contains(.delete)
+    }
+
+    /// The read-only summary of what the current marks would move.
+    public var moveSummary: MoveSummary {
+        MoveSummary(groups: groups, assetsByIdentifier: assetsByIdentifier,
+                    plan: currentPlan())
+    }
+
+    public func showPlanSummary() {
+        guard phase == .review, !isCommitting else { return }
+        markedBytes = 0
+        markedSizedPhotos = 0
+        planSummaryPresented = true
+    }
+
+    public func dismissPlanSummary() {
+        planSummaryPresented = false
+    }
+
+    /// Reported sizes for the photos the plan would move; a late answer after
+    /// the plan changed is dropped rather than shown against the wrong marks.
+    public func loadPlanSummarySizes() async {
+        let identifiers = currentPlan().deleteIdentifiers
+        guard !identifiers.isEmpty, let provider = estimateSizeProvider else {
+            markedBytes = 0
+            markedSizedPhotos = 0
+            return
+        }
+        let sizes = await provider.sizes(for: identifiers)
+        guard currentPlan().deleteIdentifiers == identifiers else { return }
+        var total: Int64 = 0
+        var sized = 0
+        for identifier in identifiers {
+            if let size = sizes[identifier], size > 0 {
+                total += size
+                sized += 1
+            }
+        }
+        markedBytes = total
+        markedSizedPhotos = sized
+    }
+
     /// Ask the injected size provider for the scanned groups' footprints and
     /// publish the rough "keep one per group" savings. Never writes to the
     /// library; a changed grouping while the provider works drops the result
@@ -2549,6 +2599,9 @@ public final class KeepersFlow: ObservableObject {
         libraryOpenError = nil
         historyPresented = false
         statsPresented = false
+        planSummaryPresented = false
+        markedBytes = 0
+        markedSizedPhotos = 0
         inspectedGroupKey = nil
         inspectedSizes = [:]
         potentialSavings = .empty

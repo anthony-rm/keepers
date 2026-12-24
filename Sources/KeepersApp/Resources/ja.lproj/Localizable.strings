@@ -326,3 +326,12 @@
 "Click to keep this photo" = "クリックしてこの写真を残す";
 "Click to mark this photo for deletion" = "クリックしてこの写真を削除対象にする";
 "Toggles whether this photo moves to Recently Deleted" = "この写真を「最近削除した項目」へ移動するかを切り替えます";
+"Before You Move" = "移動する前に";
+"Before You Move…" = "移動する前に…";
+"Review what will move before committing (⌘I)" = "確定する前に移動する写真を確認 (⌘I)";
+"Photos moving" = "移動する写真";
+"Groups" = "グループ";
+"Space" = "容量";
+"Photos staying" = "残る写真";
+"Protected, left in place" = "保護対象として残す";
+"Needs your attention" = "確認が必要です";

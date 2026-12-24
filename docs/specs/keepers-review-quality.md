@@ -7,7 +7,7 @@ sources, or a macOS 15 floor.
 
 ## Status
 
-Slice 3 landed (252 tests, 25 suites); slices 4–6 pending.
+Slice 4 landed (255 tests, 26 suites); slices 5–6 pending.
 
 ## Slice 1 — Why this group
 
