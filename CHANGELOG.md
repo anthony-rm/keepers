@@ -22,7 +22,7 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ### Fixed
 
-- Reaching the last photos: the bottom bar is now a safe-area inset of the review ScrollView itself, so the final cards scroll clear of it, and the scroll content keeps extra bottom clearance.
+- Reaching the last photos with a full-height scroll bar: the review stream is back to lazy per-card columns (no eager thumbnail chunks), the bottom bar overlays the scroll view instead of shrinking its safe area so the native scroller spans the window height, and the content gets measured bottom clearance so the last cards scroll clear above the bar.
 - The Why This Group inspector lays its photo cards out in a vertical grid instead of a horizontal strip, so long groups can be scrolled to the last photo with a normal mouse wheel or trackpad gesture.
 
 ## [0.4.0] - 2026-12-23

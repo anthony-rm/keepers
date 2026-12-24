@@ -388,6 +388,17 @@ private enum ReviewScrollID {
     static func tile(_ identifier: String) -> String { "reviewTile-\(identifier)" }
 }
 
+private struct BottomBarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+final class BottomBarMetrics: ObservableObject {
+    @Published var height: CGFloat = 0
+}
+
 /// The chronological stream of group cards, bottom bar, keyboard flow.
 /// Marked-for-delete = red mark; kept = unmarked (intent doc: "the decision is
 /// visible as a selection against a calm kept backdrop").
@@ -398,6 +409,7 @@ struct ReviewView: View {
     /// match the panel (a 3× panel needs 3× the pixels).
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var barMetrics = BottomBarMetrics()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -470,7 +482,7 @@ struct ReviewView: View {
                             }
                             .padding(.top, 16)
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 24)
+                            .padding(.bottom, max(24, barMetrics.height + 16))
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
@@ -563,9 +575,23 @@ struct ReviewView: View {
                         performScroll(proxy, request: request)
                         model.clearScrollRequest(request.id)
                     }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                    // Overlay, not a bottom safe-area inset: keeping the bar off
+                    // the scroll view's safe area lets the native vertical
+                    // scroller span the full window height. The content gets
+                    // matching bottom padding from the measured bar height so
+                    // the last cards still scroll clear above it.
+                    .overlay(alignment: .bottom) {
                         bottomBar
                             .disabled(model.isCommitting)
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: BottomBarHeightKey.self,
+                                                           value: proxy.size.height)
+                                }
+                            )
+                    }
+                    .onPreferenceChange(BottomBarHeightKey.self) { height in
+                        barMetrics.height = height
                     }
                 }
             }
