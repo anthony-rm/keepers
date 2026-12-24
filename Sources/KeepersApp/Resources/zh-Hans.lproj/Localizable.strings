@@ -322,3 +322,7 @@
 "Nothing moves until you press Move. Photos makes the change, not Keepers." = "按下“移动”之前什么都不会移动。执行更改的是“照片”，不是 Keepers。";
 "Keep only the shown photo and unmark the rest of its group" = "只保留显示的这张照片，并取消其所在组其余照片的标记";
 "Keep only this photo" = "只保留这张照片";
+"Keeping" = "保留";
+"Click to keep this photo" = "点按以保留这张照片";
+"Click to mark this photo for deletion" = "点按以将这张照片标记为待删除";
+"Toggles whether this photo moves to Recently Deleted" = "切换这张照片是否移到“最近删除”";

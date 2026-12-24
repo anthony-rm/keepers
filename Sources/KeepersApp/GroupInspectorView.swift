@@ -8,6 +8,7 @@ struct GroupInspectorView: View {
     @ObservedObject var model: KeepersFlow
     var images: ReviewImagesStore
     let group: KeepersCore.Group
+    @Environment(\.displayScale) private var displayScale
 
     private var explanation: GroupExplanation {
         model.inspectedExplanation
@@ -18,12 +19,13 @@ struct GroupInspectorView: View {
         VStack(alignment: .leading, spacing: 18) {
             header
             whySection
-            Spacer(minLength: 0)
+            photoSection
         }
         .padding(24)
-        .frame(minWidth: 520, minHeight: 300)
+        .frame(minWidth: 620, minHeight: 460)
         .accessibilityElement(children: .contain)
         .onExitCommand { model.closeInspector() }
+        .task(id: group.groupKey) { await model.loadInspectorSizes() }
     }
 
     private var header: some View {
@@ -62,5 +64,103 @@ struct GroupInspectorView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var photoSection: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(group.assetIdentifiers, id: \.self) { identifier in
+                    photoCard(identifier)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func photoCard(_ identifier: String) -> some View {
+        let asset = model.assetsByIdentifier[identifier]
+        let marked = model.isMarked(identifier)
+        let reverted = model.isRevertedByPlan(identifier)
+        let info = Self.infoLines(for: asset, size: model.inspectedSizes[identifier])
+        let words = Self.wordLabels(for: asset)
+
+        return VStack(alignment: .leading, spacing: 7) {
+            Button {
+                model.handleTileTap(identifier)
+            } label: {
+                ThumbnailView(identifier: identifier, store: images,
+                              pointSize: 190, fit: true, displayScale: displayScale)
+                    .saturation(marked && !reverted ? 0.2 : 1)
+                    .opacity(reverted ? 0.58 : (marked ? 0.78 : 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(marked ? (reverted ? Color.secondary : Color.red)
+                                           : Color.primary.opacity(0.08),
+                                    lineWidth: marked ? 2 : 1)
+                    )
+                    .overlay(alignment: .bottomLeading) {
+                        Text(marked ? "Marked for deletion" : "Keeping")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(marked && !reverted ? Color.red : Color.primary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .nativeGlassPill()
+                            .padding(8)
+                    }
+            }
+            .buttonStyle(.plain)
+            .frame(width: 190, height: 190)
+            .help(marked ? "Click to keep this photo" : "Click to mark this photo for deletion")
+            .accessibilityLabel(marked ? "Marked for deletion" : "Keeping")
+            .accessibilityHint("Toggles whether this photo moves to Recently Deleted")
+
+            ForEach(info, id: \.self) { line in
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            if !words.isEmpty {
+                Text(words.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: 190, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private static func infoLines(for asset: AssetSnapshot?, size: Int64?) -> [String] {
+        guard let asset else { return [] }
+        var lines: [String] = []
+        if let date = asset.creationDate {
+            lines.append(date.formatted(date: .abbreviated, time: .shortened))
+        }
+        if asset.pixelWidth > 0, asset.pixelHeight > 0 {
+            let dimensions = "\(asset.pixelWidth) × \(asset.pixelHeight)"
+            if let size, size > 0 {
+                let bytes = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                lines.append("\(dimensions) · \(bytes)")
+            } else {
+                lines.append(dimensions)
+            }
+        } else if let size, size > 0 {
+            lines.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+        }
+        return lines
+    }
+
+    private static func wordLabels(for asset: AssetSnapshot?) -> [String] {
+        guard let asset else { return [] }
+        var labels: [String] = []
+        if asset.isFavorite { labels.append(localized("Favorite")) }
+        if asset.hasAdjustments { labels.append(localized("Edited")) }
+        if asset.isHidden { labels.append(localized("Hidden")) }
+        if asset.isVideo { labels.append(localized("Video")) }
+        if asset.isLive { labels.append(localized("Live")) }
+        return labels
     }
 }

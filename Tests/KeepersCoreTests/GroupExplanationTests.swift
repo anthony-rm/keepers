@@ -39,10 +39,18 @@ private struct OneClosePair: ImageComparer {
     }
 }
 
+private struct FixedExplanationSizes: AssetSizeProviding {
+    var values: [String: Int64]
+    func sizes(for identifiers: [String]) async -> [String: Int64] {
+        values.filter { identifiers.contains($0.key) }
+    }
+}
+
 @MainActor
 private func makeExplanationFlow(
     assets: [AssetSnapshot],
-    comparer: ImageComparer = NoImageComparer()
+    comparer: ImageComparer = NoImageComparer(),
+    sizes: AssetSizeProviding? = nil
 ) -> KeepersFlow {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("keepers-explanation-\(UUID().uuidString)", isDirectory: true)
@@ -53,6 +61,7 @@ private func makeExplanationFlow(
         access: ExplanationAccess(), tokens: ExplanationTokens(), loader: loader,
         store: store, comparer: comparer,
         historyLog: log,
+        estimateSizeProvider: sizes,
         committerFactory: { loader, sensitivity in
             Committer(loader: loader, log: log, sensitivity: sensitivity)
         }
@@ -154,6 +163,25 @@ struct GroupExplanationTests {
 
         flow.certainOnly = false
         #expect(flow.visibleGroups.count == 2)
+    }
+
+    @MainActor
+    @Test func inspectorLoadsSizesOnlyForItsOwnGroupAndClearsOnClose() async {
+        let assets = [photo("a-a", at: 0), photo("a-b", at: 3),
+                      photo("b-a", at: 1000), photo("b-b", at: 1003)]
+        let sizes = FixedExplanationSizes(values: [
+            "a-a": 1_200_000, "a-b": 2_400_000, "b-a": 9_900_000,
+        ])
+        let flow = makeExplanationFlow(assets: assets, sizes: sizes)
+        await flow.requestAccessThenScan()
+        let group = flow.visibleGroups.first {
+            $0.assetIdentifiers.contains("a-a")
+        }!
+        flow.openInspector(for: group)
+        await flow.loadInspectorSizes()
+        #expect(flow.inspectedSizes == ["a-a": 1_200_000, "a-b": 2_400_000])
+        flow.closeInspector()
+        #expect(flow.inspectedSizes.isEmpty)
     }
 
     @MainActor

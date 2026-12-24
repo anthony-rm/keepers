@@ -322,3 +322,7 @@
 "Nothing moves until you press Move. Photos makes the change, not Keepers." = "移動を押すまで何も移動されません。変更を行うのは写真アプリで、Keepers ではありません。";
 "Keep only the shown photo and unmark the rest of its group" = "表示中の写真だけを残し、グループ内のほかの写真のマークを外す";
 "Keep only this photo" = "この写真だけを残す";
+"Keeping" = "残す";
+"Click to keep this photo" = "クリックしてこの写真を残す";
+"Click to mark this photo for deletion" = "クリックしてこの写真を削除対象にする";
+"Toggles whether this photo moves to Recently Deleted" = "この写真を「最近削除した項目」へ移動するかを切り替えます";

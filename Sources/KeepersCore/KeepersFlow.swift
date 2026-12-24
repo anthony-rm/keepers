@@ -228,6 +228,8 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var selectedAlbumID: String?
     /// What the Why This Group inspector is showing, keyed on stable groupKey.
     @Published public private(set) var inspectedGroupKey: String?
+    /// Sizes read on demand for the inspected group only; never the stream.
+    @Published public private(set) var inspectedSizes: [String: Int64] = [:]
     /// Narrow the stream to high-confidence groups; never changes grouping.
     @Published public var certainOnly = false
     /// Narrow the stream to groups that contain a burst cluster.
@@ -1302,11 +1304,27 @@ public final class KeepersFlow: ObservableObject {
     public func openInspector(for group: Group) {
         guard phase == .review, !isCommitting else { return }
         guard groups.contains(where: { $0.groupKey == group.groupKey }) else { return }
+        inspectedSizes = [:]
         inspectedGroupKey = group.groupKey
     }
 
     public func closeInspector() {
         inspectedGroupKey = nil
+        inspectedSizes = [:]
+    }
+
+    /// Fill the inspector's metadata with reported sizes for its members. A
+    /// late answer after the inspector moved on is dropped.
+    public func loadInspectorSizes() async {
+        guard let group = inspectedGroup, let provider = estimateSizeProvider else {
+            inspectedSizes = [:]
+            return
+        }
+        let key = group.groupKey
+        let identifiers = group.assetIdentifiers
+        let sizes = await provider.sizes(for: identifiers)
+        guard inspectedGroupKey == key else { return }
+        inspectedSizes = sizes.filter { identifiers.contains($0.key) }
     }
 
     /// The "Refresh Scan" menu action: a genuine re-enumeration, not the
@@ -2532,6 +2550,7 @@ public final class KeepersFlow: ObservableObject {
         historyPresented = false
         statsPresented = false
         inspectedGroupKey = nil
+        inspectedSizes = [:]
         potentialSavings = .empty
         isEstimatingSavings = false
         parametersPresented = false

@@ -322,3 +322,7 @@
 "Nothing moves until you press Move. Photos makes the change, not Keepers." = "Nichts wird verschoben, bis du auf Verschieben drückst. Photos nimmt die Änderung vor, nicht Keepers.";
 "Keep only the shown photo and unmark the rest of its group" = "Nur das angezeigte Foto behalten und die Markierungen der übrigen Gruppe aufheben";
 "Keep only this photo" = "Nur dieses Foto behalten";
+"Keeping" = "Behalten";
+"Click to keep this photo" = "Klicken, um dieses Foto zu behalten";
+"Click to mark this photo for deletion" = "Klicken, um dieses Foto zum Löschen zu markieren";
+"Toggles whether this photo moves to Recently Deleted" = "Legt fest, ob dieses Foto nach Zuletzt gelöscht verschoben wird";
