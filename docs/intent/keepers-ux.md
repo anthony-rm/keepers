@@ -105,7 +105,11 @@ PhotoKit resources before it moves). The panel is reachable only from the
 menu; the review bar, tiles and preview still show no counts, totals
 or byte figures (the preview keeps only the sanctioned "N of M" position).
 Photos without a reported size count toward the photo total
-and are left out of the space estimate, and the panel says so.
+and are left out of the space estimate, and the panel says so. The panel
+also estimates, roughly, the storage that keeping one photo per group of the
+current scan would free — a conservative floor from the sizes Photos reported,
+with unmeasured photos left out and noted, and the largest measured member of
+each group assumed kept. The estimate writes nothing to the library.
 
 ## Out of scope
 

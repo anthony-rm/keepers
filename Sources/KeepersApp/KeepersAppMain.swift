@@ -1295,6 +1295,7 @@ struct KeepersDesktopApp: App {
                 cache: nil,
                 historyLog: log,
                 albumLister: adapter,
+                estimateSizeProvider: DemoAssetSizes(),
                 committerFactory: { loader, sensitivity in
                     Committer(loader: loader, log: log, sensitivity: sensitivity,
                               sizeProvider: DemoAssetSizes())
@@ -1327,6 +1328,7 @@ struct KeepersDesktopApp: App {
                 preferredAlbumID: UIPreferences.albumID,
                 preferredGroupOrder: UIPreferences.groupOrder,
                 preferredBurstsOnly: UIPreferences.burstsOnly,
+                estimateSizeProvider: PhotoKitEstimateSizes(),
                 committerFactory: { loader, sensitivity in
                     Committer(loader: loader, log: DeletionLog.defaultLog(),
                               sensitivity: sensitivity, sizeProvider: PhotoKitAssetSizes())

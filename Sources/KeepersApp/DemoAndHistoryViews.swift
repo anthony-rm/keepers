@@ -328,7 +328,8 @@ struct HistoryView: View {
 }
 
 /// File > Progress…: total photos moved and the space they took, summed from
-/// the append-only deletion log.
+/// the append-only deletion log, plus a rough estimate of what keeping one
+/// photo per group would save from the current groups.
 struct StatsView: View {
     @ObservedObject var model: KeepersFlow
     let onClose: () -> Void
@@ -345,16 +346,39 @@ struct StatsView: View {
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .nativeGlassCard(cornerRadius: 16)
-                Text(footnote)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Nothing moved yet.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 12)
+            }
+            if !model.groups.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("If you kept one photo per group")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if model.isEstimatingSavings {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(minHeight: 43, alignment: .leading)
+                    } else {
+                        Text(savingsText)
+                            .font(.system(size: 36, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .nativeNumericTextTransition()
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .nativeGlassCard(cornerRadius: 16)
+                .accessibilityElement(children: .combine)
+            }
+            if !footnote.isEmpty {
+                Text(footnote)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -367,6 +391,7 @@ struct StatsView: View {
         .frame(minWidth: 480)
         .accessibilityElement(children: .contain)
         .onAppear { model.loadStats() }
+        .task { await model.loadPotentialSavings() }
     }
 
     private var freedText: String {
@@ -374,12 +399,27 @@ struct StatsView: View {
         return ByteCountFormatter.string(fromByteCount: model.stats.bytesFreed, countStyle: .file)
     }
 
+    private var savingsText: String {
+        guard model.potentialSavings.hasEstimate else { return "—" }
+        let bytes = ByteCountFormatter.string(
+            fromByteCount: model.potentialSavings.bytesSavable, countStyle: .file
+        )
+        return localized("~ %@", bytes)
+    }
+
     private var footnote: String {
-        let recovery = localized("Photos moved here are in Recently Deleted in Photos for 30 days.")
-        guard model.stats.hasSizeData, model.stats.sizedPhotos < model.stats.photosMoved else {
-            return recovery
+        var parts: [String] = []
+        if model.stats.hasMovedPhotos {
+            parts.append(localized("Photos moved here are in Recently Deleted in Photos for 30 days."))
+            if model.stats.hasSizeData, model.stats.sizedPhotos < model.stats.photosMoved {
+                parts.append(localized("Space is estimated."))
+            }
         }
-        return recovery + " " + localized("Space is estimated.")
+        if !model.groups.isEmpty, model.potentialSavings.measuredPhotos > 0,
+           model.potentialSavings.unmeasuredPhotos > 0 {
+            parts.append(localized("Space is estimated from the photos Photos could measure."))
+        }
+        return parts.joined(separator: " ")
     }
 
     private func stat(_ label: String, _ value: String, size: CGFloat) -> some View {

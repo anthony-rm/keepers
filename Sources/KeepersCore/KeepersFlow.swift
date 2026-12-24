@@ -294,6 +294,9 @@ public final class KeepersFlow: ObservableObject {
     /// Running totals across the deletion log, shown by the progress sheet.
     @Published public private(set) var stats: DeletionStats = .empty
     @Published public var statsPresented = false
+    /// Rough "keep one photo per group" space estimate for the progress sheet.
+    @Published public private(set) var potentialSavings: PotentialSavings = .empty
+    @Published public private(set) var isEstimatingSavings = false
 
     /// Bumped at stable ordering moments so the view can animate group moves
     /// (sinking reviewed cards, shuffle, pass merge).
@@ -412,6 +415,9 @@ public final class KeepersFlow: ObservableObject {
     private let committerFactory: (LibraryLoader, String) -> Committer
     private let libraryOpener: ExternalLibraryOpening
     private let historyLog: DeletionLog
+    /// Size seam for the progress sheet's potential-savings estimate. Read-only
+    /// like every other library interaction; nil keeps the card at "—".
+    private let estimateSizeProvider: AssetSizeProviding?
     /// Album scoping seam; nil means the album picker never appears.
     private let albumLister: AlbumListing?
     /// The order a fresh scan lands in. Starts as the persisted preference and
@@ -492,6 +498,7 @@ public final class KeepersFlow: ObservableObject {
         preferredAlbumID: String? = nil,
         preferredGroupOrder: GroupOrderMode = .newest,
         preferredBurstsOnly: Bool = false,
+        estimateSizeProvider: AssetSizeProviding? = nil,
         committerFactory: @escaping (LibraryLoader, String) -> Committer = {
             Committer(loader: $0, log: DeletionLog.defaultLog(), sensitivity: $1)
         }
@@ -507,6 +514,7 @@ public final class KeepersFlow: ObservableObject {
         self.libraryOpener = libraryOpener
         self.albumLister = albumLister
         self.preferredGroupOrder = preferredGroupOrder
+        self.estimateSizeProvider = estimateSizeProvider
         self.historyLog = historyLog ?? DeletionLog(
             fileURL: store.fileURL.deletingLastPathComponent()
                 .appendingPathComponent("DeletionLog.json")
@@ -2342,6 +2350,28 @@ public final class KeepersFlow: ObservableObject {
         statsPresented = false
     }
 
+    /// Ask the injected size provider for the scanned groups' footprints and
+    /// publish the rough "keep one per group" savings. Never writes to the
+    /// library; a changed grouping while the provider works drops the result
+    /// rather than attributing stale numbers to the new stream.
+    public func loadPotentialSavings() async {
+        let snapshotGroups = groups
+        guard !snapshotGroups.isEmpty, let provider = estimateSizeProvider else {
+            potentialSavings = .empty
+            isEstimatingSavings = false
+            return
+        }
+        isEstimatingSavings = true
+        defer { isEstimatingSavings = false }
+        let identifiers = Array(Set(snapshotGroups.flatMap(\.assetIdentifiers))).sorted()
+        let sizes = await provider.sizes(for: identifiers)
+        guard groups.map(\.groupKey) == snapshotGroups.map(\.groupKey) else {
+            potentialSavings = .empty
+            return
+        }
+        potentialSavings = PotentialSavings(groups: snapshotGroups, sizes: sizes)
+    }
+
     // MARK: - Commit
 
     /// Delete the marked photos in place: the review stream stays mounted and
@@ -2399,6 +2429,7 @@ public final class KeepersFlow: ObservableObject {
                 g.assetIdentifiers = survivors
                 return g
             }
+            potentialSavings = .empty
             loadedAssets = loadedAssets?.filter { !moved.contains($0.localIdentifier) }
             // Our own Photos change is expected: capture the post-commit
             // token so the session stays fresh and swallow the observer echo.
@@ -2466,6 +2497,8 @@ public final class KeepersFlow: ObservableObject {
         libraryOpenError = nil
         historyPresented = false
         statsPresented = false
+        potentialSavings = .empty
+        isEstimatingSavings = false
         parametersPresented = false
         resetLayoutTracking()
         scanGeneration += 1
