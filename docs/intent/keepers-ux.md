@@ -111,6 +111,34 @@ current scan would free — a conservative floor from the sizes Photos reported,
 with unmeasured photos left out and noted, and the largest measured member of
 each group assumed kept. The estimate writes nothing to the library.
 
+## 2026-12-25 amendment — review inspectors, move wording, Leave Alone
+
+The default review surface does not change: photos, the quiet “N of M”
+position, and word-only controls. Four explicit, user-opened surfaces carry
+detail that invariant 6 otherwise keeps out of the stream:
+
+- **Why This Group / Compare inspector.** A group card’s Why button opens one
+  sheet with the plain-words explanation (kind, confidence word, signals, and
+  any Favorite / Edited / Hidden / Video members) and every member side by
+  side with capture date, dimensions, reported size and protection words.
+  Clicking a card toggles its mark. Nothing is shown inline on the stream.
+- **Before You Move.** A read-only sheet reachable from the File menu and from
+  a review-bar button shown while any deletion mark exists. It reports groups
+  affected, photos moving, photos staying, protected photos left in place,
+  blocked marks, and the space the marked photos occupy when sizes are
+  reported. It has no commit button; the commit button stays the only action
+  and there is still no confirmation modal.
+- **Parameters filters.** “Certain matches only” narrows the stream to
+  high-confidence groups. “Leave Alone” adds user protections: photos in any
+  album or named albums, and quiet date ranges. Groups containing a protected
+  photo are hidden from review and excluded from savings; a matching mark is
+  blocked at commit and re-checked live. No protection ranks a keeper and no
+  protection is overridable per photo.
+- **Move wording.** The commit button says “Move N photos”; the tooltip,
+  shortcut help and How Keepers Works say that Photos moves them to Recently
+  Deleted, recoverable for 30 days. “Delete” is reserved for describing what
+  Photos does after the user empties Recently Deleted.
+
 ## Out of scope
 
 - No separate confirmation modal (except the one destructive housekeeping
