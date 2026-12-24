@@ -26,8 +26,8 @@ public struct QuietPeriod: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// User rules that take photos out of cleanup entirely. Additive to the
-/// built-in favorite / edited / hidden / video protections; no rule ranks a
-/// keeper and no rule is overridable per photo.
+/// built-in favorite / edited / hidden protections; no rule ranks a keeper and
+/// no rule is overridable per photo.
 public struct ReviewProtections: Codable, Hashable, Sendable {
     public var protectPhotosInAnyAlbum: Bool
     public var protectedAlbumIDs: [String]

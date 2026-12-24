@@ -137,18 +137,6 @@ struct KeepersFlowTests {
         #expect(flow.currentPlan().ok)
     }
 
-    @Test func videoNeedsTheVideoOverrideNotProtect() async {
-        let video = photo("vid", at: 0) { $0.isVideo = true }
-        let (flow, _, _) = makeFlow(assets: [video, photo("b", at: 3)])
-        await flow.requestAccessThenScan()
-        flow.handleTileTap("vid")
-        #expect(!flow.isMarked("vid"))
-        flow.handleTileTap("vid")
-        #expect(flow.hasOverride("vid", .video))
-        #expect(!flow.hasOverride("vid", .protect))
-        #expect(flow.currentPlan().ok)
-    }
-
     @Test func unprotectedPhotoNeedsNoOverride() async {
         let (flow, _, _) = makeFlow(assets: pair(id: "x", at: 0))
         await flow.requestAccessThenScan()

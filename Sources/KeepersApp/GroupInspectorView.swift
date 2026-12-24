@@ -159,7 +159,6 @@ struct GroupInspectorView: View {
         if asset.isFavorite { labels.append(localized("Favorite")) }
         if asset.hasAdjustments { labels.append(localized("Edited")) }
         if asset.isHidden { labels.append(localized("Hidden")) }
-        if asset.isVideo { labels.append(localized("Video")) }
         if asset.isLive { labels.append(localized("Live")) }
         return labels
     }

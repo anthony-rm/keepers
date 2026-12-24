@@ -2,10 +2,14 @@ import Foundation
 
 /// One asset, reduced to exactly what the engine consumes.
 ///
+/// Videos are not assets Keepers knows about: the loader enumerates still
+/// photos only, so this type has no video flag and the engine cannot compare
+/// a video with a photo.
+///
 /// `isScreenshot` comes from PhotoKit's own `mediaSubtypes.photoScreenshot`
 /// flag — Apple's classification, since filenames are not exposed on macOS.
-/// There is no `fileSize`: PhotoKit exposes no byte count on macOS, and the UX
-/// contract forbids showing one anyway.
+/// There is no `fileSize`: PhotoKit exposes no byte count on macOS; sizes are
+/// read through the separate estimate seam.
 ///
 /// Every field except `localIdentifier` is optional-in-effect: PhotoKit yields
 /// an asset with no capture date, no location, or zero dimensions, and the
@@ -18,7 +22,6 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
     /// 0 when PhotoKit reports no pixels.
     public var pixelWidth: Int
     public var pixelHeight: Int
-    public var isVideo: Bool
     public var isFavorite: Bool
     public var isHidden: Bool
     public var hasAdjustments: Bool
@@ -34,7 +37,6 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
         longitude: Double? = nil,
         pixelWidth: Int = 0,
         pixelHeight: Int = 0,
-        isVideo: Bool = false,
         isFavorite: Bool = false,
         isHidden: Bool = false,
         hasAdjustments: Bool = false,
@@ -48,7 +50,6 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
         self.longitude = longitude
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
-        self.isVideo = isVideo
         self.isFavorite = isFavorite
         self.isHidden = isHidden
         self.hasAdjustments = hasAdjustments
@@ -58,8 +59,6 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
     }
 
     // -- derived, mirroring Asset's properties ------------------------------
-
-    public var isPhoto: Bool { !isVideo }
 
     public var hasGPS: Bool { latitude != nil && longitude != nil }
 

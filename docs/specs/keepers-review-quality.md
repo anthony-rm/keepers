@@ -7,7 +7,10 @@ sources, or a macOS 15 floor.
 
 ## Status
 
-Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
+Slices 1–6 landed (261 tests, 27 suites, 347 localization keys). Follow-up
+2026-12-25: videos are excluded entirely — PhotoKit fetches still photos only,
+`AssetSnapshot` has no video flag, and the review, inspector and protection
+paths no longer mention videos.
 
 ## Slice 1 — Why this group
 
@@ -19,8 +22,8 @@ Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
   `medium` → Likely match, `low` → Loose match. Reasons come from
   `GroupSignals` only: burst, same place (`gpsClose == true`), same dimensions,
   similar look (`imagesSimilar == true`), close in time for timed kinds.
-  Protected labels are the unique sorted words Favorite / Edited / Hidden /
-  Video across the members.
+  Protected labels are the unique sorted words Favorite / Edited / Hidden
+  across the members.
 - **Flow:** `inspectedGroupKey`, `openInspector(for:)`, `closeInspector()`,
   `inspectedGroup`, `inspectedExplanation`; `certainOnly` published filter
   persisted by UIPreferences, joining `hasCustomParameters` and
@@ -58,7 +61,7 @@ Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
 - **UI:** `GroupInspectorView` sheet shows the Slice 1 explanation, then every
   member as a selectable card (image, Keeping / Marked for deletion, capture
   date, dimensions, reported size when available, Favorite / Edited / Hidden /
-  Video / Live words. Clicking a card toggles its mark through `handleTileTap`.
+  Live words. Clicking a card toggles its mark through `handleTileTap`.
   Escape/Done closes.
 - **Amends invariant 6** for this sheet only; the review stream still shows no
   metadata.

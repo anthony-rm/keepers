@@ -5,7 +5,6 @@
 "%d favorites are marked" = "有 %d 张收藏照片被标记";
 "%d hidden photos are marked" = "有 %d 张已隐藏的照片被标记";
 "%d of %d" = "%d / %d";
-"%d videos are marked" = "有 %d 个视频被标记";
 "A little closer" = "稍严格";
 "A little wider" = "稍宽松";
 "Album" = "相册";
@@ -34,7 +33,6 @@
 "Done." = "完成。";
 "Edited" = "已编辑";
 "Favorite" = "收藏";
-"Favorites, edited, hidden photos and videos need a second deliberate tap to allow deletion." = "收藏、已编辑、已隐藏的照片和视频需要再次明确点按才能允许删除。";
 "Finding similar photos" = "正在查找相似照片";
 "Finish" = "完成";
 "Finish Group" = "完成分组";
@@ -175,7 +173,6 @@
 "Unfinish Group" = "重新打开分组";
 "Unfinished only" = "仅未完成";
 "Unlink" = "取消联动";
-"Video" = "视频";
 "Whole Group" = "整个分组";
 "You can grant access in System Settings." = "你可以在“系统设置”中授予访问权限。";
 "Your library changed" = "你的图库已更改";
@@ -188,7 +185,6 @@
 "a hidden photo is marked" = "有已隐藏的照片被标记";
 "a marked photo is no longer in a group" = "有已标记的照片已不在任何分组中";
 "a marked photo is no longer in the library" = "有已标记的照片已不在图库中";
-"a video is marked" = "有视频被标记";
 "an edited photo is marked" = "有已编辑的照片被标记";
 "an unrecognized setting was restored" = "恢复了一个无法识别的设置";
 "could not be checked" = "无法检查";
@@ -279,7 +275,7 @@
 "About %d minutes left" = "还剩约 %d 分钟";
 "Tap a photo to mark it for deletion." = "点按照片即可标记为删除。";
 "Marked photos go to Recently Deleted in Photos for 30 days." = "已标记的照片会在“照片”的“最近删除”中保留 30 天。";
-"Favorites, edited, hidden photos and videos need a second tap." = "收藏、已编辑、隐藏的照片和视频需要再次点按。";
+"Favorites, edited and hidden photos need a second tap." = "收藏、已编辑和隐藏的照片需要再次点按。";
 "Nothing is deleted until you press Delete. Photos makes the change, not Keepers." = "按下删除之前不会删除任何照片。执行更改的是“照片”，不是 Keepers。";
 "Protected photos stayed in your library." = "受保护的照片仍保留在图库中。";
 "Progress" = "进度";

@@ -48,14 +48,16 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
 
     // MARK: - LibraryLoader
 
-    /// Every asset in the system Photos library, unordered. Hidden assets are
-    /// included: hiding is not deletion, and a hidden duplicate still needs
-    /// triage.
+    /// Every still photo in the system Photos library, unordered. Videos are
+    /// not loaded at all: Keepers never compares a video with a photo. Hidden
+    /// assets are included: hiding is not deletion, and a hidden duplicate
+    /// still needs triage.
     public func loadAll() async throws -> [AssetSnapshot] {
         let fetch = PHAsset.fetchAssets(with: Self.fetchOptions())
         var snapshots: [AssetSnapshot] = []
         snapshots.reserveCapacity(fetch.count)
         fetch.enumerateObjects { asset, _, _ in
+            guard asset.mediaType == .image else { return }
             snapshots.append(Self.snapshot(for: asset))
         }
         return snapshots
@@ -200,6 +202,11 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         options.includeHiddenAssets = true
+        // Still photos only. Every fetch (library, album counts, membership,
+        // live state, deletion) shares this options object, so a video cannot
+        // enter through any seam.
+        options.predicate = NSPredicate(format: "mediaType == %d",
+                                        PHAssetMediaType.image.rawValue)
         return options
     }
 
@@ -213,7 +220,6 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
             longitude: asset.location?.coordinate.longitude,
             pixelWidth: asset.pixelWidth,
             pixelHeight: asset.pixelHeight,
-            isVideo: asset.mediaType == .video,
             isFavorite: asset.isFavorite,
             isHidden: asset.isHidden,
             hasAdjustments: asset.hasAdjustments,

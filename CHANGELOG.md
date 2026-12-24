@@ -16,6 +16,7 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 ### Changed
 
 - The commit button and related copy say “Move N photos” instead of “Delete N photos”; Photos moves them to Recently Deleted, recoverable for 30 days.
+- Videos are excluded from Keepers entirely: PhotoKit fetches still photos only, `AssetSnapshot` has no video flag, and review, inspector and protection paths no longer mention videos. Groups that existed only because of a video disappear after the grouping-cache version bump.
 - README explains the safety flow, the new inspectors and Leave Alone in plain words.
 - New app icon: three stacked photo prints with the kept print forward and a check seal on a blue squircle tile — part of the shared Lightfast icon family with Shrinkers.
 

@@ -119,7 +119,7 @@ detail that invariant 6 otherwise keeps out of the stream:
 
 - **Why This Group / Compare inspector.** A group card’s Why button opens one
   sheet with the plain-words explanation (kind, confidence word, signals, and
-  any Favorite / Edited / Hidden / Video members) and every member side by
+  any Favorite / Edited / Hidden members) and every member side by
   side with capture date, dimensions, reported size and protection words.
   Clicking a card toggles its mark. Nothing is shown inline on the stream.
 - **Before You Move.** A read-only sheet reachable from the File menu and from

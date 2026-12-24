@@ -10,7 +10,7 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — Keepers · [Shr
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 265](https://img.shields.io/badge/tests-265%20passing-brightgreen)
+![Tests: 261](https://img.shields.io/badge/tests-261%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -25,7 +25,8 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 - **Does Keepers delete my photos?** No. Keepers asks Photos to move the marked photos to Recently Deleted; they stay recoverable for 30 days. Keepers never writes to the library on its own, and one protected or unverified marked photo stops the whole batch.
 - **What does Before You Move show?** File › Before You Move… (or the review-bar button once something is marked) is a read-only summary of the plan: photos moving, groups touched, photos staying, protected photos left in place, groups hidden by Leave Alone, and the space the marked photos occupy when Photos reports it. It never commits; the Move button stays the only action.
 - **Why are these photos grouped?** A group's Why button opens a side-by-side inspector with the match kind, confidence in words, the signals behind it, and each photo's capture date, dimensions, reported size and protection words. Clicking a card toggles its mark. Nothing is added to the review stream itself.
-- **What does Leave Alone do?** In Parameters, protect photos in user albums — either any album you created or specific ones you name — or add quiet date ranges for a hard stretch of life. Groups containing a protected photo drop out of review and the savings estimate; the same rules are re-checked live at commit. Unlike the per-photo unlock for favorites, edited, hidden and video, a Leave Alone rule cannot be overridden.
+- **Does Keepers touch my videos?** No. Videos are left out of Keepers entirely: they are never scanned, compared, or shown. Only still photos are reviewed; Live Photos stay as single still photos.
+- **What does Leave Alone do?** In Parameters, protect photos in user albums — either any album you created or specific ones you name — or add quiet date ranges for a hard stretch of life. Groups containing a protected photo drop out of review and the savings estimate; the same rules are re-checked live at commit. Unlike the per-photo unlock for favorites, edited and hidden photos, a Leave Alone rule cannot be overridden.
 - **Is “Certain matches only” safe?** It is a view filter. It narrows the stream to high-confidence groups, leaves grouping and marks untouched, and never changes the plan.
 
 ## Principles
@@ -33,7 +34,7 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 - **You decide.** Nothing is ever auto-ranked or auto-kept. Kept is the default; tapping a photo marks it for deletion.
 - **Fail-closed commit.** Before a single photo moves, Keepers re-reads every marked asset's favorite / edited / hidden state. Anything unanswered or newly protected blocks the *entire* batch. No partial deletes, ever.
 - **Photos does the deleting.** Keepers only asks `PHAssetChangeRequest.deleteAssets` to run inside Photos. Marked photos land in Recently Deleted with 30-day recovery. Keepers never writes to the photo library.
-- **Protected by default.** Favorites, edited photos, hidden photos, and videos require an explicit second unlock per photo. Group actions never unlock a protected photo on their own, and the whole batch stays fail-closed. A separate **Leave Alone** rule set can protect photos in albums or quiet date ranges; those rules are never overridable per photo.
+- **Protected by default.** Favorites, edited photos, and hidden photos require an explicit second unlock per photo. Group actions never unlock a protected photo on their own, and the whole batch stays fail-closed. A separate **Leave Alone** rule set can protect photos in albums or quiet date ranges; those rules are never overridable per photo.
 - **Private by design.** No accounts, no network code, no telemetry, no ads. Your photos never leave your Mac.
 - **Free and open source, forever.** MIT licensed. Read every line, build it yourself, fork it, send a pull request.
 
@@ -49,7 +50,8 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 **Find the near-duplicates**
 
 - Time-anchored time windows with a Strict ↔ Loose sensitivity slider; the slider also sets how alike photos must look to share a group (Closer 0.35 → Wider 0.75 Vision print distance).
-- **Likeness decides membership:** inside each time window a background Vision pass keeps only photos that resemble every other member (no bridging through half-matches, an unrelated frame between two duplicates does not break the pair). Rapid frames get a little slack, burst-linked photos always stay together, and videos, Live Photos or iCloud-only photos attach only when within a few seconds.
+- **Still photos only.** Videos are excluded at the source: Keepers never scans, compares, or shows them, so a photo is never matched against a video. Live Photos stay as single still photos.
+- **Likeness decides membership:** inside each time window a background Vision pass keeps only photos that resemble every other member (no bridging through half-matches, an unrelated frame between two duplicates does not break the pair). Rapid frames get a little slack, burst-linked photos always stay together, and Live Photos or iCloud-only photos attach only when within a few seconds.
 - Span caps keep a continuous stroll (or a long loose window) from chaining into one endless group.
 - Opt-in passes for **screenshots** and **look-alike copies** saved weeks apart, with a fast persistent aHash prefilter (hashes cached per photo and derived on a worker pool) so large libraries and sensitivity changes stay quick.
 - **Staged scanning:** time-clustered groups appear first while the deeper passes keep checking in the background.
@@ -79,6 +81,7 @@ Keepers takes the opposite stance — local, fail-closed, and under your control
 
 - **Ad-hoc signed, not notarized by Apple.** First launch needs System Settings → Privacy & Security → Open Anyway (or the `xattr` command in [Install](#install)).
 - **Apple Photos libraries only.** Keepers scans one Apple Photos library and has no folder source; [Shrinkers](https://github.com/anthony-rm/shrinkers) is the folder-friendly one.
+- **Still photos only.** Videos are left out entirely: never scanned, compared, or shown. Live Photos are reviewed as single still photos and are never hashed or measured.
 - **All-or-nothing commits.** A protected or unverified marked photo stops the whole batch instead of deleting around it — deliberate, but one unexpected favorite blocks the commit until unmarked.
 - **Not a photo editor or album manager.** It only marks photos for deletion and asks Photos to move them.
 - **macOS 13 Ventura or later.** No iPhone, iPad or Windows version.
@@ -145,7 +148,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (265 tests, 27 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, group explanations and the certain-only filter, Before You Move totals and size loading, Leave Alone protections and their live commit re-check, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (261 tests, 27 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, group explanations and the certain-only filter, Before You Move totals and size loading, Leave Alone protections and their live commit re-check, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 

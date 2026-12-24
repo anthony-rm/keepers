@@ -5,7 +5,6 @@
 "%d favorites are marked" = "お気に入りが %d 枚マークされています";
 "%d hidden photos are marked" = "非表示の写真が %d 枚マークされています";
 "%d of %d" = "%d / %d";
-"%d videos are marked" = "ビデオが %d 本マークされています";
 "A little closer" = "やや厳密に";
 "A little wider" = "やや広めに";
 "Album" = "アルバム";
@@ -34,7 +33,6 @@
 "Done." = "完了しました。";
 "Edited" = "編集済み";
 "Favorite" = "お気に入り";
-"Favorites, edited, hidden photos and videos need a second deliberate tap to allow deletion." = "お気に入り、編集済み、非表示の写真やビデオは、削除を許可するにもう一度意図的にタップする必要があります。";
 "Finding similar photos" = "似た写真を探しています";
 "Finish" = "完了";
 "Finish Group" = "グループを完了";
@@ -175,7 +173,6 @@
 "Unfinish Group" = "グループを未完了に戻す";
 "Unfinished only" = "未完了のみ";
 "Unlink" = "連動解除";
-"Video" = "ビデオ";
 "Whole Group" = "グループ全体";
 "You can grant access in System Settings." = "システム設定でアクセスを許可できます。";
 "Your library changed" = "ライブラリが変更されました";
@@ -188,7 +185,6 @@
 "a hidden photo is marked" = "非表示の写真がマークされています";
 "a marked photo is no longer in a group" = "マークされた写真がグループにありません";
 "a marked photo is no longer in the library" = "マークされた写真がライブラリにありません";
-"a video is marked" = "ビデオがマークされています";
 "an edited photo is marked" = "編集済みの写真がマークされています";
 "an unrecognized setting was restored" = "認識できない設定が復元されました";
 "could not be checked" = "確認できませんでした";
@@ -279,7 +275,7 @@
 "About %d minutes left" = "残り約 %d 分";
 "Tap a photo to mark it for deletion." = "写真をタップして削除対象にします。";
 "Marked photos go to Recently Deleted in Photos for 30 days." = "マークした写真は 30 日間、写真アプリの「最近削除した項目」に移動します。";
-"Favorites, edited, hidden photos and videos need a second tap." = "お気に入り、編集済み、非表示の写真とビデオは 2 回目のタップが必要です。";
+"Favorites, edited and hidden photos need a second tap." = "お気に入り、編集済み、非表示の写真は 2 回目のタップが必要です。";
 "Nothing is deleted until you press Delete. Photos makes the change, not Keepers." = "削除を押すまで何も削除されません。変更を行うのは写真アプリで、Keepers ではありません。";
 "Protected photos stayed in your library." = "保護された写真はライブラリに残りました。";
 "Progress" = "進捗";

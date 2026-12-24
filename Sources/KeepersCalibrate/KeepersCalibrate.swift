@@ -59,14 +59,14 @@ struct KeepersCalibrate {
         print("Grouped into \(result.groups.count) candidate groups "
               + "(\(result.groupedAssetCount) grouped assets).")
 
-        let photoIds = Set(assets.filter(\.isPhoto).map(\.localIdentifier))
+        let photoIds = Set(assets.map(\.localIdentifier))
         let assetsById = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
         // Batch-derive the prints once up front: measuring the loops below
         // pair-by-pair would fetch ~6.7k frames serially. The same prints are
         // reused by the content-pass re-runs at the end.
         let measureIds = Set(result.groups.flatMap(\.assetIdentifiers)).sorted().filter { id in
             guard let a = assetsById[id] else { return false }
-            return a.isPhoto && !a.isLive
+            return !a.isLive
         }
         comparer.prefetch(measureIds)
 
@@ -96,7 +96,7 @@ struct KeepersCalibrate {
         let editedIds = Set(assets.filter(\.hasAdjustments).map(\.localIdentifier))
         var nextGap: [String: Double] = [:]
         var prevGap: [String: Double] = [:]
-        let dated = assets.filter { $0.creationDate != nil && !$0.isVideo }
+        let dated = assets.filter { $0.creationDate != nil }
         for (a, b) in zip(dated, dated.dropFirst()) {
             let gap = b.creationDate!.timeIntervalSince(a.creationDate!)
             nextGap[a.localIdentifier] = min(nextGap[a.localIdentifier] ?? .infinity, gap)
@@ -138,7 +138,7 @@ struct KeepersCalibrate {
         for group in result.groups where group.kind == .tight || group.kind == .loose {
             let members = group.assetIdentifiers.compactMap { assetsById[$0] }
             for (a, b) in zip(members, members.dropFirst()) {
-                guard a.isPhoto, b.isPhoto, !a.isLive, !b.isLive else { continue }
+                guard !a.isLive, !b.isLive else { continue }
                 guard let d = comparer.distance(between: a.localIdentifier, and: b.localIdentifier) else {
                     failures += 1
                     continue

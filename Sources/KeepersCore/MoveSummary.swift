@@ -37,7 +37,7 @@ public struct MoveSummary: Equatable, Sendable {
         for group in groups {
             for identifier in group.assetIdentifiers where !moving.contains(identifier) {
                 guard let asset = assetsByIdentifier[identifier] else { continue }
-                if asset.isFavorite || asset.isEdited || asset.isHidden || asset.isVideo {
+                if asset.isFavorite || asset.isEdited || asset.isHidden {
                     protectedStaying += 1
                 }
             }

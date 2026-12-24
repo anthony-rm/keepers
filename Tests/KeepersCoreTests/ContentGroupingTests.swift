@@ -199,7 +199,7 @@ struct ContentGroupingTests {
     @Test func unmeasurablePhotosAttachOnlyWithinTheAttachWindow() {
         let near = [
             AssetSnapshot(localIdentifier: "v", creationDate: fixtureDate(0),
-                          pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
+                          pixelWidth: 1920, pixelHeight: 1080, isLive: true),
             photo("p", at: 2),
         ]
         let nearResult = groupAssets(near, settings: contentSettings(),
@@ -209,7 +209,7 @@ struct ContentGroupingTests {
 
         let far = [
             AssetSnapshot(localIdentifier: "v", creationDate: fixtureDate(0),
-                          pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
+                          pixelWidth: 1920, pixelHeight: 1080, isLive: true),
             photo("p", at: 4),
         ]
         let farResult = groupAssets(far, settings: contentSettings(),
@@ -237,7 +237,7 @@ struct ContentGroupingTests {
         let assets = [
             photo("a", at: 0), photo("b", at: 1),
             AssetSnapshot(localIdentifier: "v", creationDate: fixtureDate(4),
-                          pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
+                          pixelWidth: 1920, pixelHeight: 1080, isLive: true),
         ]
         let comparer = ContentTable(table: ["a|b": 0.20])
         let result = groupAssets(assets, settings: contentSettings(), comparer: comparer,
@@ -246,19 +246,17 @@ struct ContentGroupingTests {
         #expect(result.ungroupedIdentifiers == ["v"])
     }
 
-    @Test func livePhotosAndVideosAreNeverSentToTheComparer() {
+    @Test func livePhotosAreNeverSentToTheComparer() {
         let comparer = ContentRecorder()
         let assets = [
             photo("p", at: 0),
             photo("l", at: 2) { $0.isLive = true },
-            AssetSnapshot(localIdentifier: "v", creationDate: fixtureDate(4),
-                          pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
         ]
         let result = groupAssets(assets, settings: contentSettings(), comparer: comparer,
                                  measureSimilarity: false)
         #expect(comparer.seen.isEmpty)
         #expect(result.groups.map(\.assetIdentifiers) == [["p", "l"]])
-        #expect(result.ungroupedIdentifiers == ["v"])
+        #expect(result.ungroupedIdentifiers.isEmpty)
     }
 
     @Test func contentPassPrefetchesStillPhotosBeforeMeasuring() {
@@ -266,8 +264,6 @@ struct ContentGroupingTests {
         let assets = [
             photo("a", at: 0), photo("b", at: 3),
             photo("l", at: 1) { $0.isLive = true },
-            AssetSnapshot(localIdentifier: "v", creationDate: fixtureDate(2),
-                          pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
         ]
         let result = groupAssets(assets, settings: contentSettings(), comparer: events,
                                  measureSimilarity: false)

@@ -123,11 +123,11 @@ struct GroupExplanationTests {
                 imagesSimilar: true
             )),
             assetsByIdentifier: [
-                "a": AssetSnapshot(localIdentifier: "a", isVideo: true),
+                "a": AssetSnapshot(localIdentifier: "a", isFavorite: true),
                 "b": AssetSnapshot(localIdentifier: "b", isHidden: true),
             ]
         )
-        #expect(protected.protectedLabels == ["Hidden", "Video"])
+        #expect(protected.protectedLabels == ["Favorite", "Hidden"])
         #expect(protected.reasons == ["Look alike", "Taken close together"])
     }
 

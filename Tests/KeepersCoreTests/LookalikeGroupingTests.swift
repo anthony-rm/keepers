@@ -104,12 +104,10 @@ private let day = 86_400.0
     #expect(result.groups[0].kind == .lookalike)
 }
 
-@Test func lookalikePassNeverGroupsVideos() {
-    // Hard invariant 4: videos are never auto-grouped into deletion
-    // candidates by a similarity pass. Two identical videos stay ungrouped.
+@Test func lookalikePassNeverGroupsLivePhotos() {
     let assets = [
-        photo("v1", at: 0) { $0.isVideo = true },
-        photo("v2", at: 30 * day) { $0.isVideo = true },
+        photo("v1", at: 0) { $0.isLive = true },
+        photo("v2", at: 30 * day) { $0.isLive = true },
     ]
     var settings = GroupingSettings.Sensitivity.normal.settings
     settings.clusterLookalikes = true

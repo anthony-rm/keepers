@@ -5,7 +5,6 @@
 "%d favorites are marked" = "hay %d favoritas marcadas";
 "%d hidden photos are marked" = "hay %d fotos ocultas marcadas";
 "%d of %d" = "%d de %d";
-"%d videos are marked" = "hay %d vídeos marcados";
 "A little closer" = "Algo más estricto";
 "A little wider" = "Algo más amplio";
 "Album" = "Álbum";
@@ -34,7 +33,6 @@
 "Done." = "Hecho.";
 "Edited" = "Editada";
 "Favorite" = "Favorita";
-"Favorites, edited, hidden photos and videos need a second deliberate tap to allow deletion." = "Favoritas, fotos editadas u ocultas y vídeos necesitan un segundo toque deliberado para permitir el borrado.";
 "Finding similar photos" = "Buscando fotos parecidas";
 "Finish" = "Terminar";
 "Finish Group" = "Terminar grupo";
@@ -175,7 +173,6 @@
 "Unfinish Group" = "Reabrir grupo";
 "Unfinished only" = "Solo inacabados";
 "Unlink" = "Desvincular";
-"Video" = "Vídeo";
 "Whole Group" = "Grupo completo";
 "You can grant access in System Settings." = "Puedes conceder el acceso en Ajustes del Sistema.";
 "Your library changed" = "Tu fototeca ha cambiado";
@@ -188,7 +185,6 @@
 "a hidden photo is marked" = "hay una foto oculta marcada";
 "a marked photo is no longer in a group" = "una foto marcada ya no está en un grupo";
 "a marked photo is no longer in the library" = "una foto marcada ya no está en la fototeca";
-"a video is marked" = "hay un vídeo marcado";
 "an edited photo is marked" = "hay una foto editada marcada";
 "an unrecognized setting was restored" = "se restauró un ajuste no reconocido";
 "could not be checked" = "no se pudieron comprobar";
@@ -279,7 +275,7 @@
 "About %d minutes left" = "Quedan unos %d minutos";
 "Tap a photo to mark it for deletion." = "Toca una foto para marcarla para borrar.";
 "Marked photos go to Recently Deleted in Photos for 30 days." = "Las fotos marcadas van a Eliminados recientemente en Fotos durante 30 días.";
-"Favorites, edited, hidden photos and videos need a second tap." = "Favoritos, fotos editadas, ocultas y vídeos necesitan un segundo toque.";
+"Favorites, edited and hidden photos need a second tap." = "Favoritos, fotos editadas y ocultas necesitan un segundo toque.";
 "Nothing is deleted until you press Delete. Photos makes the change, not Keepers." = "No se borra nada hasta que pulses Borrar. Fotos hace el cambio, no Keepers.";
 "Protected photos stayed in your library." = "Las fotos protegidas se quedaron en tu fototeca.";
 "Progress" = "Progreso";

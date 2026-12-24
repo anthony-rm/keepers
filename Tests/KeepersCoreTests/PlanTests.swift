@@ -172,22 +172,6 @@ func deletingAnEditedOrHiddenAssetWithoutAnOverrideIsBlocked(flag: String, code:
     #expect(plan.items["x"]?.action == .keep)
 }
 
-@Test func deletingAVideoWithoutAnOverrideIsBlocked() {
-    let vid = AssetSnapshot(localIdentifier: "vid", creationDate: fixtureBase, isVideo: true)
-    let p = photo("p", at: 2)
-    let byId = ["vid": vid, "p": p]
-    let blocked = buildPlan(groups: [planGroup(["vid", "p"])], assetsByIdentifier: byId,
-                            selections: ["vid": .delete, "p": .keep])
-    #expect(blocked.violationsByCode == [.deleteVideo])
-    #expect(blocked.items["vid"]?.action == .keep)
-
-    let allowed = buildPlan(groups: [planGroup(["vid", "p"])], assetsByIdentifier: byId,
-                            selections: ["vid": .delete, "p": .keep],
-                            overrides: ["vid": [.video]])
-    #expect(allowed.ok)
-    #expect(allowed.deleteIdentifiers == ["vid"])
-}
-
 @Test func unknownIdentifierIsRejected() {
     let scene = Scene()
     let plan = buildPlan(groups: scene.groups, assetsByIdentifier: scene.assets,

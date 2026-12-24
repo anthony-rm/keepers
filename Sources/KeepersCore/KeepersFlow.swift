@@ -490,7 +490,7 @@ public final class KeepersFlow: ObservableObject {
 
     /// Bump when the grouping algorithm or engine changes so persisted
     /// grouping results are discarded.
-    public static let groupingEngineVersion = "2026-12-21.1"
+    public static let groupingEngineVersion = "2026-12-25.1"
 
     public init(
         access: LibraryAccess,
@@ -1625,9 +1625,9 @@ public final class KeepersFlow: ObservableObject {
                 case .deleteHidden: parts.append(count == 1
                     ? localized("a hidden photo is marked")
                     : localized("%d hidden photos are marked", count))
-                case .deleteVideo: parts.append(count == 1
-                    ? localized("a video is marked")
-                    : localized("%d videos are marked", count))
+                // Legacy of the video era: no video is ever loaded, so this
+                // code can no longer be emitted; kept for an exhaustive switch.
+                case .deleteVideo: break
                 case .deleteProtectedByRule: parts.append(count == 1
                     ? localized("a marked photo is protected by your rules")
                     : localized("%d marked photos are protected by your rules", count))
@@ -1796,8 +1796,8 @@ public final class KeepersFlow: ObservableObject {
     /// Tap a photo → mark for deletion. Tap again → unmark. Kept is the
     /// default (the intent doc's "kept is unmarked").
     ///
-    /// A protected photo (favorite / edited / hidden / video) never unlocks on
-    /// the first tap: that tap explains the protection (the tile shows
+    /// A protected photo (favorite / edited / hidden) never unlocks on the
+    /// first tap: that tap explains the protection (the tile shows
     /// "Allow deletion") and only a second deliberate tap installs the
     /// explicit override together with the mark.
     public func toggleMark(_ identifier: String) {
@@ -1875,7 +1875,6 @@ public final class KeepersFlow: ObservableObject {
     }
 
     private func protectionWord(for asset: AssetSnapshot) -> String {
-        if asset.isVideo { return "Video" }
         if asset.isFavorite { return "Favorite" }
         if asset.hasAdjustments { return "Edited" }
         if asset.isHidden { return "Hidden" }
@@ -1885,7 +1884,6 @@ public final class KeepersFlow: ObservableObject {
     /// Which override unlocks this asset, in the plan's precedence order.
     private func protectionOverride(for asset: AssetSnapshot) -> OverrideCode? {
         if asset.isFavorite || asset.hasAdjustments || asset.isHidden { return .protect }
-        if asset.isVideo { return .video }
         return nil
     }
 
@@ -1905,8 +1903,8 @@ public final class KeepersFlow: ObservableObject {
 
     /// "Keep Only This": the named photo stays kept; every sibling in its
     /// group is marked for deletion. Protected siblings (favorite / edited /
-    /// hidden / video) without an existing explicit unlock are left unmarked —
-    /// a group action is not a per-photo unlock.
+    /// hidden) without an existing explicit unlock are left unmarked — a group
+    /// action is not a per-photo unlock.
     public func deleteOthers(keeping identifier: String) {
         guard let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) })
         else { return }

@@ -1159,7 +1159,6 @@ struct PhotoTileView: View {
         if asset.isFavorite { return "Favorite" }
         if asset.hasAdjustments { return "Edited" }
         if asset.isHidden { return "Hidden" }
-        if asset.isVideo { return "Video" }
         return nil
     }
 }

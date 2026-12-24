@@ -62,19 +62,16 @@ public func explainGroup(
     var hasFavorite = false
     var hasEdited = false
     var hasHidden = false
-    var hasVideo = false
     for identifier in group.assetIdentifiers {
         guard let asset = assetsByIdentifier[identifier] else { continue }
         hasFavorite = hasFavorite || asset.isFavorite
         hasEdited = hasEdited || asset.isEdited
         hasHidden = hasHidden || asset.isHidden
-        hasVideo = hasVideo || asset.isVideo
     }
     var protected: [String] = []
     if hasFavorite { protected.append(localized("Favorite")) }
     if hasEdited { protected.append(localized("Edited")) }
     if hasHidden { protected.append(localized("Hidden")) }
-    if hasVideo { protected.append(localized("Video")) }
 
     return GroupExplanation(title: title, confidenceLabel: confidence,
                             reasons: reasons, protectedLabels: protected)

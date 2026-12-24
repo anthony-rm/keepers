@@ -5,7 +5,6 @@
 "%d favorites are marked" = "%d Favoriten sind markiert";
 "%d hidden photos are marked" = "%d ausgeblendete Fotos sind markiert";
 "%d of %d" = "%d von %d";
-"%d videos are marked" = "%d Videos sind markiert";
 "A little closer" = "Etwas genauer";
 "A little wider" = "Etwas weiter";
 "Album" = "Album";
@@ -34,7 +33,6 @@
 "Done." = "Fertig.";
 "Edited" = "Bearbeitet";
 "Favorite" = "Favorit";
-"Favorites, edited, hidden photos and videos need a second deliberate tap to allow deletion." = "Favoriten, bearbeitete oder ausgeblendete Fotos und Videos brauchen ein zweites bewusstes Tippen, um das Löschen zu erlauben.";
 "Finding similar photos" = "Ähnliche Fotos werden gesucht";
 "Finish" = "Fertig";
 "Finish Group" = "Gruppe abschließen";
@@ -175,7 +173,6 @@
 "Unfinish Group" = "Gruppe wieder öffnen";
 "Unfinished only" = "Nur unfertige";
 "Unlink" = "Entkoppeln";
-"Video" = "Video";
 "Whole Group" = "Ganze Gruppe";
 "You can grant access in System Settings." = "Du kannst den Zugriff in den Systemeinstellungen erlauben.";
 "Your library changed" = "Deine Mediathek hat sich geändert";
@@ -188,7 +185,6 @@
 "a hidden photo is marked" = "ein ausgeblendetes Foto ist markiert";
 "a marked photo is no longer in a group" = "ein markiertes Foto ist nicht mehr in einer Gruppe";
 "a marked photo is no longer in the library" = "ein markiertes Foto ist nicht mehr in der Mediathek";
-"a video is marked" = "ein Video ist markiert";
 "an edited photo is marked" = "ein bearbeitetes Foto ist markiert";
 "an unrecognized setting was restored" = "eine unbekannte Einstellung wurde wiederhergestellt";
 "could not be checked" = "konnten nicht geprüft werden";
@@ -279,7 +275,7 @@
 "About %d minutes left" = "Noch etwa %d Minuten";
 "Tap a photo to mark it for deletion." = "Tippe auf ein Foto, um es zum Löschen zu markieren.";
 "Marked photos go to Recently Deleted in Photos for 30 days." = "Markierte Fotos wandern für 30 Tage in „Zuletzt gelöscht“ in Fotos.";
-"Favorites, edited, hidden photos and videos need a second tap." = "Favoriten, bearbeitete und ausgeblendete Fotos sowie Videos brauchen einen zweiten Tipp.";
+"Favorites, edited and hidden photos need a second tap." = "Favoriten, bearbeitete und ausgeblendete Fotos brauchen einen zweiten Tipp.";
 "Nothing is deleted until you press Delete. Photos makes the change, not Keepers." = "Gelöscht wird erst, wenn du auf Löschen drückst. Photos nimmt die Änderung vor, nicht Keepers.";
 "Protected photos stayed in your library." = "Geschützte Fotos sind in deiner Mediathek geblieben.";
 "Progress" = "Fortschritt";

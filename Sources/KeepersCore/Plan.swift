@@ -7,7 +7,6 @@ import Foundation
 /// state. Protection rules:
 ///
 /// * a favorite / hidden / edited asset needs an explicit `.protect` override;
-/// * a video needs an explicit `.video` override;
 /// * every identifier must exist and belong to a reviewed group;
 /// * at least one asset must survive the whole plan (the library-level rule —
 ///   about nuking the entire library, not about any one group).
@@ -24,6 +23,10 @@ public enum PlanAction: String, Hashable, Sendable, Codable {
 
 public enum OverrideCode: String, Hashable, Sendable, CaseIterable, Codable {
     case protect
+    /// Legacy of the video era. Videos are no longer loaded or compared, so
+    /// nothing needs or produces this override; it stays in the enum only so
+    /// old session files decode as a recognized override instead of a parse
+    /// failure. Nothing acts on it.
     case video
     /// Legacy of the removed full-group rule (2026-11-16). Kept so old
     /// session files decode as a recognized override instead of a parse
@@ -41,6 +44,9 @@ public enum ViolationCode: String, Hashable, Sendable {
     case deleteFavorite = "delete_favorite"
     case deleteEdited = "delete_edited"
     case deleteHidden = "delete_hidden"
+    /// Legacy of the video era: buildPlan no longer emits it because videos
+    /// are never loaded. Kept so old deletion-log entries decode and the
+    /// exhaustive switches stay stable.
     case deleteVideo = "delete_video"
     /// A Leave Alone rule (album or quiet date range) protects this asset.
     /// Never overridable per photo.
@@ -236,13 +242,6 @@ public func buildPlan(
                 violations.append(Violation(
                     code: .deleteHidden,
                     message: "\(identifier) is hidden; an explicit override is required",
-                    identifier: identifier, groupId: groupId
-                ))
-                action = .keep
-            } else if asset.isVideo && !codes.contains(.video) {
-                violations.append(Violation(
-                    code: .deleteVideo,
-                    message: "\(identifier) is a video; deleting it requires an explicit override",
                     identifier: identifier, groupId: groupId
                 ))
                 action = .keep

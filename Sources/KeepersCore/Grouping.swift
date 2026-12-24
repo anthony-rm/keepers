@@ -29,10 +29,10 @@ public struct GroupingSettings: Hashable, Sendable, Codable {
     public var rapidBurstSeconds: Double
     /// Added to `featurePrintMaxDistance` for a pair inside `rapidBurstSeconds`.
     public var rapidBurstLikenessMargin: Float
-    /// A photo the comparer cannot measure (video, Live Photo, iCloud-only
-    /// print unavailable) joins a group only when it is within this many
-    /// seconds of every member it would join — or shares a burst identifier.
-    /// Beyond it, time alone is not evidence enough to put it in a pile.
+    /// A photo the comparer cannot measure (Live Photo, iCloud-only print
+    /// unavailable) joins a group only when it is within this many seconds of
+    /// every member it would join — or shares a burst identifier. Beyond it,
+    /// time alone is not evidence enough to put it in a pile.
     public var unmeasuredAttachSeconds: Double
     /// Run the time-free screenshot pass (see `screenshotGroups`).
     ///
@@ -507,9 +507,8 @@ public func groupAssetsTimePasses(
 /// ids a one-shot `groupAssets` run assigns, so the two compositions are
 /// identical.
 ///
-/// Live Photos are never hashed or printed — a Live Photo is one decision
-/// unit in the time passes, but hashing its still would double-measure a
-/// video-bearing asset the protection rules keep separate.
+/// Live Photos are one decision unit in the time passes, but hashing the still
+/// would double-measure a Live Photo the hashing passes deliberately skip.
 public func groupAssetsAddTimeFreePasses(
     _ timeResult: GroupingResult,
     assets: [AssetSnapshot],
@@ -542,8 +541,7 @@ public func groupAssetsAddTimeFreePasses(
     var claimed = inTime
     if settings.clusterScreenshots {
         let screenshotLeftovers = items.filter {
-            $0.isScreenshot && !$0.isVideo && !$0.isLive
-                && !inTime.contains($0.localIdentifier)
+            $0.isScreenshot && !$0.isLive && !inTime.contains($0.localIdentifier)
         }
         for cluster in screenshotClusters(screenshotLeftovers, settings: settings,
                                           comparer: comparer, isCancelled: isCancelled) {
@@ -562,7 +560,7 @@ public func groupAssetsAddTimeFreePasses(
     // behind the cheap prefilter that makes whole-library scale affordable.
     if settings.clusterLookalikes {
         let lookalikeLeftovers = items.filter {
-            !$0.isVideo && !$0.isLive && !claimed.contains($0.localIdentifier)
+            !$0.isLive && !claimed.contains($0.localIdentifier)
         }
         for cluster in lookalikeClusters(lookalikeLeftovers, settings: settings,
                                          comparer: comparer, prefilter: prefilter,
@@ -628,17 +626,17 @@ private func clusters(_ items: [AssetSnapshot], windowSeconds: Double,
 /// The clock still decides *where* to look — no photo is ever compared with a
 /// photo outside its time window — but likeness now decides membership:
 ///
-///  - Two measurable still photos (not Live Photos, not videos, print
-///    available) belong together when their print distance is at or below
+///  - Two measurable still photos (not Live Photos, print available) belong
+///    together when their print distance is at or below
 ///    `featurePrintMaxDistance` — the same number the Strict↔Loose slider
 ///    sets, so the slider controls how alike photos must look. A pair within
 ///    `rapidBurstSeconds` gets `rapidBurstLikenessMargin` of slack so a real
 ///    burst survives its own frame-to-frame drift; a shared burst identifier
 ///    is one decision unit and always stays together.
-///  - A photo with no usable measurement (video, Live Photo, iCloud-only
-///    print) joins a group only when it is within `unmeasuredAttachSeconds`
-///    of every member it joins — or shares a burst identifier. Time alone is
-///    not evidence enough to pile it with something it might not resemble.
+///  - A photo with no usable measurement (Live Photo, iCloud-only print)
+///    joins a group only when it is within `unmeasuredAttachSeconds` of every
+///    member it joins — or shares a burst identifier. Time alone is not
+///    evidence enough to pile it with something it might not resemble.
 ///
 /// Assignment is greedy in time order and requires the new photo to fit
 /// *every* member of a candidate group (complete linkage, not union-find):
@@ -663,14 +661,14 @@ public func groupAssetsResolveTimeGroupsByContent(
 
     let assetsById = Dictionary(uniqueKeysWithValues: assets.map { ($0.localIdentifier, $0) })
 
-    // Warm the comparer for every still photo in the candidates in one batch:
-    // print derivation waits mostly on PhotoKit image delivery, and doing it
-    // pair-by-pair inside the clustering loops leaves the cores idle.
+    // Warm the comparer for every measurable still in the candidates in one
+    // batch: print derivation waits mostly on PhotoKit image delivery, and
+    // doing it pair-by-pair inside the clustering loops leaves the cores idle.
     var seenForPrefetch = Set<String>()
     var prefetchIds: [String] = []
     for group in timeResult.groups where group.kind == .tight || group.kind == .loose {
         for identifier in group.assetIdentifiers {
-            guard let asset = assetsById[identifier], asset.isPhoto, !asset.isLive,
+            guard let asset = assetsById[identifier], !asset.isLive,
                   seenForPrefetch.insert(identifier).inserted else { continue }
             prefetchIds.append(identifier)
         }
@@ -786,8 +784,8 @@ private func contentGroups(
 /// A shared burst identifier is unconditional (one burst, one decision unit).
 /// Otherwise a pair of measurable still photos links when its print distance
 /// clears the slider's threshold — with `rapidBurstLikenessMargin` of slack
-/// inside `rapidBurstSeconds`. A pair the comparer cannot measure (video,
-/// Live Photo, missing print) links only when the two captures are within
+/// inside `rapidBurstSeconds`. A pair the comparer cannot measure (Live Photo,
+/// missing print) links only when the two captures are within
 /// `unmeasuredAttachSeconds`: time alone stops being evidence quickly.
 private func pairLinks(_ a: AssetSnapshot, _ b: AssetSnapshot,
                        settings: GroupingSettings,
@@ -796,7 +794,7 @@ private func pairLinks(_ a: AssetSnapshot, _ b: AssetSnapshot,
         return true
     }
     let gap = abs(a.creationDate!.timeIntervalSince(b.creationDate!))
-    if a.isPhoto, b.isPhoto, !a.isLive, !b.isLive,
+    if !a.isLive, !b.isLive,
        let distance = comparer.distance(between: a.localIdentifier, and: b.localIdentifier) {
         let slack = gap <= settings.rapidBurstSeconds ? settings.rapidBurstLikenessMargin : 0
         return distance <= settings.featurePrintMaxDistance + slack
@@ -984,11 +982,11 @@ private func signalReport(
     settings: GroupingSettings,
     comparer: ImageComparer
 ) -> GroupSignals {
-    // Live Photos are grouped by time like any photo, but their live still
-    // is never hashed or printed: the timed still + video pair is one
-    // decision unit, and a Vision print of the frame would measure a
-    // different population from the stills-only passes.
-    let photos = assets.filter { $0.isPhoto && !$0.isLive }
+    // Live Photos are grouped by time like any photo, but their still is
+    // never hashed or printed: the live still is one decision unit, and a
+    // Vision print of the frame would measure a different population from
+    // the stills-only passes.
+    let photos = assets.filter { !$0.isLive }
 
     var gaps: [Double] = []
     if assets.count > 1 {
@@ -1019,7 +1017,7 @@ private func signalReport(
         gpsClose = worst <= settings.gpsMaxMeters
     }
 
-    // -- dimensions (photos only; videos are never compared) ----------------
+    // -- dimensions ---------------------------------------------------------
     var sameDimensions: Bool?
     var variants = 0
     let dims = Set(photos.filter(\.hasDimensions).map { "\($0.pixelWidth)x\($0.pixelHeight)" })

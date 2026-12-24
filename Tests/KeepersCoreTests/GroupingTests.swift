@@ -173,26 +173,6 @@ private struct StubComparer: ImageComparer {
     #expect(none[0].confidence == .medium)
 }
 
-@Test func videosAreGroupedButNeverCompared() {
-    let assets = [
-        photo("p1", at: 0),
-        AssetSnapshot(localIdentifier: "v1", creationDate: fixtureDate(3),
-                      pixelWidth: 1920, pixelHeight: 1080, isVideo: true),
-        photo("p2", at: 6),
-    ]
-    let groups = groupAssets(assets).groups
-    #expect(Set(groups[0].assetIdentifiers) == ["p1", "v1", "p2"])
-    // the 1920x1080 video must not count as a dimension variant
-    #expect(groups[0].signals.dimensionVariants == 1)
-    #expect(groups[0].signals.sameDimensions == true)
-
-    // and a video's similarity must never influence the photo comparison
-    let withVideo = StubComparer(["p1": ["p2": 0, "v1": 99], "p2": ["v1": 99]])
-    let g2 = groupAssets(assets, settings: settings(printMax: 2), comparer: withVideo).groups
-    #expect(g2[0].signals.comparedPairs == 1)
-    #expect(g2[0].signals.imagesSimilar == true)
-}
-
 @Test func haversineMatchesKnownDistances() {
     #expect(Geo.haversineMeters(lat1: 48.8566, lon1: 2.3522,
                                lat2: 48.8566, lon2: 2.3522) < 1e-6)

@@ -141,7 +141,7 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
             asset.burstIdentifier = "DEMO-BURST-1"
             result.append(asset)
         }
-        // Portrait group: a favorite still and a video.
+        // Portrait group: a favorite still and a near-identical still.
         var favorite = AssetSnapshot(
             localIdentifier: "demo-portrait-1",
             creationDate: base.addingTimeInterval(259_200),
@@ -149,14 +149,11 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
         )
         favorite.isFavorite = true
         result.append(favorite)
-        var video = AssetSnapshot(
+        result.append(AssetSnapshot(
             localIdentifier: "demo-portrait-2",
-            creationDate: base.addingTimeInterval(259_201.5),
-            pixelWidth: 1920, pixelHeight: 1080,
-            isVideo: true
-        )
-        video.isHidden = false
-        result.append(video)
+            creationDate: base.addingTimeInterval(259_202),
+            pixelWidth: 3024, pixelHeight: 4032
+        ))
         // Far-away look-alike pair (visible when Include copies is on).
         result.append(AssetSnapshot(
             localIdentifier: "demo-copy-1",

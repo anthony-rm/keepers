@@ -224,7 +224,7 @@ struct HowItWorksView: View {
             VStack(alignment: .leading, spacing: 10) {
                 point("hand.tap", "Tap a photo to mark it for deletion.")
                 point("arrow.uturn.backward.circle", "Marked photos go to Recently Deleted in Photos for 30 days.")
-                point("lock.shield", "Favorites, edited, hidden photos and videos need a second tap.")
+                point("lock.shield", "Favorites, edited and hidden photos need a second tap.")
                 point("checkmark.shield", "Nothing moves until you press Move. Photos makes the change, not Keepers.")
             }
             HStack {

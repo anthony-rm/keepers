@@ -5,7 +5,7 @@ import Foundation
 public struct PhotoAlbum: Hashable, Identifiable, Sendable {
     public var id: String
     public var title: String
-    /// True for albums the user created; smart albums (Screenshots, Videos…)
+    /// True for albums the user created; smart albums (Screenshots, Selfies…)
     /// are offered for scoping and named protection, but are not "filed by
     /// the user" for the protect-anything-in-an-album rule.
     public var isUserAlbum: Bool
