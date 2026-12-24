@@ -7,7 +7,7 @@ sources, or a macOS 15 floor.
 
 ## Status
 
-Slice 5 landed (265 tests, 27 suites); slice 6 is README work.
+Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
 
 ## Slice 1 — Why this group
 

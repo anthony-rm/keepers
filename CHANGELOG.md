@@ -6,10 +6,17 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ### Added
 
+- Why This Group / compare inspector: a group's Why button opens a sheet with the match kind, confidence in words, the signals behind the match, protected members, and every photo side by side with capture date, dimensions, reported size and protection words. Cards toggle their mark in place; the review stream stays words-only.
+- Before You Move… (File menu, the review bar while something is marked, or ⌘I): a read-only summary of photos moving, groups touched, photos staying, protected photos left in place, groups left alone, and the space the marked photos occupy when Photos reports it.
+- Leave Alone rules in Parameters: protect photos in any album or named albums, and add quiet date ranges. Groups containing a protected photo drop out of review and savings; the rules are re-checked live at commit and cannot be overridden per photo.
+- Parameters “Certain matches only” view filter for high-confidence groups.
+- Group cards show a Keep All action when any photo in the group is marked; the preview toolbar adds Why and Keep Only This.
 - Lightfast suite identity: the About panel credits Lightfast, and Help has a Lightfast menu linking to Keepers, Shrinkers and the suite on GitHub.
 
 ### Changed
 
+- The commit button and related copy say “Move N photos” instead of “Delete N photos”; Photos moves them to Recently Deleted, recoverable for 30 days.
+- README explains the safety flow, the new inspectors and Leave Alone in plain words.
 - New app icon: three stacked photo prints with the kept print forward and a check seal on a blue squircle tile — part of the shared Lightfast icon family with Shrinkers.
 
 ## [0.4.0] - 2026-12-23
