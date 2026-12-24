@@ -621,11 +621,14 @@ struct ReviewView: View {
                     }
                     // Overlay, not a bottom safe-area inset: keeping the bar off
                     // the scroll view's safe area lets the native vertical
-                    // scroller span the full window height. The content gets
-                    // matching bottom padding from the measured bar height so
-                    // the last cards still scroll clear above it.
+                    // scroller span the full window height. The trailing gap
+                    // keeps the overlay out of the scroller column so a drag on
+                    // the scroll bar can pass the bar's vertical band and reach
+                    // the bottom; the content gets matching bottom padding from
+                    // the measured bar height so the last cards scroll clear.
                     .overlay(alignment: .bottom) {
                         bottomBar
+                            .padding(.trailing, 20)
                             .disabled(model.isCommitting)
                             .background(BarHeightReader { height in
                                 barMetrics.height = height
