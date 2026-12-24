@@ -58,8 +58,8 @@ Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
 - **UI:** `GroupInspectorView` sheet shows the Slice 1 explanation, then every
   member as a selectable card (image, Keeping / Marked for deletion, capture
   date, dimensions, reported size when available, Favorite / Edited / Hidden /
-  Video / Live words, album state when known). Clicking a card toggles its
-  mark through `handleTileTap`. Escape/Done closes.
+  Video / Live words. Clicking a card toggles its mark through `handleTileTap`.
+  Escape/Done closes.
 - **Amends invariant 6** for this sheet only; the review stream still shows no
   metadata.
 - **Tests:** `KeepersFlowTests` size load only for inspected members, stale
@@ -100,9 +100,11 @@ Slices 1–6 landed (265 tests, 27 suites, 351 localization keys).
   `visibleGroups`/savings and their marks cleared when the rule is added; the
   plan still blocks any stale mark. Restore skips selections in hidden groups.
   `setProtections` recomputes without a rescan. `resetParameters` clears them.
-- **UI:** Parameters “Leave Alone” section: toggle protect photos in any album,
-  album menu with checkmarks, quiet date From/To with Add and per-row Remove.
-  Review bar unchanged; hidden groups simply disappear.
+- **UI:** Parameters “Leave Alone” section: toggle protect photos in any
+  user-created album, user-album menu with checkmarks, quiet date From/To with
+  Add and per-row Remove. Smart albums are not offered for Leave Alone (they
+  contain broad system categories such as Screenshots). Review bar unchanged;
+  hidden groups simply disappear.
 - **Tests:** `ReviewProtectionsTests` (day inclusivity, calendar, fail-closed
   unknowns); `PlanTests` (blocking + revert, overrides cannot unlock);
   `CommitterTests` (live rule re-check blocks whole batch); `KeepersFlowTests`
