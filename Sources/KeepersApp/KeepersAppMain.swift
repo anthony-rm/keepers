@@ -388,15 +388,55 @@ private enum ReviewScrollID {
     static func tile(_ identifier: String) -> String { "reviewTile-\(identifier)" }
 }
 
-private struct BottomBarHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 final class BottomBarMetrics: ObservableObject {
     @Published var height: CGFloat = 0
+}
+
+/// Reports the bottom bar's laid-out height directly from AppKit. A SwiftUI
+/// preference from an overlay can be dropped before reaching the scroll view,
+/// which left the content padding too small and hid the last cards behind the
+/// bar; `layout`/`setFrameSize` on the bar's own background always fires.
+struct BarHeightReader: NSViewRepresentable {
+    let onChange: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> HeightView {
+        let view = HeightView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ nsView: HeightView, context: Context) {
+        nsView.onChange = onChange
+        nsView.report()
+    }
+
+    final class HeightView: NSView {
+        var onChange: ((CGFloat) -> Void)?
+        private var lastHeight: CGFloat = -1
+
+        override func layout() {
+            super.layout()
+            report()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            report()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+
+        func report() {
+            let height = bounds.height
+            guard abs(height - lastHeight) > 0.5 else { return }
+            lastHeight = height
+            let callback = onChange
+            DispatchQueue.main.async { callback?(height) }
+        }
+    }
 }
 
 /// The chronological stream of group cards, bottom bar, keyboard flow.
@@ -482,7 +522,7 @@ struct ReviewView: View {
                             }
                             .padding(.top, 16)
                             .padding(.horizontal, 16)
-                            .padding(.bottom, max(24, barMetrics.height + 16))
+                            .padding(.bottom, max(120, barMetrics.height + 16))
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
@@ -583,15 +623,9 @@ struct ReviewView: View {
                     .overlay(alignment: .bottom) {
                         bottomBar
                             .disabled(model.isCommitting)
-                            .background(
-                                GeometryReader { proxy in
-                                    Color.clear.preference(key: BottomBarHeightKey.self,
-                                                           value: proxy.size.height)
-                                }
-                            )
-                    }
-                    .onPreferenceChange(BottomBarHeightKey.self) { height in
-                        barMetrics.height = height
+                            .background(BarHeightReader { height in
+                                barMetrics.height = height
+                            })
                     }
                 }
             }
