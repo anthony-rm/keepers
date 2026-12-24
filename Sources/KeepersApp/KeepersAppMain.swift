@@ -454,6 +454,7 @@ struct ReviewView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var barMetrics = BottomBarMetrics()
+    @StateObject private var scroller = ReviewScrollController()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -527,6 +528,7 @@ struct ReviewView: View {
                             .padding(.top, 16)
                             .padding(.horizontal, 16)
                             .padding(.bottom, max(120, barMetrics.height + 16))
+                            .background(ScrollViewBridge(controller: scroller))
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
@@ -542,6 +544,17 @@ struct ReviewView: View {
                         }
                     }
                     .coordinateSpace(name: Self.scrollSpace)
+                    .scrollIndicators(.hidden)
+                    // The native overlay knob is proportional to
+                    // viewport/content (~10 pt on a full library) and cannot be
+                    // grabbed reliably; the custom bar keeps a 44 pt minimum
+                    // thumb across the full window height.
+                    .overlay(alignment: .trailing) {
+                        ReviewScrollBar(controller: scroller)
+                    }
+                    .onChange(of: barMetrics.height) { _ in
+                        scroller.refresh()
+                    }
                     // Trackpad pinch over the stream scales the photo grid
                     // along the same ladder as View > Bigger/Smaller, with a
                     // haptic tick at each step.

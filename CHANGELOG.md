@@ -22,7 +22,8 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ### Fixed
 
-- Reaching the last photos with a full-height scroll bar: the review stream is back to lazy per-card columns (no eager thumbnail chunks), the bottom bar overlays the scroll view instead of shrinking its safe area so the native scroller spans the window height, and the content gets bottom clearance from the bar's AppKit-measured height (with a safe minimum) so the last cards always scroll clear above the bar.
+- Scroll bar drag: the review stream now hides the native overlay scroller (its thumb was ~10 pt for a full library at the largest tile size) and uses a full-height custom scroll bar with a 44 pt minimum thumb; pressing anywhere in the track jumps there and dragging reaches the exact end.
+- Reaching the last photos with full-height scroll bar clearance: the review stream is back to lazy per-card columns (no eager thumbnail chunks), the bottom bar overlays the scroll view instead of shrinking its safe area, and the content gets bottom clearance from the bar's AppKit-measured height (with a safe minimum) so the last cards always scroll clear above the bar.
 - The Why This Group inspector lays its photo cards out in a vertical grid instead of a horizontal strip, so long groups can be scrolled to the last photo with a normal mouse wheel or trackpad gesture.
 
 ## [0.4.0] - 2026-12-23
