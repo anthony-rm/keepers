@@ -232,6 +232,10 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var inspectedSizes: [String: Int64] = [:]
     /// Narrow the stream to high-confidence groups; never changes grouping.
     @Published public var certainOnly = false
+    /// Leave Alone: user protections that hide groups and block marks.
+    @Published public private(set) var protections = ReviewProtections.none
+    /// Every identifier protected by the current Leave Alone rules.
+    @Published public private(set) var ruleProtectedIdentifiers: Set<String> = []
     /// Narrow the stream to groups that contain a burst cluster.
     @Published public var showBurstsOnly = false
 
@@ -423,6 +427,7 @@ public final class KeepersFlow: ObservableObject {
     private var progressBatchCompleted = 0
     private var progressBatchActive = false
     private let committerFactory: (LibraryLoader, String) -> Committer
+    private let ruleCalendar: Calendar
     private let libraryOpener: ExternalLibraryOpening
     private let historyLog: DeletionLog
     /// Size seam for the progress sheet's potential-savings estimate. Read-only
@@ -500,6 +505,7 @@ public final class KeepersFlow: ObservableObject {
         preferredGroupingOverrides: GroupingOverrides = GroupingOverrides(),
         preferredOnlyUnfinished: Bool = false,
         preferredCertainOnly: Bool = false,
+        preferredProtections: ReviewProtections = .none,
         preferredFocusedIdentifier: String? = nil,
         cache: GroupingCacheStore? = nil,
         changeObserver: LibraryChangeObserving? = nil,
@@ -510,6 +516,7 @@ public final class KeepersFlow: ObservableObject {
         preferredGroupOrder: GroupOrderMode = .newest,
         preferredBurstsOnly: Bool = false,
         estimateSizeProvider: AssetSizeProviding? = nil,
+        ruleCalendar: Calendar = .current,
         committerFactory: @escaping (LibraryLoader, String) -> Committer = {
             Committer(loader: $0, log: DeletionLog.defaultLog(), sensitivity: $1)
         }
@@ -537,6 +544,8 @@ public final class KeepersFlow: ObservableObject {
         self.groupingOverrides = preferredGroupingOverrides
         self.showOnlyUnfinished = preferredOnlyUnfinished
         self.certainOnly = preferredCertainOnly
+        self.protections = preferredProtections
+        self.ruleCalendar = ruleCalendar
         self.showBurstsOnly = preferredBurstsOnly
         self.selectedAlbumID = preferredAlbumID
         self.groupOrder = preferredGroupOrder
@@ -575,7 +584,8 @@ public final class KeepersFlow: ObservableObject {
     public var hasCustomParameters: Bool {
         sensitivity != .normal || screenshotsEnabled || lookalikesEnabled
             || !groupingOverrides.isEmpty || selectedAlbumID != nil
-            || showOnlyUnfinished || showBurstsOnly || certainOnly || groupOrder != .newest
+            || showOnlyUnfinished || showBurstsOnly || certainOnly || protections.isActive
+            || groupOrder != .newest
     }
 
     private func syncOverrideDrafts() {
@@ -649,6 +659,7 @@ public final class KeepersFlow: ObservableObject {
         guard !isCommitting, !reclusterPending, !passesPending else { return }
         var needsRegroup = sensitivity != .normal || screenshotsEnabled
             || lookalikesEnabled || !groupingOverrides.isEmpty
+        let hadProtections = protections.isActive
         sensitivity = .normal
         sensitivityDragIndex = Double(GroupingSettings.Sensitivity.normal.sliderIndex)
         screenshotsEnabled = false
@@ -661,6 +672,9 @@ public final class KeepersFlow: ObservableObject {
         if selectedAlbumID != nil {
             selectedAlbumID = nil
             needsRegroup = true
+        }
+        if hadProtections {
+            await setProtections(.none)
         }
         if phase == .review, !groups.isEmpty {
             if groupOrder != .newest { setGroupOrder(.newest) }
@@ -811,10 +825,12 @@ public final class KeepersFlow: ObservableObject {
                entry.settings == settings,
                entry.albumID == selectedAlbumID,
                tokens.isUnchanged(since: entry.libraryChangeToken) {
+                let ruleProtected = await computeRuleProtectedIdentifiers(assets: entry.assets)
                 applyScanResult(assets: entry.assets, result: entry.result,
                                 anchor: anchor,
                                 reviewOnScreen: reviewOnScreen, silent: silent,
-                                token: entry.libraryChangeToken)
+                                token: entry.libraryChangeToken,
+                                ruleProtected: ruleProtected)
                 revalidateCacheInBackground(token: entry.libraryChangeToken,
                                             generation: generation)
                 return
@@ -831,6 +847,8 @@ public final class KeepersFlow: ObservableObject {
             }
             guard let libraryAssets = loadedAssets else { return }
             let assets = await scopedAssets(libraryAssets)
+            guard generation == scanGeneration else { return }
+            let ruleProtected = await computeRuleProtectedIdentifiers(assets: assets)
             guard generation == scanGeneration else { return }
             if !silent {
                 scanLabel = localized("Finding similar photos")
@@ -874,7 +892,8 @@ public final class KeepersFlow: ObservableObject {
                 applyScanResult(assets: assets, result: timeResult,
                                 anchor: anchor, reviewOnScreen: false, silent: silent,
                                 token: loadedAssetsToken,
-                                deferRestore: hasPasses)
+                                deferRestore: hasPasses,
+                                ruleProtected: ruleProtected)
                 if !hasPasses {
                     saveGroupingCache(assets: assets, result: timeResult, settings: settings)
                     return
@@ -927,7 +946,8 @@ public final class KeepersFlow: ObservableObject {
 
             applyScanResult(assets: assets, result: finalResult,
                             anchor: anchor, reviewOnScreen: reviewOnScreen,
-                            silent: silent, token: loadedAssetsToken)
+                            silent: silent, token: loadedAssetsToken,
+                            ruleProtected: ruleProtected)
             saveGroupingCache(assets: assets, result: finalResult, settings: settings)
         } catch {
             guard generation == scanGeneration, !cancellation.isCancelled else { return }
@@ -975,15 +995,21 @@ public final class KeepersFlow: ObservableObject {
         reclusterPending = false
         deferSessionRestore = false
 
+        let hiddenIDs = hiddenAssetIdentifiers(in: result.groups,
+                                               protected: ruleProtectedIdentifiers)
+        let hiddenKeys = hiddenGroupKeys(in: result.groups,
+                                         protected: ruleProtectedIdentifiers)
         restoreSessionIfFresh(result: result,
-                              assetIdentifiers: Array(assetsByIdentifier.keys))
+                              assetIdentifiers: Array(assetsByIdentifier.keys),
+                              hiddenIdentifiers: hiddenIDs,
+                              hiddenGroupKeys: hiddenKeys)
         consumeStaleNoticeSuppression()
-        for (identifier, action) in pendingMarks {
+        for (identifier, action) in pendingMarks where !hiddenIDs.contains(identifier) {
             marks[identifier] = action
             if let codes = pendingOverrides[identifier] { overrides[identifier] = codes }
         }
-        reviewedGroupKeys.formUnion(pendingReviewed)
-        finishedGroupKeys.formUnion(pendingFinished)
+        reviewedGroupKeys.formUnion(pendingReviewed.subtracting(hiddenKeys))
+        finishedGroupKeys.formUnion(pendingFinished.subtracting(hiddenKeys))
         if let focused = focusedIdentifier,
            !groups.contains(where: { $0.assetIdentifiers.contains(focused) }) {
             clearFocus()
@@ -1100,12 +1126,14 @@ public final class KeepersFlow: ObservableObject {
 
     private func applyScanResult(assets: [AssetSnapshot], result: GroupingResult,
                                  anchor: ScanAnchor, reviewOnScreen: Bool, silent: Bool,
-                                 token: String?, deferRestore: Bool = false) {
+                                 token: String?, deferRestore: Bool = false,
+                                 ruleProtected: Set<String> = []) {
         // Never cache the scoped snapshot as the loaded library: the full
         // enumeration lives in `loadedAssets`, and scoping happens per scan.
         assetsByIdentifier = Dictionary(uniqueKeysWithValues:
             assets.map { ($0.localIdentifier, $0) })
         groups = result.groups
+        ruleProtectedIdentifiers = ruleProtected
         clearProgress()
         if let token { loadedAssetsToken = token }
 
@@ -1120,8 +1148,14 @@ public final class KeepersFlow: ObservableObject {
             hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
             sensitivityDragIndex = Double(sensitivity.sliderIndex)
         } else {
+            let hiddenIDs = hiddenAssetIdentifiers(in: result.groups,
+                                                   protected: ruleProtectedIdentifiers)
+            let hiddenKeys = hiddenGroupKeys(in: result.groups,
+                                             protected: ruleProtectedIdentifiers)
             restoreSessionIfFresh(result: result,
-                                  assetIdentifiers: Array(assetsByIdentifier.keys))
+                                  assetIdentifiers: Array(assetsByIdentifier.keys),
+                                  hiddenIdentifiers: hiddenIDs,
+                                  hiddenGroupKeys: hiddenKeys)
             consumeStaleNoticeSuppression()
         }
         undoStack = []
@@ -1293,6 +1327,120 @@ public final class KeepersFlow: ObservableObject {
         return albums.first { $0.id == selectedAlbumID }?.title
     }
 
+    // MARK: - Leave Alone protections
+
+    /// Group keys that contain at least one rule-protected photo. Those groups
+    /// drop out of the review stream and savings estimate entirely.
+    public var ruleHiddenGroupKeys: Set<String> {
+        hiddenGroupKeys(in: groups, protected: ruleProtectedIdentifiers)
+    }
+
+    /// Groups the stream is allowed to show, before presentation filters.
+    public var reviewableGroups: [Group] {
+        let hidden = ruleHiddenGroupKeys
+        return groups.filter { !hidden.contains($0.groupKey) }
+    }
+
+    public func isRuleProtected(_ identifier: String) -> Bool {
+        ruleProtectedIdentifiers.contains(identifier)
+    }
+
+    /// Replace Leave Alone rules and recompute which photos they cover. No
+    /// rescan is needed; marks in newly hidden groups are cleared so a hidden
+    /// photo can never block the commit button.
+    public func setProtections(_ new: ReviewProtections) async {
+        guard authorization == .granted, phase == .review,
+              !isCommitting, !reclusterPending, !passesPending else { return }
+        guard new != protections else { return }
+        clearCommitStatus()
+        protections = new
+        ruleProtectedIdentifiers = await computeRuleProtectedIdentifiers(
+            assets: Array(assetsByIdentifier.values)
+        )
+        pruneRuleProtectedState()
+        undoStack = []
+        redoStack = []
+        invalidatePlan()
+        applyOrderSnapshot()
+        persist()
+    }
+
+    private func hiddenGroupKeys(in source: [Group], protected: Set<String>) -> Set<String> {
+        guard !protected.isEmpty else { return [] }
+        return Set(source.compactMap { group in
+            group.assetIdentifiers.contains { protected.contains($0) }
+                ? group.groupKey : nil
+        })
+    }
+
+    private func hiddenAssetIdentifiers(in source: [Group], protected: Set<String>) -> Set<String> {
+        guard !protected.isEmpty else { return [] }
+        var result = Set<String>()
+        for group in source where group.assetIdentifiers.contains(where: { protected.contains($0) }) {
+            result.formUnion(group.assetIdentifiers)
+        }
+        return result
+    }
+
+    private func computeRuleProtectedIdentifiers(assets: [AssetSnapshot]) async -> Set<String> {
+        guard protections.isActive else { return [] }
+        var result = Set<String>()
+        if !protections.quietPeriods.isEmpty {
+            for asset in assets where protections.isProtectedByQuietPeriod(
+                asset.creationDate, calendar: ruleCalendar
+            ) {
+                result.insert(asset.localIdentifier)
+            }
+        }
+        result.formUnion(await albumProtectedIdentifiers())
+        return result
+    }
+
+    private func albumProtectedIdentifiers() async -> Set<String> {
+        guard protections.needsAlbumMembership else { return [] }
+        guard let albumLister else {
+            // Cannot prove any photo is outside albums: fail closed.
+            return Set(assetsByIdentifier.keys)
+        }
+        let albumIDs: [String]
+        if protections.protectPhotosInAnyAlbum {
+            if albums.isEmpty {
+                albums = await albumLister.albums()
+            }
+            albumIDs = albums.filter(\.isUserAlbum).map(\.id)
+        } else {
+            let userAlbums = Set(albums.filter(\.isUserAlbum).map(\.id))
+            albumIDs = protections.protectedAlbumIDs.filter { userAlbums.contains($0) }
+        }
+        var result = Set<String>()
+        for albumID in albumIDs {
+            result.formUnion(await albumLister.assetIdentifiers(in: albumID))
+        }
+        return result
+    }
+
+    private func pruneRuleProtectedState() {
+        let hiddenKeys = hiddenGroupKeys(in: groups, protected: ruleProtectedIdentifiers)
+        let hiddenIDs = hiddenAssetIdentifiers(in: groups, protected: ruleProtectedIdentifiers)
+        for identifier in hiddenIDs {
+            marks[identifier] = nil
+            overrides[identifier] = nil
+        }
+        if !hiddenKeys.isEmpty {
+            reviewedGroupKeys.subtract(hiddenKeys)
+            finishedGroupKeys.subtract(hiddenKeys)
+        }
+        if let focused = focusedIdentifier, hiddenIDs.contains(focused) {
+            clearFocus()
+        }
+        if let preview = previewIdentifier, hiddenIDs.contains(preview) {
+            closePreview()
+        }
+        if let key = inspectedGroupKey, hiddenKeys.contains(key) {
+            closeInspector()
+        }
+    }
+
     // MARK: - Why This Group inspector
 
     public var inspectedGroup: Group? {
@@ -1385,7 +1533,9 @@ public final class KeepersFlow: ObservableObject {
     /// follow them, and reviewed groups survive only when the same group key
     /// still exists — no warning is raised for the user's own settings.
     private func restoreSessionIfFresh(result: GroupingResult,
-                                       assetIdentifiers: [String]) {
+                                       assetIdentifiers: [String],
+                                       hiddenIdentifiers: Set<String> = [],
+                                       hiddenGroupKeys: Set<String> = []) {
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
@@ -1400,8 +1550,9 @@ public final class KeepersFlow: ObservableObject {
             return
         }
         let known = Set(assetIdentifiers)
-        let groupKeys = Set(result.groups.map(\.groupKey))
-        for selection in saved.selections where known.contains(selection.identifier) {
+        let groupKeys = Set(result.groups.map(\.groupKey)).subtracting(hiddenGroupKeys)
+        for selection in saved.selections
+        where known.contains(selection.identifier) && !hiddenIdentifiers.contains(selection.identifier) {
             marks[selection.identifier] = selection.action
             if !selection.overrides.isEmpty {
                 overrides[selection.identifier] = Set(selection.overrides)
@@ -1426,7 +1577,8 @@ public final class KeepersFlow: ObservableObject {
             assetsByIdentifier: assetsByIdentifier,
             selections: marks,
             overrides: overrides,
-            settings: ["sensitivity": sensitivity.rawValue]
+            settings: ["sensitivity": sensitivity.rawValue],
+            protectedIdentifiers: ruleProtectedIdentifiers
         )
         planCache = plan
         return plan
@@ -1476,6 +1628,9 @@ public final class KeepersFlow: ObservableObject {
                 case .deleteVideo: parts.append(count == 1
                     ? localized("a video is marked")
                     : localized("%d videos are marked", count))
+                case .deleteProtectedByRule: parts.append(count == 1
+                    ? localized("a marked photo is protected by your rules")
+                    : localized("%d marked photos are protected by your rules", count))
                 case .unknownIdentifier: parts.append(localized("a marked photo is no longer in the library"))
                 case .notInGroup: parts.append(localized("a marked photo is no longer in a group"))
                 case .noAssetSurvives: parts.append(localized("every photo would be deleted"))
@@ -1630,6 +1785,7 @@ public final class KeepersFlow: ObservableObject {
     /// surface their unlock — the second tap is the explicit unlock (plan.py's
     /// per-asset override flow, made visible).
     public func handleTileTap(_ identifier: String) {
+        guard !ruleProtectedIdentifiers.contains(identifier) else { return }
         if let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) }) {
             focusedGroupKey = group.groupKey
             focusedIdentifier = identifier
@@ -1645,6 +1801,7 @@ public final class KeepersFlow: ObservableObject {
     /// "Allow deletion") and only a second deliberate tap installs the
     /// explicit override together with the mark.
     public func toggleMark(_ identifier: String) {
+        guard !ruleProtectedIdentifiers.contains(identifier) else { return }
         guard marks[identifier] != nil || assetsByIdentifier[identifier] != nil else { return }
         guard !reclusterPending, !isCommitting else { return }   // membership swap / commit in flight
         clearCommitStatus()
@@ -1693,6 +1850,7 @@ public final class KeepersFlow: ObservableObject {
     /// the protected override and marks in one deliberate step.
     public func allowDeletion(_ identifier: String) {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
+        guard !ruleProtectedIdentifiers.contains(identifier) else { return }
         guard marks[identifier] != .delete, let asset = assetsByIdentifier[identifier] else { return }
         clearCommitStatus()
         pendingUnlockIdentifier = nil
@@ -1769,6 +1927,10 @@ public final class KeepersFlow: ObservableObject {
         var skippedProtected = false
         for sibling in siblings {
             if marks[sibling] == .delete { continue }
+            if ruleProtectedIdentifiers.contains(sibling) {
+                skippedProtected = true
+                continue
+            }
             if let asset = assetsByIdentifier[sibling],
                let code = protectionOverride(for: asset),
                overrides[sibling]?.contains(code) != true {
@@ -1806,6 +1968,10 @@ public final class KeepersFlow: ObservableObject {
         let before = beforeSnapshot(identifiers: touched, reviewedKeys: [])
         var skippedProtected = false
         for id in current.assetIdentifiers where marks[id] != .delete {
+            if ruleProtectedIdentifiers.contains(id) {
+                skippedProtected = true
+                continue
+            }
             if let asset = assetsByIdentifier[id],
                let code = protectionOverride(for: asset),
                overrides[id]?.contains(code) != true {
@@ -2126,8 +2292,8 @@ public final class KeepersFlow: ObservableObject {
     /// groups sunk to the bottom at stable ordering moments, honoring the
     /// unfinished filter.
     public var visibleGroups: [Group] {
-        let ordered = orderedGroups(order: groupOrder, seed: shuffleSeed,
-                                    reviewed: appliedReviewedKeys)
+        let ordered = orderedGroups(reviewableGroups, order: groupOrder,
+                                    seed: shuffleSeed, reviewed: appliedReviewedKeys)
         var result = ordered
         if showOnlyUnfinished {
             result = result.filter { !finishedGroupKeys.contains($0.groupKey) }
@@ -2152,25 +2318,25 @@ public final class KeepersFlow: ObservableObject {
         return false
     }
 
-    private func orderedGroups(order: GroupOrderMode, seed: UInt64?,
+    private func orderedGroups(_ source: [Group], order: GroupOrderMode, seed: UInt64?,
                                reviewed: Set<String>) -> [Group] {
-        let base = baseOrder(order: order, seed: seed)
+        let base = baseOrder(source, order: order, seed: seed)
         guard !reviewed.isEmpty else { return base }
         let unreviewed = base.filter { !reviewed.contains($0.groupKey) }
         let sunk = base.filter { reviewed.contains($0.groupKey) }
         return unreviewed + sunk
     }
 
-    private func baseOrder(order: GroupOrderMode, seed: UInt64?) -> [Group] {
-        let newestFirst = Array(groups.reversed())
+    private func baseOrder(_ source: [Group], order: GroupOrderMode, seed: UInt64?) -> [Group] {
+        let newestFirst = Array(source.reversed())
         switch order {
         case .newest:
             return newestFirst
         case .oldest:
-            return groups
+            return source
         case .largest:
             // Stable for ties: chronological order (oldest first).
-            return groups.enumerated().sorted { lhs, rhs in
+            return source.enumerated().sorted { lhs, rhs in
                 if lhs.element.size != rhs.element.size {
                     return lhs.element.size > rhs.element.size
                 }
@@ -2228,7 +2394,8 @@ public final class KeepersFlow: ObservableObject {
             if groups.count > 1 {
                 for _ in 0..<16 {
                     newSeed = UInt64.random(in: .min ... .max)
-                    let candidate = orderedGroups(order: .shuffled, seed: newSeed,
+                    let candidate = orderedGroups(reviewableGroups, order: .shuffled,
+                                                  seed: newSeed,
                                                   reviewed: appliedReviewedKeys)
                         .map(\.groupKey)
                     if candidate != previous { break }
@@ -2413,8 +2580,10 @@ public final class KeepersFlow: ObservableObject {
 
     /// The read-only summary of what the current marks would move.
     public var moveSummary: MoveSummary {
-        MoveSummary(groups: groups, assetsByIdentifier: assetsByIdentifier,
-                    plan: currentPlan())
+        let reviewable = reviewableGroups
+        return MoveSummary(groups: reviewable, assetsByIdentifier: assetsByIdentifier,
+                           plan: currentPlan(),
+                           leftAloneGroups: groups.count - reviewable.count)
     }
 
     public func showPlanSummary() {
@@ -2456,7 +2625,7 @@ public final class KeepersFlow: ObservableObject {
     /// library; a changed grouping while the provider works drops the result
     /// rather than attributing stale numbers to the new stream.
     public func loadPotentialSavings() async {
-        let snapshotGroups = groups
+        let snapshotGroups = reviewableGroups
         guard !snapshotGroups.isEmpty, let provider = estimateSizeProvider else {
             potentialSavings = .empty
             isEstimatingSavings = false
@@ -2466,7 +2635,7 @@ public final class KeepersFlow: ObservableObject {
         defer { isEstimatingSavings = false }
         let identifiers = Array(Set(snapshotGroups.flatMap(\.assetIdentifiers))).sorted()
         let sizes = await provider.sizes(for: identifiers)
-        guard groups.map(\.groupKey) == snapshotGroups.map(\.groupKey) else {
+        guard reviewableGroups.map(\.groupKey) == snapshotGroups.map(\.groupKey) else {
             potentialSavings = .empty
             return
         }
@@ -2490,7 +2659,9 @@ public final class KeepersFlow: ObservableObject {
         // The preview shows memberships a commit may rewrite; close it before
         // the commit starts.
         closePreview()
-        let committer = committerFactory(loader, sensitivity.rawValue)
+        var committer = committerFactory(loader, sensitivity.rawValue)
+        committer.protections = protections
+        committer.ruleCalendar = ruleCalendar
         do {
             let outcome = try await committer.commit(plan: plan)
             applyCommitOutcome(outcome)

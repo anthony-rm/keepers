@@ -1177,6 +1177,7 @@ enum UIPreferences {
     private static let groupingOverridesKey = "KeepersGroupingOverrides"
     private static let onlyUnfinishedKey = "KeepersUnfinishedOnly"
     private static let certainOnlyKey = "KeepersCertainOnly"
+    private static let protectionsKey = "KeepersLeaveAlone"
     private static let burstsOnlyKey = "KeepersBurstsOnly"
     private static let albumKey = "KeepersSelectedAlbum"
     private static let groupOrderKey = "KeepersGroupOrder"
@@ -1251,6 +1252,23 @@ enum UIPreferences {
     static var certainOnly: Bool {
         get { UserDefaults.standard.bool(forKey: certainOnlyKey) }
         set { UserDefaults.standard.set(newValue, forKey: certainOnlyKey) }
+    }
+
+    /// Leave Alone rules; absent or unreadable means "none".
+    static var protections: ReviewProtections {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: protectionsKey),
+                  let decoded = try? JSONDecoder().decode(ReviewProtections.self, from: data)
+            else { return .none }
+            return decoded
+        }
+        set {
+            if newValue == .none {
+                UserDefaults.standard.removeObject(forKey: protectionsKey)
+            } else if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: protectionsKey)
+            }
+        }
     }
 
     static var burstsOnly: Bool {
@@ -1375,6 +1393,7 @@ struct KeepersDesktopApp: App {
                 preferredGroupingOverrides: UIPreferences.groupingOverrides,
                 preferredOnlyUnfinished: UIPreferences.onlyUnfinished,
                 preferredCertainOnly: UIPreferences.certainOnly,
+                preferredProtections: UIPreferences.protections,
                 preferredFocusedIdentifier: UIPreferences.lastFocusedIdentifier,
                 cache: .defaultStore(),
                 changeObserver: PhotoKitLibraryChangeObserver(),
@@ -1446,6 +1465,10 @@ struct KeepersDesktopApp: App {
                 .onChange(of: model.certainOnly) { newValue in
                     guard !DemoMode.isActive else { return }
                     UIPreferences.certainOnly = newValue
+                }
+                .onChange(of: model.protections) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.protections = newValue
                 }
                 .onChange(of: model.showBurstsOnly) { newValue in
                     guard !DemoMode.isActive else { return }

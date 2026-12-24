@@ -27,6 +27,9 @@ struct PlanSummaryView: View {
             VStack(alignment: .leading, spacing: 9) {
                 row(localized("Photos staying"), "\(summary.photosStaying)")
                 row(localized("Protected, left in place"), "\(summary.protectedStaying)")
+                if summary.leftAloneGroups > 0 {
+                    row(localized("Groups left alone"), "\(summary.leftAloneGroups)")
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

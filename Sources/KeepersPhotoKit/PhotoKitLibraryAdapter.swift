@@ -77,10 +77,24 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
             states[asset.localIdentifier] = .verified(LiveFlags(
                 isFavorite: asset.isFavorite,
                 isHidden: asset.isHidden,
-                hasAdjustments: asset.hasAdjustments
+                hasAdjustments: asset.hasAdjustments,
+                creationDate: asset.creationDate,
+                albumIDs: Self.userAlbumIDs(for: asset)
             ))
         }
         return states
+    }
+
+    /// User-album membership for Leave Alone rules, read live at commit time.
+    private static func userAlbumIDs(for asset: PHAsset) -> Set<String> {
+        let collections = PHAssetCollection.fetchAssetCollectionsContaining(
+            asset, with: .album, options: nil
+        )
+        var ids = Set<String>()
+        collections.enumerateObjects { collection, _, _ in
+            ids.insert(collection.localIdentifier)
+        }
+        return ids
     }
 
     /// Move the given assets to Recently Deleted via PhotoKit.
@@ -158,7 +172,8 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
             guard collection.assetCollectionSubtype != .smartAlbumUserLibrary,
                   let title = collection.localizedTitle, !title.isEmpty else { return }
             guard PHAsset.fetchAssets(in: collection, options: Self.fetchOptions()).count > 0 else { return }
-            list.append(PhotoAlbum(id: collection.localIdentifier, title: title))
+            list.append(PhotoAlbum(id: collection.localIdentifier, title: title,
+                                   isUserAlbum: false))
         }
         return list.sorted {
             $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending

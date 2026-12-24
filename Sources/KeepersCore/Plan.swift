@@ -42,6 +42,9 @@ public enum ViolationCode: String, Hashable, Sendable {
     case deleteEdited = "delete_edited"
     case deleteHidden = "delete_hidden"
     case deleteVideo = "delete_video"
+    /// A Leave Alone rule (album or quiet date range) protects this asset.
+    /// Never overridable per photo.
+    case deleteProtectedByRule = "delete_protected_by_rule"
     case noAssetSurvives = "no_asset_survives"
     /// Only reachable from restored session state: a saved override string that
     /// is not one of `OverrideCode`. Typed in-memory code cannot produce it.
@@ -51,7 +54,8 @@ public enum ViolationCode: String, Hashable, Sendable {
     public var isBlocking: Bool {
         switch self {
         case .unknownIdentifier, .notInGroup, .noAssetSurvives, .unknownOverride,
-             .deleteFavorite, .deleteEdited, .deleteHidden, .deleteVideo:
+             .deleteFavorite, .deleteEdited, .deleteHidden, .deleteVideo,
+             .deleteProtectedByRule:
             return true
         case .deleteAllInGroup:
             return false
@@ -159,7 +163,8 @@ public func buildPlan(
     overrides: [String: Set<OverrideCode>] = [:],
     unknownOverrides: [String: [String]] = [:],
     reasons: [String: String] = [:],
-    settings: [String: String] = [:]
+    settings: [String: String] = [:],
+    protectedIdentifiers: Set<String> = []
 ) -> DeletionPlan {
     var violations: [Violation] = []
     var items: [String: PlanItem] = [:]
@@ -206,7 +211,14 @@ public func buildPlan(
         // Protection cascade, in the plan's precedence order: the first match
         // wins and reverts the item, and later rules do not also fire.
         if action == .delete {
-            if asset.isFavorite && !codes.contains(.protect) {
+            if protectedIdentifiers.contains(identifier) {
+                violations.append(Violation(
+                    code: .deleteProtectedByRule,
+                    message: "\(identifier) is protected by your Leave Alone rules",
+                    identifier: identifier, groupId: groupId
+                ))
+                action = .keep
+            } else if asset.isFavorite && !codes.contains(.protect) {
                 violations.append(Violation(
                     code: .deleteFavorite,
                     message: "\(identifier) is favorited; an explicit override is required",
@@ -282,7 +294,8 @@ public func buildPlanStrict(
     overrides: [String: Set<OverrideCode>] = [:],
     unknownOverrides: [String: [String]] = [:],
     reasons: [String: String] = [:],
-    settings: [String: String] = [:]
+    settings: [String: String] = [:],
+    protectedIdentifiers: Set<String> = []
 ) throws -> DeletionPlan {
     let plan = buildPlan(
         groups: groups,
@@ -291,7 +304,8 @@ public func buildPlanStrict(
         overrides: overrides,
         unknownOverrides: unknownOverrides,
         reasons: reasons,
-        settings: settings
+        settings: settings,
+        protectedIdentifiers: protectedIdentifiers
     )
     if !plan.violations.isEmpty {
         throw PlanRejected(violations: plan.violations)

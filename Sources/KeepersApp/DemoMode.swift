@@ -75,11 +75,23 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
                 states[asset.localIdentifier] = .verified(LiveFlags(
                     isFavorite: asset.isFavorite,
                     isHidden: asset.isHidden,
-                    hasAdjustments: asset.hasAdjustments
+                    hasAdjustments: asset.hasAdjustments,
+                    creationDate: asset.creationDate,
+                    albumIDs: Self.demoAlbumIDs(for: asset.localIdentifier)
                 ))
             }
             return states
         }
+    }
+
+    private static func demoAlbumIDs(for identifier: String) -> Set<String> {
+        if identifier.hasPrefix("demo-lake-") || identifier.hasPrefix("demo-sunset-") {
+            return ["demo-album-weekend"]
+        }
+        if identifier.hasPrefix("demo-burst-") {
+            return ["demo-album-burst"]
+        }
+        return []
     }
 
     func delete(_ identifiers: [String]) async throws -> DeletionOutcome {

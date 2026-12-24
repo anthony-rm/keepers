@@ -8,6 +8,7 @@ import SwiftUI
 /// action that moves photos.
 struct ParametersView: View {
     @ObservedObject var model: KeepersFlow
+    @StateObject private var quietDraft = QuietPeriodDraft()
 
     private var controlsDisabled: Bool {
         model.isCommitting || model.reclusterPending || model.passesPending
@@ -62,6 +63,7 @@ struct ParametersView: View {
                     groupingSection
                     moreMatchesSection
                     reviewSection
+                    leaveAloneSection
                     fineTuningSection
                 }
                 .padding(.vertical, 2)
@@ -206,6 +208,102 @@ struct ParametersView: View {
         }
     }
 
+    // MARK: - Leave Alone
+
+    private var leaveAloneSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("Leave Alone")
+                .font(.headline)
+                .help("Groups with a protected photo are left out of review.")
+            if !model.albums.filter(\.isUserAlbum).isEmpty {
+                Toggle("Protect photos in albums", isOn: Binding(
+                    get: { model.protections.protectPhotosInAnyAlbum },
+                    set: { on in
+                        var next = model.protections
+                        next.protectPhotosInAnyAlbum = on
+                        Task { await model.setProtections(next) }
+                    }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Leave out every group that includes a photo in any album.")
+                if !model.protections.protectPhotosInAnyAlbum {
+                    Menu {
+                        ForEach(model.albums.filter(\.isUserAlbum)) { album in
+                            Button {
+                                toggleProtectedAlbum(album)
+                            } label: {
+                                HStack {
+                                    Text(album.title)
+                                    if model.protections.protectedAlbumIDs.contains(album.id) {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("Albums to protect")
+                    }
+                    .help("Leave out every group that includes a photo in these albums.")
+                    .accessibilityLabel("Albums to protect")
+                }
+            }
+            settingsRow("From") {
+                DatePicker("From", selection: $quietDraft.start, displayedComponents: .date)
+                    .labelsHidden()
+                    .accessibilityLabel("From")
+            }
+            settingsRow("To") {
+                DatePicker("To", selection: $quietDraft.end, displayedComponents: .date)
+                    .labelsHidden()
+                    .accessibilityLabel("To")
+                Spacer()
+                Button("Add Dates") { addQuietPeriod() }
+                    .nativeButton()
+                    .help("Leave out every group that includes a photo taken in these dates.")
+            }
+            ForEach(model.protections.quietPeriods) { period in
+                HStack(spacing: 12) {
+                    Text(verbatim: rangeText(period))
+                        .font(.callout)
+                        .monospacedDigit()
+                    Spacer()
+                    Button("Remove") { removeQuietPeriod(period) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove quiet dates")
+                }
+            }
+        }
+    }
+
+    private func rangeText(_ period: QuietPeriod) -> String {
+        let start = period.normalizedStart.formatted(date: .abbreviated, time: .omitted)
+        let end = period.normalizedEnd.formatted(date: .abbreviated, time: .omitted)
+        return "\(start) – \(end)"
+    }
+
+    private func addQuietPeriod() {
+        var next = model.protections
+        next.quietPeriods.append(QuietPeriod(start: quietDraft.start, end: quietDraft.end))
+        Task { await model.setProtections(next) }
+    }
+
+    private func removeQuietPeriod(_ period: QuietPeriod) {
+        var next = model.protections
+        next.quietPeriods.removeAll { $0.id == period.id }
+        Task { await model.setProtections(next) }
+    }
+
+    private func toggleProtectedAlbum(_ album: PhotoAlbum) {
+        var next = model.protections
+        if let index = next.protectedAlbumIDs.firstIndex(of: album.id) {
+            next.protectedAlbumIDs.remove(at: index)
+        } else {
+            next.protectedAlbumIDs.append(album.id)
+        }
+        Task { await model.setProtections(next) }
+    }
+
     // MARK: - Fine-tuning
 
     private var fineTuningSection: some View {
@@ -270,6 +368,13 @@ struct ParametersView: View {
             Spacer()
         }
     }
+}
+
+/// Draft dates for the next quiet period. Kept off the flow: unsaved picks
+/// must never affect grouping or marks.
+private final class QuietPeriodDraft: ObservableObject {
+    @Published var start: Date = Date()
+    @Published var end: Date = Date()
 }
 
 /// A power-user override row: the title is the enable toggle, the slider stays

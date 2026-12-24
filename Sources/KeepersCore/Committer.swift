@@ -41,6 +41,7 @@ public struct DeletionLogEntry: Codable, Sendable, Equatable {
         case "favorite": return localized("marked as a favorite")
         case "edited": return localized("recently edited")
         case "hidden": return localized("hidden")
+        case "rule": return localized("protected by your rules")
         default: return reason
         }
     }
@@ -147,19 +148,25 @@ public struct Committer: Sendable {
     public var log: DeletionLog
     public var sensitivity: String
     public var sizeProvider: AssetSizeProviding?
+    /// Leave Alone rules re-applied live at commit time. The Flow sets this
+    /// before calling `commit(plan:)`.
+    public var protections: ReviewProtections = .none
+    public var ruleCalendar: Calendar = .current
 
     public init(
         loader: LibraryLoader,
         checker: LiveStateChecker = LiveStateChecker(),
         log: DeletionLog,
         sensitivity: String = "normal",
-        sizeProvider: AssetSizeProviding? = nil
+        sizeProvider: AssetSizeProviding? = nil,
+        protections: ReviewProtections = .none
     ) {
         self.loader = loader
         self.checker = checker
         self.log = log
         self.sensitivity = sensitivity
         self.sizeProvider = sizeProvider
+        self.protections = protections
     }
 
     /// Run one commit. Nothing is deleted unless the live re-check passed for
@@ -171,7 +178,10 @@ public struct Committer: Sendable {
                                  error: localized("nothing valid to delete"))
         }
 
-        let (allowed, failures) = try await checker.check(plan: plan, using: loader)
+        let (allowed, failures) = try await checker.check(
+            plan: plan, using: loader, protections: protections,
+            calendar: ruleCalendar
+        )
 
         guard failures.isEmpty else {
             let skipped = Dictionary(

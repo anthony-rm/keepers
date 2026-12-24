@@ -40,11 +40,19 @@ public struct LiveFlags: Hashable, Sendable {
     public var isFavorite: Bool
     public var isHidden: Bool
     public var hasAdjustments: Bool
+    /// Live scan data used by Leave Alone rules at commit time. Nil means
+    /// "unknown" and is protected whenever a rule needs it.
+    public var creationDate: Date?
+    public var albumIDs: Set<String>?
 
-    public init(isFavorite: Bool = false, isHidden: Bool = false, hasAdjustments: Bool = false) {
+    public init(isFavorite: Bool = false, isHidden: Bool = false,
+                hasAdjustments: Bool = false, creationDate: Date? = nil,
+                albumIDs: Set<String>? = nil) {
         self.isFavorite = isFavorite
         self.isHidden = isHidden
         self.hasAdjustments = hasAdjustments
+        self.creationDate = creationDate
+        self.albumIDs = albumIDs
     }
 
     public var isProtected: Bool { isFavorite || isHidden || hasAdjustments }
@@ -64,4 +72,5 @@ public enum ProtectionReason: String, Hashable, Sendable, CaseIterable {
     case favorite
     case edited
     case hidden
+    case rule
 }

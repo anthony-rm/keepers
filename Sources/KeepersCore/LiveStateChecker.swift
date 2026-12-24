@@ -32,7 +32,9 @@ public struct LiveStateChecker: Sendable {
     /// every identifier is treated as `.unverified`.
     public func check(
         plan: DeletionPlan,
-        using loader: LibraryLoader
+        using loader: LibraryLoader,
+        protections: ReviewProtections = .none,
+        calendar: Calendar = .current
     ) async throws -> (allowed: [String], failures: [Failure]) {
         let targets = plan.deleteIdentifiers
         guard !targets.isEmpty else { return ([], []) }
@@ -62,6 +64,12 @@ public struct LiveStateChecker: Sendable {
                     failures.append(Failure(identifier: identifier, reason: reason))
                     continue
                 }
+            }
+            if protections.isProtected(creationDate: flags.creationDate,
+                                       albumIDs: flags.albumIDs,
+                                       calendar: calendar) {
+                failures.append(Failure(identifier: identifier, reason: .rule))
+                continue
             }
             allowed.append(identifier)
         }
