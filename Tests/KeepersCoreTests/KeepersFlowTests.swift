@@ -174,10 +174,20 @@ struct KeepersFlowTests {
         for id in ["a", "b", "c"] { flow.handleTileTap(id) }
 
         #expect(flow.groups.contains { $0.size == 3 })
-        #expect(flow.commitButtonTitle == "Delete 3 photos")
+        #expect(flow.commitButtonTitle == "Move 3 photos")
         #expect(flow.canCommit)
         #expect(flow.commitBlockerMessage == nil)
         #expect(!flow.isRevertedByPlan("a"))
+    }
+
+    @Test func buttonTitleUsesMoveWordingForOnePhoto() async {
+        let (flow, _, _) = makeFlow(assets: [
+            photo("a", at: 0), photo("b", at: 3),
+            photo("c", at: 500), photo("d", at: 503),
+        ])
+        await flow.requestAccessThenScan()
+        flow.handleTileTap("a")
+        #expect(flow.commitButtonTitle == "Move 1 photo")
     }
 
     @Test func blockingProtectionIsExplainedInPlainWords() async {

@@ -252,7 +252,7 @@ struct OnboardingView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.shield.fill")
                     .foregroundStyle(KeepersBrand.color)
-                Text("Nothing moves until you press Delete.")
+                Text("Nothing moves until you press Move.")
                     .foregroundStyle(.secondary)
             }
             .font(.callout)
@@ -900,6 +900,15 @@ struct GroupCardView: View {
                       ? "Return this group to unfinished (⇧⌘↩)"
                       : "Mark this group as finished (⇧⌘↩)")
                 .accessibilityLabel(model.isGroupReviewed(group) ? "Unfinish group" : "Finish group")
+
+                if group.assetIdentifiers.contains(where: { model.isMarked($0) }) {
+                    Button("Keep All") {
+                        model.clearMarks(in: group)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Unmark every photo in this group")
+                    .accessibilityLabel("Keep all photos in this group")
+                }
             }
             .font(.callout)
             .frame(height: 20, alignment: .center)

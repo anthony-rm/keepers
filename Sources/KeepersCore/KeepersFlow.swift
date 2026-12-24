@@ -1417,8 +1417,8 @@ public final class KeepersFlow: ObservableObject {
         let plan = currentPlan()
         if plan.ok, !plan.deleteIdentifiers.isEmpty {
             let n = plan.deleteIdentifiers.count
-            return n == 1 ? localized("Delete 1 photo")
-                          : localized("Delete %d photos", n)
+            return n == 1 ? localized("Move 1 photo")
+                          : localized("Move %d photos", n)
         }
         return localized("Review when ready")
     }

@@ -312,3 +312,13 @@
 "Protected: %@" = "受保护：%@";
 "Certain matches only" = "仅显示确定的匹配";
 "Show only groups that looked clearly alike." = "只显示明显相似的分组。";
+"Move 1 photo" = "移动 1 张照片";
+"Move %d photos" = "移动 %d 张照片";
+"Keep All" = "全部保留";
+"Unmark every photo in this group" = "取消此组中所有照片的标记";
+"Keep all photos in this group" = "保留此组中的所有照片";
+"Nothing moves until you press Move." = "在按下“移动”之前，什么都不会移动。";
+"Move marked photos" = "移动已标记的照片";
+"Nothing moves until you press Move. Photos makes the change, not Keepers." = "按下“移动”之前什么都不会移动。执行更改的是“照片”，不是 Keepers。";
+"Keep only the shown photo and unmark the rest of its group" = "只保留显示的这张照片，并取消其所在组其余照片的标记";
+"Keep only this photo" = "只保留这张照片";

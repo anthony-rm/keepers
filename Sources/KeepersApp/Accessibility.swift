@@ -43,7 +43,7 @@ struct ShortcutsView: View {
         Row(keys: "⌘R", action: "Refresh scan"),
         Row(keys: "⌘=", action: "Bigger photos"),
         Row(keys: "⌘−", action: "Smaller photos"),
-        Row(keys: "⌘⌫", action: "Delete marked photos"),
+        Row(keys: "⌘⌫", action: "Move marked photos"),
     ]
 
     private let previewRows: [Row] = [
@@ -54,7 +54,7 @@ struct ShortcutsView: View {
         Row(keys: "Double-click", action: "Zoom to 100% / back to fit"),
         Row(keys: "Pinch", action: "Zoom"),
         Row(keys: "Drag", action: "Pan while zoomed"),
-        Row(keys: "⌘⌫", action: "Delete marked photos"),
+        Row(keys: "⌘⌫", action: "Move marked photos"),
     ]
 
     private let trackpadRows: [Row] = [

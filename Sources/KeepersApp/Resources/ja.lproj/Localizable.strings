@@ -312,3 +312,13 @@
 "Protected: %@" = "保護対象：%@";
 "Certain matches only" = "確実な一致のみ";
 "Show only groups that looked clearly alike." = "はっきり似ているグループだけを表示します。";
+"Move 1 photo" = "写真 1 枚を移動";
+"Move %d photos" = "写真 %d 枚を移動";
+"Keep All" = "すべて残す";
+"Unmark every photo in this group" = "このグループのすべての写真のマークを外す";
+"Keep all photos in this group" = "このグループの写真をすべて残す";
+"Nothing moves until you press Move." = "移動を押すまで何も移動されません。";
+"Move marked photos" = "マークした写真を移動";
+"Nothing moves until you press Move. Photos makes the change, not Keepers." = "移動を押すまで何も移動されません。変更を行うのは写真アプリで、Keepers ではありません。";
+"Keep only the shown photo and unmark the rest of its group" = "表示中の写真だけを残し、グループ内のほかの写真のマークを外す";
+"Keep only this photo" = "この写真だけを残す";

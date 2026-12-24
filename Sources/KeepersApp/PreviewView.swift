@@ -117,6 +117,20 @@ struct PhotoPreviewOverlay: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Divider().frame(height: 20)
+                if let identifier = model.previewIdentifier,
+                   let group = model.visibleGroups.first(where: {
+                       $0.assetIdentifiers.contains(identifier)
+                   }) {
+                    Button("Why") { model.openInspector(for: group) }
+                        .nativeBarButton()
+                        .help("Why these photos are grouped")
+                        .accessibilityLabel("Why this group")
+                    Button("Keep Only This") { model.deleteOthers(keeping: identifier) }
+                        .nativeBarButton()
+                        .help("Keep only the shown photo and unmark the rest of its group")
+                        .accessibilityLabel("Keep only this photo")
+                    Divider().frame(height: 20)
+                }
                 Button("Close") { model.closePreview() }
                     .nativeBarButton()
                     .help("Close preview (Space or Esc)")

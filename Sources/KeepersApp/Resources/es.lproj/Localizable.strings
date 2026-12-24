@@ -312,3 +312,13 @@
 "Protected: %@" = "Protegidas: %@";
 "Certain matches only" = "Solo coincidencias claras";
 "Show only groups that looked clearly alike." = "Mostrar solo grupos que se parecían claramente.";
+"Move 1 photo" = "Mover 1 foto";
+"Move %d photos" = "Mover %d fotos";
+"Keep All" = "Conservar todo";
+"Unmark every photo in this group" = "Desmarcar todas las fotos de este grupo";
+"Keep all photos in this group" = "Conservar todas las fotos de este grupo";
+"Nothing moves until you press Move." = "Nada se mueve hasta que pulses Mover.";
+"Move marked photos" = "Mover fotos marcadas";
+"Nothing moves until you press Move. Photos makes the change, not Keepers." = "Nada se mueve hasta que pulses Mover. Fotos hace el cambio, no Keepers.";
+"Keep only the shown photo and unmark the rest of its group" = "Conservar solo la foto mostrada y desmarcar el resto de su grupo";
+"Keep only this photo" = "Conservar solo esta foto";
