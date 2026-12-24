@@ -468,7 +468,9 @@ struct ReviewView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .center)
                             }
-                            .padding(16)
+                            .padding(.top, 16)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 24)
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
@@ -561,12 +563,12 @@ struct ReviewView: View {
                         performScroll(proxy, request: request)
                         model.clearScrollRequest(request.id)
                     }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        bottomBar
+                            .disabled(model.isCommitting)
+                    }
                 }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar
-                .disabled(model.isCommitting)
         }
         .navigationTitle("Review")
         .frame(minWidth: 720, minHeight: 480)

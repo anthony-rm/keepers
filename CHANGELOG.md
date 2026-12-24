@@ -20,6 +20,11 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 - README explains the safety flow, the new inspectors and Leave Alone in plain words.
 - New app icon: three stacked photo prints with the kept print forward and a check seal on a blue squircle tile — part of the shared Lightfast icon family with Shrinkers.
 
+### Fixed
+
+- Reaching the last photos: the bottom bar is now a safe-area inset of the review ScrollView itself, so the final cards scroll clear of it, and the scroll content keeps extra bottom clearance.
+- The Why This Group inspector lays its photo cards out in a vertical grid instead of a horizontal strip, so long groups can be scrolled to the last photo with a normal mouse wheel or trackpad gesture.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

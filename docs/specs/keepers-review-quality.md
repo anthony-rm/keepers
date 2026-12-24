@@ -61,8 +61,9 @@ paths no longer mention videos.
 - **UI:** `GroupInspectorView` sheet shows the Slice 1 explanation, then every
   member as a selectable card (image, Keeping / Marked for deletion, capture
   date, dimensions, reported size when available, Favorite / Edited / Hidden /
-  Live words. Clicking a card toggles its mark through `handleTileTap`.
-  Escape/Done closes.
+  Live words). Cards wrap in a three-column vertical grid so long groups scroll
+  to the last member with the normal wheel. Clicking a card toggles its mark
+  through `handleTileTap`. Escape/Done closes.
 - **Amends invariant 6** for this sheet only; the review stream still shows no
   metadata.
 - **Tests:** `KeepersFlowTests` size load only for inspected members, stale

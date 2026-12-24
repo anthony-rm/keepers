@@ -22,7 +22,7 @@ struct GroupInspectorView: View {
             photoSection
         }
         .padding(24)
-        .frame(minWidth: 620, minHeight: 460)
+        .frame(minWidth: 680, minHeight: 460)
         .accessibilityElement(children: .contain)
         .onExitCommand { model.closeInspector() }
         .task(id: group.groupKey) { await model.loadInspectorSizes() }
@@ -67,8 +67,13 @@ struct GroupInspectorView: View {
     }
 
     private var photoSection: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 14) {
+        ScrollView(.vertical) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 190, maximum: 190),
+                                   spacing: 14, alignment: .top)],
+                alignment: .leading,
+                spacing: 16
+            ) {
                 ForEach(group.assetIdentifiers, id: \.self) { identifier in
                     photoCard(identifier)
                 }
