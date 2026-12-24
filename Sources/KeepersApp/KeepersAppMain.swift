@@ -65,6 +65,14 @@ struct RootView: View {
         )) {
             ParametersView(model: model)
         }
+        .sheet(isPresented: Binding(
+            get: { model.inspectedGroup != nil },
+            set: { if !$0 { model.closeInspector() } }
+        )) {
+            if let group = model.inspectedGroup {
+                GroupInspectorView(model: model, images: images, group: group)
+            }
+        }
         .alert("Couldn't open that library", isPresented: Binding(
             get: { model.libraryOpenError != nil },
             set: { if !$0 { model.dismissLibraryOpenError() } }
@@ -874,6 +882,15 @@ struct GroupCardView: View {
                 .accessibilityLabel("Preview group")
 
                 Button {
+                    model.openInspector(for: group)
+                } label: {
+                    Label("Why", systemImage: "info.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Why these photos are grouped")
+                .accessibilityLabel("Why this group")
+
+                Button {
                     model.toggleGroupReviewed(group)
                 } label: {
                     Text(model.isGroupReviewed(group) ? "Unfinish" : "Finish")
@@ -909,6 +926,9 @@ struct GroupCardView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Group of \(group.assetIdentifiers.count) photos")
         .contextMenu {
+            Button("Why This Group") {
+                model.openInspector(for: group)
+            }
             Button("Mark All in Group") {
                 model.markAll(in: group)
             }
@@ -1129,6 +1149,7 @@ enum UIPreferences {
     private static let lookalikesKey = "KeepersIncludeCopies"
     private static let groupingOverridesKey = "KeepersGroupingOverrides"
     private static let onlyUnfinishedKey = "KeepersUnfinishedOnly"
+    private static let certainOnlyKey = "KeepersCertainOnly"
     private static let burstsOnlyKey = "KeepersBurstsOnly"
     private static let albumKey = "KeepersSelectedAlbum"
     private static let groupOrderKey = "KeepersGroupOrder"
@@ -1141,6 +1162,7 @@ enum UIPreferences {
             screenshotsKey: false,
             lookalikesKey: false,
             onlyUnfinishedKey: false,
+            certainOnlyKey: false,
             burstsOnlyKey: false,
             albumKey: "",
             groupOrderKey: GroupOrderMode.newest.rawValue,
@@ -1197,6 +1219,11 @@ enum UIPreferences {
     static var onlyUnfinished: Bool {
         get { UserDefaults.standard.bool(forKey: onlyUnfinishedKey) }
         set { UserDefaults.standard.set(newValue, forKey: onlyUnfinishedKey) }
+    }
+
+    static var certainOnly: Bool {
+        get { UserDefaults.standard.bool(forKey: certainOnlyKey) }
+        set { UserDefaults.standard.set(newValue, forKey: certainOnlyKey) }
     }
 
     static var burstsOnly: Bool {
@@ -1320,6 +1347,7 @@ struct KeepersDesktopApp: App {
                 preferredLookalikes: UIPreferences.lookalikes,
                 preferredGroupingOverrides: UIPreferences.groupingOverrides,
                 preferredOnlyUnfinished: UIPreferences.onlyUnfinished,
+                preferredCertainOnly: UIPreferences.certainOnly,
                 preferredFocusedIdentifier: UIPreferences.lastFocusedIdentifier,
                 cache: .defaultStore(),
                 changeObserver: PhotoKitLibraryChangeObserver(),
@@ -1387,6 +1415,10 @@ struct KeepersDesktopApp: App {
                 .onChange(of: model.showOnlyUnfinished) { newValue in
                     guard !DemoMode.isActive else { return }
                     UIPreferences.onlyUnfinished = newValue
+                }
+                .onChange(of: model.certainOnly) { newValue in
+                    guard !DemoMode.isActive else { return }
+                    UIPreferences.certainOnly = newValue
                 }
                 .onChange(of: model.showBurstsOnly) { newValue in
                     guard !DemoMode.isActive else { return }

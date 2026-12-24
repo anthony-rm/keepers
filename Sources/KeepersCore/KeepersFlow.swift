@@ -226,6 +226,10 @@ public final class KeepersFlow: ObservableObject {
     @Published public private(set) var albums: [PhotoAlbum] = []
     /// The album the review is narrowed to; nil reviews the whole library.
     @Published public private(set) var selectedAlbumID: String?
+    /// What the Why This Group inspector is showing, keyed on stable groupKey.
+    @Published public private(set) var inspectedGroupKey: String?
+    /// Narrow the stream to high-confidence groups; never changes grouping.
+    @Published public var certainOnly = false
     /// Narrow the stream to groups that contain a burst cluster.
     @Published public var showBurstsOnly = false
 
@@ -489,6 +493,7 @@ public final class KeepersFlow: ObservableObject {
         preferredLookalikes: Bool = false,
         preferredGroupingOverrides: GroupingOverrides = GroupingOverrides(),
         preferredOnlyUnfinished: Bool = false,
+        preferredCertainOnly: Bool = false,
         preferredFocusedIdentifier: String? = nil,
         cache: GroupingCacheStore? = nil,
         changeObserver: LibraryChangeObserving? = nil,
@@ -525,6 +530,7 @@ public final class KeepersFlow: ObservableObject {
         self.lookalikesEnabled = preferredLookalikes
         self.groupingOverrides = preferredGroupingOverrides
         self.showOnlyUnfinished = preferredOnlyUnfinished
+        self.certainOnly = preferredCertainOnly
         self.showBurstsOnly = preferredBurstsOnly
         self.selectedAlbumID = preferredAlbumID
         self.groupOrder = preferredGroupOrder
@@ -563,7 +569,7 @@ public final class KeepersFlow: ObservableObject {
     public var hasCustomParameters: Bool {
         sensitivity != .normal || screenshotsEnabled || lookalikesEnabled
             || !groupingOverrides.isEmpty || selectedAlbumID != nil
-            || showOnlyUnfinished || showBurstsOnly || groupOrder != .newest
+            || showOnlyUnfinished || showBurstsOnly || certainOnly || groupOrder != .newest
     }
 
     private func syncOverrideDrafts() {
@@ -645,6 +651,7 @@ public final class KeepersFlow: ObservableObject {
         syncOverrideDrafts()
         showOnlyUnfinished = false
         showBurstsOnly = false
+        certainOnly = false
         if selectedAlbumID != nil {
             selectedAlbumID = nil
             needsRegroup = true
@@ -764,6 +771,7 @@ public final class KeepersFlow: ObservableObject {
         // A scan can fire while preview is open (menu-triggered); the
         // memberships it is about to rebuild must not stay on screen.
         closePreview()
+        closeInspector()
         pendingUnlockIdentifier = nil
         invalidatePlan()
 
@@ -1277,6 +1285,28 @@ public final class KeepersFlow: ObservableObject {
     public var selectedAlbumTitle: String? {
         guard let selectedAlbumID else { return nil }
         return albums.first { $0.id == selectedAlbumID }?.title
+    }
+
+    // MARK: - Why This Group inspector
+
+    public var inspectedGroup: Group? {
+        guard let key = inspectedGroupKey else { return nil }
+        return groups.first { $0.groupKey == key }
+    }
+
+    public var inspectedExplanation: GroupExplanation? {
+        guard let group = inspectedGroup else { return nil }
+        return explainGroup(group, assetsByIdentifier: assetsByIdentifier)
+    }
+
+    public func openInspector(for group: Group) {
+        guard phase == .review, !isCommitting else { return }
+        guard groups.contains(where: { $0.groupKey == group.groupKey }) else { return }
+        inspectedGroupKey = group.groupKey
+    }
+
+    public func closeInspector() {
+        inspectedGroupKey = nil
     }
 
     /// The "Refresh Scan" menu action: a genuine re-enumeration, not the
@@ -2083,6 +2113,9 @@ public final class KeepersFlow: ObservableObject {
         if showBurstsOnly {
             result = result.filter(groupHasBurst)
         }
+        if certainOnly {
+            result = result.filter { $0.confidence == .high }
+        }
         return result
     }
 
@@ -2482,6 +2515,7 @@ public final class KeepersFlow: ObservableObject {
         redoStack = []
         clearFocus()
         previewIdentifier = nil
+        closeInspector()
         groupOrder = preferredGroupOrder
         shuffleSeed = nil
         pendingUnlockIdentifier = nil
@@ -2497,6 +2531,7 @@ public final class KeepersFlow: ObservableObject {
         libraryOpenError = nil
         historyPresented = false
         statsPresented = false
+        inspectedGroupKey = nil
         potentialSavings = .empty
         isEstimatingSavings = false
         parametersPresented = false

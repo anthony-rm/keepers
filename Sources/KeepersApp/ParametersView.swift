@@ -200,6 +200,9 @@ struct ParametersView: View {
             Toggle("Bursts only", isOn: $model.showBurstsOnly)
                 .toggleStyle(.checkbox)
                 .help("Show only groups with a burst.")
+            Toggle("Certain matches only", isOn: $model.certainOnly)
+                .toggleStyle(.checkbox)
+                .help("Show only groups that looked clearly alike.")
         }
     }
 
