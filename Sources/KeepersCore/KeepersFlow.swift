@@ -1020,7 +1020,7 @@ public final class KeepersFlow: ObservableObject {
             clearFocus()
         }
         invalidatePlan()
-        applyOrderSnapshot()
+        applyOrderSnapshot(animate: false)
         persist()
         saveGroupingCache(assets: assets, result: result, settings: settings)
         if result.groups.count != previousGroupCount
@@ -1175,7 +1175,14 @@ public final class KeepersFlow: ObservableObject {
         lastCardBounds = [:]
         scrollAnchorKey = nil
         externalLibraryChangeDetected = false
-        applyOrderSnapshot()
+        // A rescan can drop the focused photo (content resolution split its
+        // group, or the photo left the scope): the focus cursor and its ring
+        // must not outlive the element they point at.
+        if let focused = focusedIdentifier,
+           !groups.contains(where: { $0.assetIdentifiers.contains(focused) }) {
+            clearFocus()
+        }
+        applyOrderSnapshot(animate: false)
         if let preferred = preferredFocusedIdentifier {
             preferredFocusedIdentifier = nil
             if let group = visibleGroups.first(where: { $0.assetIdentifiers.contains(preferred) }) {
@@ -1256,18 +1263,23 @@ public final class KeepersFlow: ObservableObject {
             return nil
         case .assetUpdates(let identifiers):
             guard !identifiers.isEmpty else { break }
-            guard let fresh = try? await loader.snapshots(for: Array(identifiers)) else { return nil }
-            var freshByID: [String: AssetSnapshot] = [:]
-            freshByID.reserveCapacity(fresh.count)
-            for snapshot in fresh { freshByID[snapshot.localIdentifier] = snapshot }
+            // Only assets this cache actually describes matter: Photos also
+            // reports in-place updates for videos and for photos outside the
+            // album scope, and neither is part of the analysis. An updated
+            // photo the cache knows must still be readable and group-compatible
+            // — anything else reruns the whole scan.
             var indexByID: [String: Int] = [:]
             indexByID.reserveCapacity(patched.assets.count)
             for (index, asset) in patched.assets.enumerated() {
                 indexByID[asset.localIdentifier] = index
             }
-            for identifier in identifiers {
-                // An updated asset that vanished, or one the cache never had,
-                // is membership movement — fall back to a full scan.
+            let known = identifiers.filter { indexByID[$0] != nil }
+            guard !known.isEmpty else { break }
+            guard let fresh = try? await loader.snapshots(for: Array(known)) else { return nil }
+            var freshByID: [String: AssetSnapshot] = [:]
+            freshByID.reserveCapacity(fresh.count)
+            for snapshot in fresh { freshByID[snapshot.localIdentifier] = snapshot }
+            for identifier in known {
                 guard let current = freshByID[identifier],
                       let index = indexByID[identifier],
                       patched.assets[index].matchesGroupingFields(of: current)
@@ -1471,7 +1483,7 @@ public final class KeepersFlow: ObservableObject {
         undoStack = []
         redoStack = []
         invalidatePlan()
-        applyOrderSnapshot()
+        applyOrderSnapshot(animate: false)
         persist()
     }
 
@@ -2476,11 +2488,15 @@ public final class KeepersFlow: ObservableObject {
     }
 
     /// A stable ordering moment: the reviewed memory takes effect now, never
-    /// while a scroll is in progress.
-    private func applyOrderSnapshot() {
+    /// while a scroll is in progress. Bulk membership swaps (a pass merge, a
+    /// rescan) pass `animate: false`: every card may be replaced at once, and
+    /// animating that swap leaves outgoing cards — and a focus ring drawn on
+    /// one of them — fading for the spring's duration after their photos are
+    /// already gone.
+    private func applyOrderSnapshot(animate: Bool = true) {
         appliedReviewedKeys = reviewedGroupKeys
         resetLayoutTracking()
-        orderRevision += 1
+        if animate { orderRevision += 1 }
     }
 
     // MARK: - Order controls & scroll anchoring
@@ -2823,6 +2839,10 @@ public final class KeepersFlow: ObservableObject {
                 ownChangeGraceUntil = Date().addingTimeInterval(ownChangeSuppressionSeconds)
             }
             cache?.delete()
+        }
+        if let focused = focusedIdentifier,
+           !groups.contains(where: { $0.assetIdentifiers.contains(focused) }) {
+            clearFocus()
         }
         persist()
         undoStack = []

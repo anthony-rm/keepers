@@ -533,9 +533,6 @@ struct ReviewView: View {
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
                             .animation(reduceMotion ? nil
-                                       : .spring(response: 0.42, dampingFraction: 0.84),
-                                       value: groups.map(\.groupKey))
-                            .animation(reduceMotion ? nil
                                        : .spring(response: 0.34, dampingFraction: 0.86),
                                        value: model.tilePointSize)
                             .animation(reduceMotion ? nil

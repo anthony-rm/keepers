@@ -61,7 +61,7 @@ private final class SwitchableTokens: LibraryChangeTokens, @unchecked Sendable {
 
 private final class CountingLoader: LibraryLoader, @unchecked Sendable {
     private let lock = NSLock()
-    private let assets: [AssetSnapshot]
+    private var assets: [AssetSnapshot]
     private var count = 0
     /// Fresh snapshots served for `snapshots(for:)`; empty means "cannot read".
     var snapshotProvider: (([String]) -> [AssetSnapshot])?
@@ -73,9 +73,13 @@ private final class CountingLoader: LibraryLoader, @unchecked Sendable {
         return count
     }
 
+    func replaceAssets(with newAssets: [AssetSnapshot]) {
+        lock.lock(); assets = newAssets; lock.unlock()
+    }
+
     func loadAll() async throws -> [AssetSnapshot] {
-        lock.lock(); count += 1; lock.unlock()
-        return assets
+        lock.lock(); count += 1; let snapshot = assets; lock.unlock()
+        return snapshot
     }
 
     func snapshots(for identifiers: [String]) async throws -> [AssetSnapshot] {
@@ -421,6 +425,54 @@ struct ReviewOptionsAndCacheTests {
                              tokens: tokens, cache: home.cache)
         await third.resumeIfPossible()
         #expect(loader.loadAllCount == 3)
+    }
+
+    /// Photos reports in-place updates for assets the analysis never contained
+    /// (videos, photos outside the album scope). Those must not invalidate the
+    /// cache — and must not be fetched from the loader either.
+    @Test func updatesToAssetsOutsideTheAnalysisKeepTheCache() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        final class Capture: @unchecked Sendable { var ids: [String] = [] }
+        let requested = Capture()
+        loader.snapshotProvider = { identifiers in
+            requested.ids = identifiers
+            return [photo("b-b", at: 1003)]
+        }
+        tokens.setChange(.assetUpdates(["video-1", "b-b"]), reportToken: "token-2")
+
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 1, "a video update is not an analysis change")
+        #expect(requested.ids == ["b-b"], "only assets the cache describes are re-read")
+        #expect(second.phase == .review)
+    }
+
+    /// A rescan that no longer groups the focused photo drops the focus
+    /// cursor instead of pointing at an element that is gone.
+    @Test func rescanDropsFocusWhenTheFocusedPhotoIsNoLongerGrouped() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let flow = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                            tokens: tokens, cache: home.cache)
+        await flow.resumeIfPossible()
+        flow.handleTileTap("a-a")
+        #expect(flow.focusedIdentifier == "a-a")
+
+        loader.replaceAssets(with: pair(id: "z", at: 5000))
+        tokens.advanceTo("token-2")
+        await flow.refreshScan()
+        #expect(flow.focusedIdentifier == nil)
+        #expect(flow.focusedGroupKey == nil)
+        #expect(flow.groups.count == 1)
     }
 
     /// Saved marks survive Photos' bookkeeping churn; an update to a marked
