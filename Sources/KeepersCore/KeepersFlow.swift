@@ -2909,6 +2909,29 @@ public final class KeepersFlow: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Memo for `currentFingerprint()`: the fingerprint hashes the whole
+    /// analysis (settings + every group + every asset id), which is ~5 ms on a
+    /// 10k-photo library and was paid on every mark tap and every reviewed
+    /// key flush even though none of those change the analysis. Comparing the
+    /// inputs costs a fraction of a millisecond and can never go stale:
+    /// whatever moves them (settings, groups, assets) fails the comparison.
+    private var fingerprintMemo: (settings: GroupingSettings, groups: [Group],
+                                  assets: Set<String>, fingerprint: SessionFingerprint)?
+
+    private func currentFingerprint() -> SessionFingerprint {
+        let settings = currentSettings
+        let assets = Set(assetsByIdentifier.keys)
+        if let memo = fingerprintMemo, memo.settings == settings,
+           memo.assets == assets, memo.groups == groups {
+            return memo.fingerprint
+        }
+        let fingerprint = SessionFingerprint(
+            settings: settings, groups: groups, assetIdentifiers: Array(assets)
+        )
+        fingerprintMemo = (settings, groups, assets, fingerprint)
+        return fingerprint
+    }
+
     private func persist() {
         // While the time-free passes are still adding groups, the queue on
         // screen is intentionally partial: writing it would overwrite the
@@ -2919,11 +2942,7 @@ public final class KeepersFlow: ObservableObject {
         reviewedMemoryTask?.cancel()
         reviewedMemoryTask = nil
         guard !groups.isEmpty || hasSavedSession else { return }   // nothing to attach decisions to
-        let fingerprint = SessionFingerprint(
-            settings: currentSettings,
-            groups: groups,
-            assetIdentifiers: Array(assetsByIdentifier.keys)
-        )
+        let fingerprint = currentFingerprint()
         let selections = marks.map { identifier, action in
             SavedSelection(identifier: identifier, action: action,
                            overrides: Array(overrides[identifier] ?? [])

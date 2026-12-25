@@ -65,9 +65,7 @@ public struct GroupingCacheStore: Sendable {
         // keep full precision so restored snapshots stay faithful.
         let encoder = JSONEncoder()
         let data = try encoder.encode(entry)
-        let tmp = fileURL.appendingPathExtension("tmp")
-        try data.write(to: tmp, options: .atomic)
-        _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: tmp)
+        try data.write(to: fileURL, options: .atomic)
     }
 
     public func delete() {

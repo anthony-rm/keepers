@@ -506,6 +506,35 @@ struct ReviewOptionsAndCacheTests {
 
     // MARK: - Trackpad gestures (Core helpers)
 
+    /// The session fingerprint is memoized between writes; it must still
+    /// follow the analysis when settings or membership move.
+    @Test func memoizedFingerprintFollowsTheAnalysis() async throws {
+        let home = TestHome()
+        let tokens = SwitchableTokens()
+        let assets = threeGroups()
+        let ids = assets.map(\.localIdentifier)
+        let flow = makeFlow(assets: assets, home: home, tokens: tokens, cache: home.cache)
+        await flow.resumeIfPossible()
+        flow.toggleMark("a-a")
+        let firstCache = try home.cache.load()
+        let firstExpected = SessionFingerprint(settings: firstCache.settings,
+                                               groups: firstCache.result.groups,
+                                               assetIdentifiers: ids)
+        #expect(try home.store.load().fingerprint == firstExpected.value)
+
+        let wider = makeFlow(assets: assets, home: home, tokens: tokens, cache: home.cache,
+                             preferredSensitivity: .wider)
+        await wider.resumeIfPossible()
+        wider.toggleMark("a-a")
+        let second = try home.store.load()
+        #expect(second.fingerprint != firstExpected.value)
+        let secondCache = try home.cache.load()
+        let secondExpected = SessionFingerprint(settings: secondCache.settings,
+                                                groups: secondCache.result.groups,
+                                                assetIdentifiers: ids)
+        #expect(second.fingerprint == secondExpected.value)
+    }
+
     @Test func pinchScalesTilesAlongTheZoomLadder() async {
         let home = TestHome()
         let flow = makeFlow(assets: threeGroups(), home: home)

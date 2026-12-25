@@ -48,48 +48,21 @@ public enum ThumbnailStore {
     /// its short edge. Preview draws `.aspectRatio(fit)`, so it keeps
     /// `.aspectFit`.
     ///
-    /// Delivery is **one frame, at full requested quality** — never
-    /// `.opportunistic`. The opportunistic mode delivers a degraded low-res
-    /// frame first and the sharp frame only in a second callback; a caller
-    /// that displays the first delivery (which is the whole point of showing
-    /// *anything* fast) paints the degraded frame and the sharp replacement
-    /// lands where the UI never re-reads it. That was the stream's permanent
-    /// blur: tiles rendered the intentionally low-quality preview forever.
-    /// `LazyVStack` keeps the request count bounded to what is on screen, so
-    /// the instant-fill of the degraded frame buys nothing worth the blur.
-    public static func image(
-        for identifier: String,
-        pixelSize: CGFloat = 240,
-        contentMode: PHImageContentMode = .aspectFill
-    ) async -> NSImage? {
-        await image(for: identifier, pixelSize: pixelSize,
-                    fit: contentMode == .aspectFill ? .fill : .fit)
-    }
-
-    private static let demoLock = NSLock()
-    private static var demoProvider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
-
-    /// Demo mode (`--demo` launch flag) swaps in generated artwork so the app
-    /// can be exercised and screenshotted without touching a real library.
-    public static func installDemoImageProvider(
-        _ provider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
-    ) {
-        demoLock.lock()
-        demoProvider = provider
-        demoLock.unlock()
-    }
-
-    private static func currentDemoProvider() -> ((String, CGFloat, ThumbnailFit) -> NSImage?)? {
-        demoLock.lock()
-        defer { demoLock.unlock() }
-        return demoProvider
-    }
-
+    /// Delivery is one frame at full requested quality unless the caller
+    /// supplies `onFirstFrame`: then PhotoKit's opportunistic mode sends a
+    /// quick low-resolution frame first (handed to `onFirstFrame`, never
+    /// cached) and the sharp frame second (cached and returned). The stream's
+    /// tiles use it to show something immediately while the sharp frame
+    /// decodes; `onFirstFrame` is what makes that safe — the earlier permanent
+    /// blur came from showing the first frame and never re-reading the second.
+    /// Feature prints and hashing pass no callback and stay single-shot high
+    /// quality, so measurements never see a degraded frame.
     public static func image(
         for identifier: String,
         pixelSize: CGFloat = 240,
         fit: ThumbnailFit,
-        resize: PHImageRequestOptionsResizeMode = .fast
+        resize: PHImageRequestOptionsResizeMode = .fast,
+        onFirstFrame: (@Sendable (NSImage) -> Void)? = nil
     ) async -> NSImage? {
         let contentMode = fit.contentMode
         let size = CGSize(width: pixelSize, height: pixelSize)
@@ -111,13 +84,18 @@ public enum ThumbnailStore {
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = true
             options.resizeMode = resize
-            options.deliveryMode = .highQualityFormat
+            options.deliveryMode = onFirstFrame == nil ? .highQualityFormat : .opportunistic
             var resumed = false
             manager.requestImage(
                 for: asset, targetSize: size, contentMode: contentMode,
                 options: options
             ) { image, info in
                 guard !resumed else { return }
+                let degraded = (info?[PHImageResultIsDegradedKey] as? NSNumber)?.boolValue ?? false
+                if degraded {
+                    if let image, let onFirstFrame { onFirstFrame(image) }
+                    return
+                }
                 if let image {
                     resumed = true
                     cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image))
@@ -133,10 +111,42 @@ public enum ThumbnailStore {
         }
     }
 
+    /// One PhotoKit fetch per thumbnail request was a round trip per tile;
+    /// the asset object is only used to ask for pixels, so a bounded cache of
+    /// recently requested assets is safe (a stale entry after a library change
+    /// simply answers nil, and the tile offers retry).
+    private static let assets: NSCache<NSString, PHAsset> = {
+        let cache = NSCache<NSString, PHAsset>()
+        cache.countLimit = 512
+        return cache
+    }()
+
     private static func fetchAsset(_ identifier: String) -> PHAsset? {
+        if let cached = assets.object(forKey: identifier as NSString) { return cached }
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil)
         guard fetch.count > 0 else { return nil }
-        return fetch.object(at: 0)
+        let asset = fetch.object(at: 0)
+        assets.setObject(asset, forKey: identifier as NSString)
+        return asset
+    }
+
+    private static let demoLock = NSLock()
+    private static var demoProvider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
+
+    /// Demo mode (`--demo` launch flag) swaps in generated artwork so the app
+    /// can be exercised and screenshotted without touching a real library.
+    public static func installDemoImageProvider(
+        _ provider: ((String, CGFloat, ThumbnailFit) -> NSImage?)?
+    ) {
+        demoLock.lock()
+        demoProvider = provider
+        demoLock.unlock()
+    }
+
+    private static func currentDemoProvider() -> ((String, CGFloat, ThumbnailFit) -> NSImage?)? {
+        demoLock.lock()
+        defer { demoLock.unlock() }
+        return demoProvider
     }
 
     /// Bitmap bytes, the number `totalCostLimit` assumes entries carry.

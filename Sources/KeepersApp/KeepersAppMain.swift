@@ -1053,7 +1053,7 @@ struct GroupCardView: View {
 /// just the photo.
 struct PhotoTileView: View {
     @ObservedObject var model: KeepersFlow
-    @ObservedObject var images: ReviewImagesStore
+    var images: ReviewImagesStore
     let identifier: String
     var pointSize: Double = 132
     /// Wider than tall for the stretched lone tile of an odd group; nil = square.
@@ -1412,7 +1412,7 @@ enum LightfastLinks {
 @main
 struct KeepersDesktopApp: App {
     @StateObject private var model: KeepersFlow
-    @StateObject private var images = ReviewImagesStore()
+    private let images = ReviewImagesStore()
 
     init() {
         UIPreferences.registerDefaults()

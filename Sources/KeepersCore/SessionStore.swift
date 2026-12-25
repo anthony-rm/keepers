@@ -200,9 +200,7 @@ public struct SessionStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(state)
-        let tmp = target.appendingPathExtension("tmp")
-        try data.write(to: tmp, options: .atomic)
-        _ = try FileManager.default.replaceItemAt(target, withItemAt: tmp)
+        try data.write(to: target, options: .atomic)
     }
 
     /// Remove the saved session file (the review bar's "forget" action).

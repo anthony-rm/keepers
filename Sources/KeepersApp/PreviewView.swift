@@ -10,7 +10,7 @@ import SwiftUI
 /// `KeepersFlow`, not `@State` (the CLT has no SwiftUI State macro plugin).
 struct PhotoPreviewOverlay: View {
     @ObservedObject var model: KeepersFlow
-    @ObservedObject var images: ReviewImagesStore
+    var images: ReviewImagesStore
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var fade = PreviewFadeState()
@@ -145,32 +145,19 @@ struct PhotoPreviewOverlay: View {
     }
 
     private func preview(for identifier: String) -> some View {
-        let image = images.image(for: identifier, fit: true)
         let marked = model.isMarked(identifier)
         let reverted = model.isRevertedByPlan(identifier)
         let asset = model.assetsByIdentifier[identifier]
         let protectedLabel = asset.flatMap(PhotoTileView.protectedLabel)
         let awaitingUnlock = model.isAwaitingUnlockConfirmation(identifier)
-        let pixels = 700 * max(1, displayScale)
 
         return ZStack {
-            Rectangle()
-                .fill(Color.white.opacity(0.03))
-                .aspectRatio(3 / 2, contentMode: .fit)
-            ZoomablePhotoView(
-                identifier: identifier,
-                image: image,
-                displayScale: displayScale,
-                onSingleClick: { model.handleTileTap(identifier) }
-            )
+            PreviewImageLayer(identifier: identifier, images: images,
+                              displayScale: displayScale,
+                              onSingleClick: { model.handleTileTap(identifier) })
             .saturation(marked && !reverted ? 0.2 : 1)
             .opacity(reverted ? 0.58 : (marked ? 0.78 : 1))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: marked)
-            if image == nil {
-                PhotoLoadPlaceholder(store: images, identifier: identifier,
-                                     fit: true, pixelSize: pixels)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -208,9 +195,6 @@ struct PhotoPreviewOverlay: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 14)
-        .task(id: "\(identifier)|\(Int(pixels))|\(image == nil)") {
-            ThumbnailCoordinator.shared.request(identifier, pixelSize: pixels, fit: .fit)
-        }
         .help("Click to mark or keep · double-click to zoom to 100%")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityLabel(for: identifier, marked: marked, protected: protectedLabel)))
@@ -229,6 +213,47 @@ struct PhotoPreviewOverlay: View {
             parts.append("Live Photo — kept or deleted as one item")
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The photo area of one preview: observes only that photo's slot, so a
+/// streaming thumbnail elsewhere on screen cannot re-render the overlay.
+@MainActor
+private struct PreviewImageLayer: View {
+    let identifier: String
+    let images: ReviewImagesStore
+    let displayScale: CGFloat
+    let onSingleClick: () -> Void
+    @ObservedObject private var slot: ReviewImageSlot
+
+    init(identifier: String, images: ReviewImagesStore, displayScale: CGFloat,
+         onSingleClick: @escaping () -> Void) {
+        self.identifier = identifier
+        self.images = images
+        self.displayScale = displayScale
+        self.onSingleClick = onSingleClick
+        _slot = ObservedObject(wrappedValue: images.slot(for: identifier, fit: true))
+    }
+
+    var body: some View {
+        let image = slot.image
+        let pixels = 700 * max(1, displayScale)
+        ZStack {
+            Rectangle()
+                .fill(Color.white.opacity(0.03))
+                .aspectRatio(3 / 2, contentMode: .fit)
+            ZoomablePhotoView(identifier: identifier, image: image,
+                              displayScale: displayScale,
+                              onSingleClick: onSingleClick)
+            if image == nil {
+                PhotoLoadPlaceholder(slot: slot, identifier: identifier,
+                                     fit: true, pixelSize: pixels)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: "\(identifier)|\(Int(pixels))|\(image == nil)") {
+            ThumbnailCoordinator.shared.request(identifier, pixelSize: pixels, fit: .fit)
+        }
     }
 }
 
