@@ -54,4 +54,59 @@ public enum LibraryChangeGate {
         for _ in result { return false }   // any change at all => changed
         return true
     }
+
+    /// Asset-level classification of the persistent history since `storedToken`.
+    ///
+    /// Photos writes history rows for its own bookkeeping (iCloud resource and
+    /// CloudMaster rows every few seconds on a synced library) and those
+    /// advance the change token without touching a single asset. Only asset
+    /// inserts, deletes and in-place updates matter to a scan, so everything
+    /// else reads as `.nonAsset` here. A token that cannot be read, history
+    /// that cannot be fetched, or details that cannot be decoded all fail
+    /// closed as asset-level change.
+    public static func changes(since storedToken: String?) -> LibraryChangeSinceToken {
+        changeReport(since: storedToken).kind
+    }
+
+    /// `changes(since:)` plus the serialized token of the newest change read —
+    /// the exact state the classification describes, so a caller that trusts
+    /// its cached data can store it as the next baseline.
+    public static func changeReport(since storedToken: String?) -> LibraryChangeReport {
+        guard let storedToken,
+              let storedData = Data(base64Encoded: storedToken),
+              let token = try? NSKeyedUnarchiver.unarchivedObject(
+                  ofClass: PHPersistentChangeToken.self, from: storedData
+              )
+        else { return LibraryChangeReport(kind: .unknown) }
+        guard let result = try? PHPhotoLibrary.shared().fetchPersistentChanges(since: token) else {
+            return LibraryChangeReport(kind: .unknown)
+        }
+        var latest: PHPersistentChangeToken?
+        var updated = Set<String>()
+        for change in result {
+            latest = change.changeToken
+            let details: PHPersistentObjectChangeDetails?
+            do {
+                details = try change.changeDetails(for: .asset)
+            } catch {
+                return LibraryChangeReport(kind: .assetSet,
+                                           token: latest.flatMap(encode))
+            }
+            guard let details else { continue }
+            if !details.insertedLocalIdentifiers.isEmpty
+                || !details.deletedLocalIdentifiers.isEmpty {
+                return LibraryChangeReport(kind: .assetSet,
+                                           token: latest.flatMap(encode))
+            }
+            updated.formUnion(details.updatedLocalIdentifiers)
+        }
+        guard let latest else { return LibraryChangeReport(kind: .none) }
+        let kind: LibraryChangeSinceToken = updated.isEmpty ? .nonAsset : .assetUpdates(updated)
+        return LibraryChangeReport(kind: kind, token: encode(latest))
+    }
+
+    private static func encode(_ token: PHPersistentChangeToken) -> String? {
+        try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+            .base64EncodedString()
+    }
 }

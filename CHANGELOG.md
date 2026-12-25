@@ -22,6 +22,7 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ### Fixed
 
+- Launch re-scanned the whole library even when nothing had changed: Photos advances its persistent change token every ~15 seconds for its own iCloud bookkeeping rows, and the grouping cache treated any token movement as a full miss. The cache now reads the history at the asset level — bookkeeping-only churn keeps the cache, in-place asset updates are re-read and merged when the grouping fields still match, and only asset inserts/deletes or grouping-field changes force a rescan. Saved marks survive the same churn. Cache decoding and history checks run off the main thread.
 - Scroll bar drag: the review stream now hides the native overlay scroller (its thumb was ~10 pt for a full library at the largest tile size) and uses a full-height custom scroll bar with a 44 pt minimum thumb; pressing anywhere in the track jumps there and dragging reaches the exact end.
 - Reaching the last photos with full-height scroll bar clearance: the review stream is back to lazy per-card columns (no eager thumbnail chunks), the bottom bar overlays the scroll view instead of shrinking its safe area, and the content gets bottom clearance from the bar's AppKit-measured height (with a safe minimum) so the last cards always scroll clear above the bar.
 - The Why This Group inspector lays its photo cards out in a vertical grid instead of a horizontal strip, so long groups can be scrolled to the last photo with a normal mouse wheel or trackpad gesture.

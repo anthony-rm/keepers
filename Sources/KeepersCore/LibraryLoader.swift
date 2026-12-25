@@ -14,6 +14,11 @@ public protocol LibraryLoader: Sendable {
     /// hiding is not deletion, and a hidden duplicate still needs triage.
     func loadAll() async throws -> [AssetSnapshot]
 
+    /// Current snapshots for specific assets, for refreshing a cached scan
+    /// after Photos reports in-place asset updates. Identifiers that no longer
+    /// exist are simply absent from the result.
+    func snapshots(for identifiers: [String]) async throws -> [AssetSnapshot]
+
     /// Live state for the given identifiers, keyed by identifier.
     ///
     /// An identifier with no entry in the result is treated as `.unverified`
@@ -44,5 +49,13 @@ public struct DeletionOutcome: Hashable, Sendable {
         DeletionOutcome(deleted: [], failed: Dictionary(
             uniqueKeysWithValues: identifiers.map { ($0, reason) }
         ))
+    }
+}
+
+extension LibraryLoader {
+    /// Loaders that cannot read by identifier (test fakes) report nothing;
+    /// callers treat the missing snapshots as "cannot prove unchanged".
+    public func snapshots(for identifiers: [String]) async throws -> [AssetSnapshot] {
+        []
     }
 }

@@ -67,4 +67,21 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
 
     /// The engine's notion of "edited" (the plan's `delete_edited` rule).
     public var isEdited: Bool { hasAdjustments }
+
+    /// True when both snapshots describe the same photo for grouping purposes:
+    /// same identity, time, place, geometry, screenshot/burst/live flags.
+    /// Protection flags (`isFavorite`, `isHidden`, `hasAdjustments`) are
+    /// deliberately outside this: they steer the plan, not membership, and the
+    /// commit path re-reads them live anyway.
+    public func matchesGroupingFields(of other: AssetSnapshot) -> Bool {
+        localIdentifier == other.localIdentifier
+            && creationDate == other.creationDate
+            && latitude == other.latitude
+            && longitude == other.longitude
+            && pixelWidth == other.pixelWidth
+            && pixelHeight == other.pixelHeight
+            && isScreenshot == other.isScreenshot
+            && burstIdentifier == other.burstIdentifier
+            && isLive == other.isLive
+    }
 }

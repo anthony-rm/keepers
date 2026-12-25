@@ -45,6 +45,12 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
     public func isUnchanged(since token: String?) -> Bool {
         LibraryChangeGate.isUnchanged(since: token)
     }
+    public func changes(since token: String?) -> LibraryChangeSinceToken {
+        LibraryChangeGate.changes(since: token)
+    }
+    public func changeReport(since token: String?) -> LibraryChangeReport {
+        LibraryChangeGate.changeReport(since: token)
+    }
 
     // MARK: - LibraryLoader
 
@@ -61,6 +67,29 @@ public final class PhotoKitLibraryAdapter: LibraryLoader, LibraryAccess, Library
             snapshots.append(Self.snapshot(for: asset))
         }
         return snapshots
+    }
+
+    /// Snapshots for a handful of known assets, used to refresh a cached scan
+    /// after Photos reports in-place asset updates. Chunked so one oversized
+    /// change batch cannot turn into one oversized fetch.
+    public func snapshots(for identifiers: [String]) async throws -> [AssetSnapshot] {
+        guard !identifiers.isEmpty else { return [] }
+        var result: [AssetSnapshot] = []
+        var start = 0
+        let chunkSize = 500
+        while start < identifiers.count {
+            let end = min(start + chunkSize, identifiers.count)
+            let fetch = PHAsset.fetchAssets(
+                withLocalIdentifiers: Array(identifiers[start..<end]),
+                options: Self.fetchOptions()
+            )
+            fetch.enumerateObjects { asset, _, _ in
+                guard asset.mediaType == .image else { return }
+                result.append(Self.snapshot(for: asset))
+            }
+            start = end
+        }
+        return result
     }
 
     /// Live flags for the given identifiers, re-read at commit time.

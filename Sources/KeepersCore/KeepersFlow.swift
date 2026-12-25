@@ -816,22 +816,27 @@ public final class KeepersFlow: ObservableObject {
                     selectedAlbumID = nil
                 }
             }
-            // A valid grouping cache is a fast path: unchanged library token,
-            // same settings, same engine → skip enumeration and clustering,
-            // restore decisions and re-check the token once the review paints.
-            if useCache, generation == scanGeneration,
-               let entry = try? cache?.load(),
-               entry.engineVersion == Self.groupingEngineVersion,
-               entry.settings == settings,
-               entry.albumID == selectedAlbumID,
-               tokens.isUnchanged(since: entry.libraryChangeToken) {
-                let ruleProtected = await computeRuleProtectedIdentifiers(assets: entry.assets)
-                applyScanResult(assets: entry.assets, result: entry.result,
+            // A grouping cache is a fast path when the library cannot have
+            // changed the analysis: same engine, settings and album, and the
+            // persistent history since the cached token holds no asset
+            // insert/delete and no grouping-field update. Photos' own
+            // bookkeeping rows advance the change token every few seconds on
+            // a synced library; they classify as non-asset churn here instead
+            // of forcing a full rescan on every launch.
+            if useCache, generation == scanGeneration, let cache,
+               let entry = await Self.loadCache(cache, settings: settings,
+                                                albumID: selectedAlbumID),
+               let validation = await Self.validateCacheEntry(entry, tokens: tokens,
+                                                              loader: loader) {
+                let validated = validation.entry
+                if validation.refreshed { Self.writeCache(validated, to: cache) }
+                let ruleProtected = await computeRuleProtectedIdentifiers(assets: validated.assets)
+                applyScanResult(assets: validated.assets, result: validated.result,
                                 anchor: anchor,
                                 reviewOnScreen: reviewOnScreen, silent: silent,
-                                token: entry.libraryChangeToken,
+                                token: validated.libraryChangeToken,
                                 ruleProtected: ruleProtected)
-                revalidateCacheInBackground(token: entry.libraryChangeToken,
+                revalidateCacheInBackground(entry: validated,
                                             generation: generation)
                 return
             }
@@ -1208,17 +1213,122 @@ public final class KeepersFlow: ObservableObject {
         try? cache.save(entry)
     }
 
-    /// The cache is trusted only after a cheap token check; once the review is
-    /// on screen, re-check in the background so a change that landed in
+    /// Decode the grouping cache off the main actor: a full library's snapshots
+    /// and groups are megabytes of JSON (~50 ms for 10k photos), and the scan
+    /// path runs on the main actor.
+    private static func loadCache(_ cache: GroupingCacheStore,
+                                  settings: GroupingSettings,
+                                  albumID: String?) async -> GroupingCacheEntry? {
+        let engine = Self.groupingEngineVersion
+        return await Task.detached(priority: .userInitiated) {
+            guard let entry = try? cache.load(),
+                  entry.engineVersion == engine,
+                  entry.settings == settings,
+                  entry.albumID == albumID else { return nil }
+            return entry
+        }.value
+    }
+
+    /// The cache entry with its snapshots refreshed, or nil when the library
+    /// moved in a way that can invalidate the cached grouping. Anything
+    /// unreadable is stale: a wrong cache would show groups the library no
+    /// longer has.
+    ///
+    /// Off the main actor (history classification and asset fetches are
+    /// PhotoKit round trips); the accepted entry carries the token of the
+    /// state just validated so the next check reads only newer history.
+    private struct CacheValidation: Sendable {
+        let entry: GroupingCacheEntry
+        let refreshed: Bool
+    }
+
+    nonisolated private static func validateCacheEntry(
+        _ entry: GroupingCacheEntry,
+        tokens: LibraryChangeTokens,
+        loader: LibraryLoader
+    ) async -> CacheValidation? {
+        let report = tokens.changeReport(since: entry.libraryChangeToken)
+        var patched = entry
+        switch report.kind {
+        case .none, .nonAsset:
+            break
+        case .assetSet, .unknown:
+            return nil
+        case .assetUpdates(let identifiers):
+            guard !identifiers.isEmpty else { break }
+            guard let fresh = try? await loader.snapshots(for: Array(identifiers)) else { return nil }
+            var freshByID: [String: AssetSnapshot] = [:]
+            freshByID.reserveCapacity(fresh.count)
+            for snapshot in fresh { freshByID[snapshot.localIdentifier] = snapshot }
+            var indexByID: [String: Int] = [:]
+            indexByID.reserveCapacity(patched.assets.count)
+            for (index, asset) in patched.assets.enumerated() {
+                indexByID[asset.localIdentifier] = index
+            }
+            for identifier in identifiers {
+                // An updated asset that vanished, or one the cache never had,
+                // is membership movement — fall back to a full scan.
+                guard let current = freshByID[identifier],
+                      let index = indexByID[identifier],
+                      patched.assets[index].matchesGroupingFields(of: current)
+                else { return nil }
+                patched.assets[index] = current
+            }
+        }
+        let refreshed = report.token != nil && report.token != entry.libraryChangeToken
+        if let token = report.token { patched.libraryChangeToken = token }
+        return CacheValidation(entry: patched, refreshed: refreshed)
+    }
+
+    /// Cache writes are megabytes of JSON; never hold the main actor for them.
+    nonisolated private static func writeCache(_ entry: GroupingCacheEntry,
+                                               to cache: GroupingCacheStore) {
+        Task.detached(priority: .utility) {
+            try? cache.save(entry)
+        }
+    }
+
+    /// True only when the history since `token` might have moved assets in a
+    /// way this review cares about. Photos' own bookkeeping rows do not.
+    private func libraryMayHaveChangedAssets(since token: String?) -> Bool {
+        switch tokens.changes(since: token) {
+        case .none, .nonAsset: return false
+        case .assetSet, .assetUpdates, .unknown: return true
+        }
+    }
+
+    /// Saved decisions survive Photos' own bookkeeping and in-place updates
+    /// that touch no marked photo. An insert/delete, an unreadable history, or
+    /// an update to a marked photo still reads as "library changed"
+    /// (fail-closed: an edited or favorited marked photo may no longer be
+    /// deletable).
+    private func sessionStillFresh(_ saved: SessionState) -> Bool {
+        switch tokens.changes(since: saved.libraryChangeToken) {
+        case .none, .nonAsset:
+            return true
+        case .assetSet, .unknown:
+            return false
+        case .assetUpdates(let identifiers):
+            return !saved.selections.contains { identifiers.contains($0.identifier) }
+        }
+    }
+
+    /// The cache is trusted only after a cheap history check; once the review
+    /// is on screen, re-check in the background so a change that landed in
     /// between is still picked up.
-    private func revalidateCacheInBackground(token: String, generation: Int) {
+    private func revalidateCacheInBackground(entry: GroupingCacheEntry, generation: Int) {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard let self, generation == self.scanGeneration,
                   self.phase == .review, !self.isCommitting,
                   !self.reclusterPending else { return }
-            if !self.tokens.isUnchanged(since: token) {
+            guard let validation = await Self.validateCacheEntry(entry, tokens: self.tokens,
+                                                                 loader: self.loader) else {
                 await self.scan(silent: true, useCache: false)
+                return
+            }
+            if validation.refreshed, let cache = self.cache {
+                Self.writeCache(validation.entry, to: cache)
             }
         }
     }
@@ -1248,7 +1358,7 @@ public final class KeepersFlow: ObservableObject {
         // only when the library really moved past the token this review is
         // built on; fail-closed when there is no token to compare (nil means
         // "cannot prove unchanged", which is exactly when the bar must show).
-        if let token = loadedAssetsToken, tokens.isUnchanged(since: token) { return }
+        if let token = loadedAssetsToken, !libraryMayHaveChangedAssets(since: token) { return }
         if !externalLibraryChangeDetected {
             externalLibraryChangeDetected = true
             announce("Your library changed")
@@ -1545,7 +1655,7 @@ public final class KeepersFlow: ObservableObject {
         hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
 
         guard let saved = try? store.load() else { return }
-        if !tokens.isUnchanged(since: saved.libraryChangeToken) {
+        if !sessionStillFresh(saved) {
             restoreNotice = .libraryChanged
             return
         }

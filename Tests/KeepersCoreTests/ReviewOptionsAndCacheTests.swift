@@ -14,9 +14,15 @@ private final class SwitchableTokens: LibraryChangeTokens, @unchecked Sendable {
     private let lock = NSLock()
     private var tokenValue: String? = "token-1"
     private var unchanged = true
+    private var change = LibraryChangeSinceToken.none
+    private var reportTokenValue: String?
 
     func setUnchanged(_ value: Bool) {
         lock.lock(); unchanged = value; lock.unlock()
+    }
+
+    func setChange(_ kind: LibraryChangeSinceToken, reportToken: String? = nil) {
+        lock.lock(); change = kind; reportTokenValue = reportToken; lock.unlock()
     }
 
     /// Simulates a real library change: the current token moves on, so any
@@ -35,12 +41,30 @@ private final class SwitchableTokens: LibraryChangeTokens, @unchecked Sendable {
         guard unchanged, let token, let current = tokenValue else { return false }
         return token == current
     }
+
+    func changes(since token: String?) -> LibraryChangeSinceToken {
+        lock.lock(); defer { lock.unlock() }
+        guard unchanged, let token, let current = tokenValue, token == current else {
+            return .unknown
+        }
+        return change
+    }
+
+    func changeReport(since token: String?) -> LibraryChangeReport {
+        lock.lock(); defer { lock.unlock() }
+        guard unchanged, let token, let current = tokenValue, token == current else {
+            return LibraryChangeReport(kind: .unknown)
+        }
+        return LibraryChangeReport(kind: change, token: reportTokenValue)
+    }
 }
 
 private final class CountingLoader: LibraryLoader, @unchecked Sendable {
     private let lock = NSLock()
     private let assets: [AssetSnapshot]
     private var count = 0
+    /// Fresh snapshots served for `snapshots(for:)`; empty means "cannot read".
+    var snapshotProvider: (([String]) -> [AssetSnapshot])?
 
     init(assets: [AssetSnapshot]) { self.assets = assets }
 
@@ -52,6 +76,10 @@ private final class CountingLoader: LibraryLoader, @unchecked Sendable {
     func loadAll() async throws -> [AssetSnapshot] {
         lock.lock(); count += 1; lock.unlock()
         return assets
+    }
+
+    func snapshots(for identifiers: [String]) async throws -> [AssetSnapshot] {
+        snapshotProvider?(identifiers) ?? []
     }
 
     func liveState(for identifiers: [String]) async throws -> [String: LiveState] { [:] }
@@ -303,6 +331,177 @@ struct ReviewOptionsAndCacheTests {
         await third.resumeIfPossible()
         #expect(loader.loadAllCount == 3)
         #expect(third.sensitivity == .wider)
+    }
+
+    /// Photos advances its change token for its own bookkeeping rows (iCloud
+    /// resource updates every few seconds); that must not force a rescan.
+    @Test func nonAssetHistoryChurnStillHitsTheGroupingCache() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        tokens.setChange(.nonAsset)
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 1, "Photos' own rows must not force a rescan")
+        #expect(second.phase == .review)
+        #expect(second.groups.count == 3)
+    }
+
+    /// An in-place asset update whose grouping fields are unchanged keeps the
+    /// cache; changed protection flags are merged into the cached snapshots.
+    @Test func groupingNeutralAssetUpdateKeepsCacheAndRefreshesFlags() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        var favorited = photo("a-a", at: 0)
+        favorited.isFavorite = true
+        loader.snapshotProvider = { _ in [favorited] }
+        tokens.setChange(.assetUpdates(["a-a"]))
+
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 1, "same grouping fields must keep the cache")
+        #expect(second.assetsByIdentifier["a-a"]?.isFavorite == true,
+                "the refreshed snapshot replaces the cached one")
+        #expect(second.phase == .review)
+    }
+
+    /// An update to a grouping field (here the capture date) invalidates the
+    /// cached grouping.
+    @Test func groupingFieldUpdateForcesAFullRescan() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        loader.snapshotProvider = { _ in [photo("a-a", at: 500)] }
+        tokens.setChange(.assetUpdates(["a-a"]))
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 2)
+    }
+
+    /// An inserted/deleted asset, or an asset the loader cannot read back,
+    /// falls back to a full scan.
+    @Test func assetSetChangeAndUnreadableUpdateForceAFullScan() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        // Update reported, but the loader cannot produce the snapshot: stale.
+        loader.snapshotProvider = nil
+        tokens.setChange(.assetUpdates(["a-a"]))
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 2)
+
+        tokens.setChange(.assetSet)
+        let third = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await third.resumeIfPossible()
+        #expect(loader.loadAllCount == 3)
+    }
+
+    /// Saved marks survive Photos' bookkeeping churn; an update to a marked
+    /// photo still reads as "your library changed" and clears them.
+    @Test func savedMarksSurviveNonAssetChurnButNotMarkedPhotoUpdates() async {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        first.toggleMark("a-a")
+        first.closeLibrary()
+
+        tokens.setChange(.nonAsset)
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(second.isMarked("a-a"))
+        #expect(second.restoreNotice == nil)
+        #expect(loader.loadAllCount == 1)
+
+        loader.snapshotProvider = { _ in [photo("a-a", at: 0)] }
+        tokens.setChange(.assetUpdates(["a-a"]))
+        let third = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await third.resumeIfPossible()
+        #expect(!third.isMarked("a-a"), "an updated marked photo is not trusted")
+        #expect(third.restoreNotice == .libraryChanged)
+
+        // An update to some other photo leaves the mark's photo untouched.
+        tokens.setChange(.assetUpdates(["b-b"]))
+        loader.snapshotProvider = { _ in [photo("b-b", at: 1003)] }
+        let fourth = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await fourth.resumeIfPossible()
+        #expect(fourth.restoreNotice == nil)
+    }
+
+    /// The in-app change banner ignores Photos' own bookkeeping rows and only
+    /// raises for asset-level movement.
+    @Test func bannerIgnoresNonAssetChurn() async {
+        let home = TestHome()
+        let tokens = SwitchableTokens()
+        let flow = makeFlow(assets: threeGroups(), home: home, tokens: tokens,
+                            cache: home.cache)
+        await flow.resumeIfPossible()
+
+        tokens.setChange(.nonAsset)
+        flow.handleLibraryChangeNotification()
+        #expect(!flow.externalLibraryChangeDetected)
+
+        tokens.setChange(.assetSet)
+        flow.handleLibraryChangeNotification()
+        #expect(flow.externalLibraryChangeDetected)
+    }
+
+    /// An accepted cache stores the history baseline of the state it just
+    /// validated, so the next check only reads history newer than that.
+    @Test func acceptedCacheStoresTheValidatedHistoryBaseline() async throws {
+        let home = TestHome()
+        let loader = CountingLoader(assets: threeGroups())
+        let tokens = SwitchableTokens()
+        let first = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                             tokens: tokens, cache: home.cache)
+        await first.resumeIfPossible()
+        #expect(try home.cache.load().libraryChangeToken == "token-1")
+
+        tokens.setChange(.nonAsset, reportToken: "token-2")
+        let second = makeFlow(assets: threeGroups(), home: home, loader: loader,
+                              tokens: tokens, cache: home.cache)
+        await second.resumeIfPossible()
+        #expect(loader.loadAllCount == 1)
+
+        var stored: String?
+        for _ in 0..<100 {
+            stored = try home.cache.load().libraryChangeToken
+            if stored == "token-2" { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(stored == "token-2", "the renewed baseline is written back")
     }
 
     // MARK: - Trackpad gestures (Core helpers)
