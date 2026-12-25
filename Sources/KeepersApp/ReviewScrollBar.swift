@@ -1,15 +1,25 @@
 import AppKit
 import SwiftUI
 
+/// Stable owner for the scroll controller. It publishes nothing, so the
+/// review view is never invalidated by scroll movement; only the small bar
+/// view observes its own metrics model.
+final class ReviewScrollHolder: ObservableObject {
+    let controller = ReviewScrollController()
+}
+
 /// Mirrors and drives the enclosing AppKit scroll view so a custom scroll bar
-/// can move the review stream to any offset. The native overlay knob is
-/// proportional to `viewport / content` (about 10 pt for a full library at the
-/// largest tile size), which is too small to grab and drag reliably.
-final class ReviewScrollController: ObservableObject {
-    @Published private(set) var offset: CGFloat = 0
-    @Published private(set) var maxOffset: CGFloat = 0
-    @Published private(set) var viewportHeight: CGFloat = 0
-    @Published private(set) var topInset: CGFloat = 0
+/// can move the review stream to any offset. Deliberately not an
+/// ObservableObject: publishing scroll offsets from the view that owns the
+/// masonry stream would re-evaluate every card on each scroll frame (slow
+/// navigation and repeated thumbnail loads).
+final class ReviewScrollController {
+    private(set) var offset: CGFloat = 0
+    private(set) var maxOffset: CGFloat = 0
+    private(set) var viewportHeight: CGFloat = 0
+    private(set) var topInset: CGFloat = 0
+
+    var onChange: (() -> Void)?
 
     private weak var scrollView: NSScrollView?
     private var observers: [NSObjectProtocol] = []
@@ -42,10 +52,18 @@ final class ReviewScrollController: ObservableObject {
     func refresh() {
         guard let scrollView, let document = scrollView.documentView else { return }
         let clip = scrollView.contentView
-        viewportHeight = clip.bounds.height
-        topInset = scrollView.contentInsets.top
-        maxOffset = max(0, document.frame.height - clip.bounds.height)
-        offset = min(max(0, clip.bounds.origin.y), maxOffset)
+        let newViewport = clip.bounds.height
+        let newTop = scrollView.contentInsets.top
+        let newMax = max(0, document.frame.height - clip.bounds.height)
+        let newOffset = min(max(0, clip.bounds.origin.y), newMax)
+        let changed = newViewport != viewportHeight || newTop != topInset
+            || newMax != maxOffset || newOffset != offset
+        guard changed else { return }
+        viewportHeight = newViewport
+        topInset = newTop
+        maxOffset = newMax
+        offset = newOffset
+        onChange?()
     }
 
     func scroll(toFraction fraction: CGFloat) {
@@ -102,14 +120,45 @@ struct ScrollViewBridge: NSViewRepresentable {
     }
 }
 
-final class ReviewScrollBarState: ObservableObject {
+struct ReviewScrollMetrics: Equatable {
+    var offset: CGFloat = 0
+    var maxOffset: CGFloat = 0
+    var viewportHeight: CGFloat = 0
+    var topInset: CGFloat = 0
+}
+
+final class ReviewScrollBarModel: ObservableObject {
+    let controller: ReviewScrollController
+    @Published private(set) var metrics = ReviewScrollMetrics()
     @Published var hovering = false
     @Published var dragging = false
     private var grabOffset: CGFloat?
 
+    init(controller: ReviewScrollController) {
+        self.controller = controller
+    }
+
+    func start() {
+        controller.onChange = { [weak self] in self?.sync() }
+        sync()
+    }
+
+    func stop() {
+        controller.onChange = nil
+    }
+
+    private func sync() {
+        let updated = ReviewScrollMetrics(offset: controller.offset,
+                                          maxOffset: controller.maxOffset,
+                                          viewportHeight: controller.viewportHeight,
+                                          topInset: controller.topInset)
+        if updated != metrics {
+            metrics = updated
+        }
+    }
+
     func dragChanged(location: CGPoint, startLocation: CGPoint,
-                     thumbY: CGFloat, thumbHeight: CGFloat, usable: CGFloat,
-                     controller: ReviewScrollController) {
+                     thumbY: CGFloat, thumbHeight: CGFloat, usable: CGFloat) {
         dragging = true
         if grabOffset == nil {
             let distanceFromThumb = abs(startLocation.y - (thumbY + thumbHeight / 2))
@@ -131,21 +180,25 @@ final class ReviewScrollBarState: ObservableObject {
 /// thumb has a 44 pt minimum, the whole right-edge track is grabbable, and
 /// dragging maps linearly onto the scroll view's real offset range.
 struct ReviewScrollBar: View {
-    @ObservedObject var controller: ReviewScrollController
-    @StateObject private var state = ReviewScrollBarState()
+    @StateObject private var state: ReviewScrollBarModel
 
     private let width: CGFloat = 16
     private let thumbWidth: CGFloat = 9
 
+    init(controller: ReviewScrollController) {
+        _state = StateObject(wrappedValue: ReviewScrollBarModel(controller: controller))
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let track = max(1, geometry.size.height - controller.topInset)
-            let content = controller.viewportHeight + controller.maxOffset
-            let proportion = content > 0 ? controller.viewportHeight / content : 1
+            let metrics = state.metrics
+            let track = max(1, geometry.size.height - metrics.topInset)
+            let content = metrics.viewportHeight + metrics.maxOffset
+            let proportion = content > 0 ? metrics.viewportHeight / content : 1
             let thumb = min(track, max(44, track * proportion))
             let usable = max(1, track - thumb)
-            let progress = controller.maxOffset > 0
-                ? min(1, max(0, controller.offset / controller.maxOffset)) : 0
+            let progress = metrics.maxOffset > 0
+                ? min(1, max(0, metrics.offset / metrics.maxOffset)) : 0
             let thumbY = usable * progress
 
             ZStack(alignment: .topTrailing) {
@@ -167,16 +220,18 @@ struct ReviewScrollBar: View {
                         state.dragChanged(location: value.location,
                                           startLocation: value.startLocation,
                                           thumbY: thumbY, thumbHeight: thumb,
-                                          usable: usable, controller: controller)
+                                          usable: usable)
                     }
                     .onEnded { _ in state.dragEnded() }
             )
             .onHover { state.hovering = $0 }
-            .padding(.top, controller.topInset)
+            .padding(.top, metrics.topInset)
         }
         .frame(width: width)
-        .opacity(controller.maxOffset > 1 ? 1 : 0)
-        .allowsHitTesting(controller.maxOffset > 1)
+        .opacity(state.metrics.maxOffset > 1 ? 1 : 0)
+        .allowsHitTesting(state.metrics.maxOffset > 1)
+        .onAppear { state.start() }
+        .onDisappear { state.stop() }
         .accessibilityHidden(true)
     }
 }

@@ -454,7 +454,7 @@ struct ReviewView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var barMetrics = BottomBarMetrics()
-    @StateObject private var scroller = ReviewScrollController()
+    @StateObject private var scrollHolder = ReviewScrollHolder()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -528,7 +528,7 @@ struct ReviewView: View {
                             .padding(.top, 16)
                             .padding(.horizontal, 16)
                             .padding(.bottom, max(120, barMetrics.height + 16))
-                            .background(ScrollViewBridge(controller: scroller))
+                            .background(ScrollViewBridge(controller: scrollHolder.controller))
                             .animation(reduceMotion ? nil
                                        : .spring(response: 0.44, dampingFraction: 0.86),
                                        value: model.orderRevision)
@@ -550,10 +550,10 @@ struct ReviewView: View {
                     // grabbed reliably; the custom bar keeps a 44 pt minimum
                     // thumb across the full window height.
                     .overlay(alignment: .trailing) {
-                        ReviewScrollBar(controller: scroller)
+                        ReviewScrollBar(controller: scrollHolder.controller)
                     }
                     .onChange(of: barMetrics.height) { _ in
-                        scroller.refresh()
+                        scrollHolder.controller.refresh()
                     }
                     // Trackpad pinch over the stream scales the photo grid
                     // along the same ladder as View > Bigger/Smaller, with a
