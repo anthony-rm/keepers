@@ -238,10 +238,9 @@ struct OnboardingView: View {
                 Text("Open my photo library")
                     .frame(minWidth: 300)
             }
-            .nativeProminentButton()
+            .nativeProminentButton(tint: KeepersBrand.color)
             .controlSize(.large)
             .nativeActionButtonShape()
-            .tint(KeepersBrand.color)
             .padding(.top, 30)
 
             // A failed scan stops here; without this line the button would
@@ -287,10 +286,9 @@ struct OnboardingView: View {
                 Text("Open System Settings")
                     .frame(minWidth: 300)
             }
-            .nativeProminentButton()
+            .nativeProminentButton(tint: KeepersBrand.color)
             .controlSize(.large)
             .nativeActionButtonShape()
-            .tint(KeepersBrand.color)
         }
         .frame(maxWidth: 520)
     }
