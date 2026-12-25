@@ -129,6 +129,11 @@ struct SampleGroupCard: View {
                            value: marked)
         }
         .buttonStyle(.plain)
+        // The sample tiles explain the gesture; they are not a keyboard
+        // target. Focusable, the first one took the window's initial focus
+        // under Full Keyboard Access and its ring read as "this photo is
+        // selected" before the user had done anything.
+        .focusable(false)
         .accessibilityLabel(marked ? "Sample photo, marked for deletion" : "Sample photo")
         .accessibilityHint("Marks or keeps this sample photo")
     }

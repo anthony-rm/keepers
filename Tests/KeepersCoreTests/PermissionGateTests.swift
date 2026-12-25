@@ -97,6 +97,7 @@ struct PermissionGateTests {
         #expect(access.statusChecks == 0)
         #expect(observer.starts == 0)
         #expect(flow.authorization == .notDetermined)
+        #expect(!flow.hasResolvedAccess, "onboarding paints no controls before the check")
 
         // OnboardingView.task: reading the existing answer is not a prompt.
         await flow.resumeIfPossible()
@@ -104,6 +105,7 @@ struct PermissionGateTests {
         #expect(access.prompts == 0)
         #expect(observer.starts == 0)
         #expect(flow.phase == .onboarding)
+        #expect(flow.hasResolvedAccess)
 
         // The onboarding button asks, then starts observing and scanning.
         await flow.requestAccessThenScan()

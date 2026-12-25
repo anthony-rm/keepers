@@ -201,6 +201,13 @@ public final class KeepersFlow: ObservableObject {
 
     @Published public private(set) var phase: Phase = .onboarding
     @Published public private(set) var authorization: LibraryAccessStatus = .notDetermined
+    /// True once the access check has produced an answer. The onboarding
+    /// screen waits for it before painting its welcome content: a returning
+    /// launch resolves to "granted" and switches to the scan a frame later,
+    /// and painting the welcome screen first left its focus ring (Full
+    /// Keyboard Access focuses the first button) fading out over the
+    /// departing onboarding.
+    @Published public private(set) var hasResolvedAccess = false
     @Published public private(set) var groups: [Group] = []
     @Published public private(set) var scanLabel: String = ""
     /// Optional second line: the estimated time left once progress exists.
@@ -691,6 +698,7 @@ public final class KeepersFlow: ObservableObject {
 
     public func requestAccess() async {
         authorization = await access.requestAccess()
+        hasResolvedAccess = true
     }
 
     /// Onboarding's single action: request access, and scan immediately when
@@ -709,6 +717,7 @@ public final class KeepersFlow: ObservableObject {
     public func resumeIfPossible() async {
         guard phase == .onboarding, !resumeSuppressed else { return }
         authorization = await access.currentStatus()
+        hasResolvedAccess = true
         if authorization == .granted {
             beginObservingLibraryIfNeeded()
             await scan()
@@ -2641,6 +2650,7 @@ public final class KeepersFlow: ObservableObject {
         clearCommitStatus()
         flushReviewedMemory()
         authorization = await access.currentStatus()
+        hasResolvedAccess = true
         beginObservingLibraryIfNeeded()
         let name = url.deletingPathExtension().lastPathComponent
         libraryOpenError = nil
