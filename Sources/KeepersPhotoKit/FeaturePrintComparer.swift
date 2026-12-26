@@ -80,6 +80,12 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private let workers: Int
     private let stampProvider: StampProvider
     private let lock = NSLock()
+    /// Serializes cache writes so an older checkpoint never lands last.
+    private let saveLock = NSLock()
+    /// Derived prints between cache checkpoints. Each checkpoint rewrites the
+    /// whole file, so this trades write volume against work lost if the app
+    /// quits mid-scan.
+    private static let checkpointInterval = 2000
 
     /// Automatic worker count: leave two cores for the UI and the rest of
     /// the system, capped at six. Measured cold on the 8-core reference Mac:
@@ -286,10 +292,15 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         let workerCount = Thread.isMainThread ? 1 : min(max(1, workers), identifiers.count)
         if workerCount == 1 {
             var count = 0
-            for identifier in identifiers
-            where storeDerived(identifier, stamp: stamps[identifier]) {
-                count += 1
-                onProgress(count)
+            for identifier in identifiers {
+                // Drain each photo's frame before the next; see below.
+                autoreleasepool {
+                    if storeDerived(identifier, stamp: stamps[identifier]) {
+                        count += 1
+                        onProgress(count)
+                        if count % Self.checkpointInterval == 0 { saveCache() }
+                    }
+                }
             }
             return count
         }
@@ -312,8 +323,17 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
                 var index = worker
                 while index < identifiers.count {
                     let identifier = identifiers[index]
-                    if self.storeDerived(identifier, stamp: stamps[identifier]) {
-                        onProgress(counter.increment())
+                    // One pool per photo: this block runs for the whole batch,
+                    // and frames autoreleased inside it are IOSurface-backed.
+                    // Without a drain they pile up to the per-process limit
+                    // (16,384), and Core Image then crashes inside Vision.
+                    let done: Int? = autoreleasepool {
+                        self.storeDerived(identifier, stamp: stamps[identifier])
+                            ? counter.increment() : nil
+                    }
+                    if let done {
+                        onProgress(done)
+                        if done % Self.checkpointInterval == 0 { self.saveCache() }
                     }
                     index += workerCount
                 }
@@ -416,6 +436,8 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// token. No token means no file — an unkeyed snapshot is not persisted.
     private func saveCache() {
         guard let cacheURL else { return }
+        saveLock.lock()
+        defer { saveLock.unlock() }
         lock.lock()
         guard let token = activeToken, !vectors.isEmpty else {
             lock.unlock()
