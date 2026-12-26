@@ -84,9 +84,9 @@ cat > "${APP_PATH}/Contents/Info.plist" <<'PLIST'
         <string>zh-Hans</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>0.5.0</string>
+    <string>0.5.1</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.5.0</string>
+    <string>0.5.1</string>
     <key>CFBundleExecutable</key>
     <string>Keepers</string>
     <key>CFBundleIconFile</key>

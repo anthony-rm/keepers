@@ -4,9 +4,11 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
 ### Fixed
 
-- The background measuring pass no longer looks like a stuck app: while it runs the Move button says “Measuring photos…” and the review bar explains “Measuring your photos — Move unlocks when this finishes.” with a Stop control beside it; a settings-triggered regroup gets the same explanation.
+- The background measuring pass no longer looks like a stuck app: while it runs the Move button says “Measuring photos…” and the review bar explains “Measuring your photos — Move unlocks when this finishes.” with a Stop control beside it; the floating status card is compact with a centered spinner and readable text, and a settings-triggered regroup gets the same explanation.
 - The measuring pass can always finish: an image request PhotoKit never completes now times out or is withdrawn on Stop/cancel, Stop stops deriving between photos and cancels pending requests, and measured feature prints are saved every few seconds so a quit or crash mid-pass resumes on the next launch instead of starting over.
 
 ## [0.5.0] - 2026-12-26
