@@ -586,23 +586,19 @@ struct ReviewView: View {
                     // the only way to stop the long passes (Esc also does).
                     .overlay(alignment: .top) {
                         if (model.reclusterPending || model.passesPending) && !model.isCommitting {
-                            HStack(alignment: .top, spacing: 8) {
+                            VStack(spacing: 8) {
                                 ProgressView()
-                                    .controlSize(.small)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(model.scanLabel.isEmpty
-                                         ? "Checking more photos"
-                                         : model.scanLabel)
+                                Text(model.scanLabel.isEmpty
+                                     ? "Checking more photos"
+                                     : model.scanLabel)
+                                    .font(.callout)
+                                    .multilineTextAlignment(.center)
+                                if !model.scanDetail.isEmpty {
+                                    Text(model.scanDetail)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    if !model.scanDetail.isEmpty {
-                                        Text(model.scanDetail)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .frame(maxWidth: 360, alignment: .leading)
-                                    }
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Button("Stop") {
                                     model.cancelScan()
@@ -611,10 +607,11 @@ struct ReviewView: View {
                                 .help("Stop scanning and keep the current groups (Esc)")
                                 .accessibilityLabel("Stop scanning")
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .nativeGlassBar(cornerRadius: 18)
-                            .padding(.top, 10)
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 16)
+                            .frame(minWidth: 220, maxWidth: 300)
+                            .nativeGlassCard(cornerRadius: 16)
+                            .padding(.top, 12)
                             .transition(.move(edge: .top).combined(with: .opacity))
                             .accessibilityElement(children: .contain)
                         }
