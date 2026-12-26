@@ -4,6 +4,8 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - Why This Group / compare inspector: a group's Why button opens a sheet with the match kind, confidence in words, the signals behind the match, protected members, and every photo side by side with capture date, dimensions, reported size and protection words. Cards toggle their mark in place; the review stream stays words-only.
