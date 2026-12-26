@@ -347,3 +347,6 @@
 "a marked photo is protected by your rules" = "マークした写真があなたのルールで保護されています";
 "%d marked photos are protected by your rules" = "マークした %d 枚の写真があなたのルールで保護されています";
 "Groups left alone" = "そのままにしたグループ";
+"Measuring photos…" = "写真を計測中…";
+"Measuring your photos — Move unlocks when this finishes." = "写真を計測しています — 完了すると移動できます。";
+"Updating your matches — Move unlocks when this finishes." = "グループを更新しています — 完了すると移動できます。";

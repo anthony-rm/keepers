@@ -551,3 +551,47 @@ struct ContentPassFlowTests {
         #expect(!flow.passesPending, "NoImageComparer cannot resolve content, so no pass runs")
     }
 }
+
+/// Records which prefetch entry point the passes use, so the cancellation
+/// channel cannot silently fall back to the uninterruptible one.
+private final class CancellablePrefetchRecorder: ImageComparer, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _identifiers: [String] = []
+    private var _cancellable = false
+    var identifiers: [String] {
+        lock.lock(); defer { lock.unlock() }; return _identifiers
+    }
+    var cancellable: Bool {
+        lock.lock(); defer { lock.unlock() }; return _cancellable
+    }
+
+    func prefetch(_ identifiers: [String]) {
+        lock.lock()
+        _identifiers.append(contentsOf: identifiers)
+        lock.unlock()
+    }
+
+    func prefetch(_ identifiers: [String], isCancelled: @Sendable () -> Bool) {
+        lock.lock()
+        _identifiers.append(contentsOf: identifiers)
+        _cancellable = !isCancelled()
+        lock.unlock()
+    }
+
+    func distance(between first: String, and second: String) -> Float? { 0.20 }
+}
+
+struct CancellablePrefetchTests {
+
+    @Test func contentPassWarmsTheComparerThroughTheCancellablePrefetch() {
+        let assets = [photo("a", at: 0), photo("b", at: 3)]
+        let comparer = CancellablePrefetchRecorder()
+        let timeResult = groupAssetsTimePasses(assets, settings: contentSettings(),
+                                               measureSimilarity: false)
+        let resolved = groupAssetsResolveTimeGroupsByContent(
+            timeResult, assets: assets, settings: contentSettings(), comparer: comparer)
+        #expect(comparer.identifiers == ["a", "b"])
+        #expect(comparer.cancellable, "the pass hands its cancellation flag to the comparer")
+        #expect(resolved.groups.map(\.assetIdentifiers) == [["a", "b"]])
+    }
+}

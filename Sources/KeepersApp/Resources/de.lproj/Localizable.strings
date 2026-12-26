@@ -347,3 +347,6 @@
 "a marked photo is protected by your rules" = "ein markiertes Foto ist durch deine Regeln geschützt";
 "%d marked photos are protected by your rules" = "%d markierte Fotos sind durch deine Regeln geschützt";
 "Groups left alone" = "Gruppen in Ruhe gelassen";
+"Measuring photos…" = "Fotos werden gemessen…";
+"Measuring your photos — Move unlocks when this finishes." = "Fotos werden gemessen — Verschieben wird danach möglich.";
+"Updating your matches — Move unlocks when this finishes." = "Gruppen werden aktualisiert — Verschieben wird danach möglich.";

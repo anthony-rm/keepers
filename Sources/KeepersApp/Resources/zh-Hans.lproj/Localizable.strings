@@ -347,3 +347,6 @@
 "a marked photo is protected by your rules" = "一张已标记的照片受你的规则保护";
 "%d marked photos are protected by your rules" = "%d 张已标记的照片受你的规则保护";
 "Groups left alone" = "不处理的分组";
+"Measuring photos…" = "正在测量照片…";
+"Measuring your photos — Move unlocks when this finishes." = "正在测量照片 — 完成后即可移动。";
+"Updating your matches — Move unlocks when this finishes." = "正在更新匹配 — 完成后即可移动。";

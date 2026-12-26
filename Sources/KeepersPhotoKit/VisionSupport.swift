@@ -20,6 +20,28 @@ public enum ThumbnailFit: Sendable {
     }
 }
 
+/// One flag a caller can flip to withdraw a pending image request (Stop on a
+/// long measurement pass). Plain class rather than a closure so the request's
+/// watchdog can capture it without escaping constraints.
+public final class ImageLoadCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    public init() {}
+
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    public var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}
+
 /// Thumbnail loading for the review stream.
 ///
 /// `PHImageManager` + the AppKit overload (the `NSImage` variant needs
@@ -57,11 +79,18 @@ public enum ThumbnailStore {
     /// blur came from showing the first frame and never re-reading the second.
     /// Feature prints and hashing pass no callback and stay single-shot high
     /// quality, so measurements never see a degraded frame.
+    ///
+    /// A request that PhotoKit never completes (a download that goes nowhere,
+    /// a cancelled request) must not park the caller forever: every
+    /// non-degraded callback is terminal — image or nil — and `timeout` /
+    /// `cancellation` withdraw a request that is still pending.
     public static func image(
         for identifier: String,
         pixelSize: CGFloat = 240,
         fit: ThumbnailFit,
         resize: PHImageRequestOptionsResizeMode = .fast,
+        timeout: TimeInterval? = nil,
+        cancellation: ImageLoadCancellation? = nil,
         onFirstFrame: (@Sendable (NSImage) -> Void)? = nil
     ) async -> NSImage? {
         let contentMode = fit.contentMode
@@ -85,29 +114,82 @@ public enum ThumbnailStore {
             options.isNetworkAccessAllowed = true
             options.resizeMode = resize
             options.deliveryMode = onFirstFrame == nil ? .highQualityFormat : .opportunistic
-            var resumed = false
-            manager.requestImage(
+            let state = ImageRequestState()
+            let requestID = manager.requestImage(
                 for: asset, targetSize: size, contentMode: contentMode,
                 options: options
             ) { image, info in
-                guard !resumed else { return }
                 let degraded = (info?[PHImageResultIsDegradedKey] as? NSNumber)?.boolValue ?? false
                 if degraded {
                     if let image, let onFirstFrame { onFirstFrame(image) }
                     return
                 }
+                guard state.finish() else { return }
                 if let image {
-                    resumed = true
                     cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image))
                     continuation.resume(returning: image)
-                } else if let info, info[PHImageErrorKey] != nil {
-                    // A terminal failure: nothing is coming. Resume with nil
-                    // (the tile renders its quiet gray frame) rather than
-                    // parking the spinner forever.
-                    resumed = true
+                } else {
+                    // Any non-degraded delivery without an image is terminal
+                    // (error, cancellation, unavailable in cloud): resume nil
+                    // rather than parking the caller forever.
                     continuation.resume(returning: nil)
                 }
             }
+            state.attach(requestID: requestID)
+            guard timeout != nil || cancellation != nil else { return }
+            Task.detached(priority: .utility) {
+                let deadline = timeout.map { Date().addingTimeInterval($0) }
+                while !state.isFinished {
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    if state.isFinished { return }
+                    let timedOut = deadline.map { Date() >= $0 } ?? false
+                    if (cancellation?.isCancelled ?? false) || timedOut {
+                        guard state.finish() else { return }
+                        if let id = state.withdraw() {
+                            manager.cancelImageRequest(id)
+                        }
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    /// Exactly-once completion for one PhotoKit request, including the id the
+    /// timeout/cancellation watchdog needs to withdraw it.
+    private final class ImageRequestState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var finished = false
+        private var requestID: PHImageRequestID?
+
+        var isFinished: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        func finish() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !finished else { return false }
+            finished = true
+            return true
+        }
+
+        func attach(requestID: PHImageRequestID) {
+            lock.lock()
+            self.requestID = requestID
+            let alreadyFinished = finished
+            lock.unlock()
+            // The watchdog may have given up before the request id came back.
+            if alreadyFinished { ThumbnailStore.manager.cancelImageRequest(requestID) }
+        }
+
+        func withdraw() -> PHImageRequestID? {
+            lock.lock()
+            defer { lock.unlock() }
+            return requestID
         }
     }
 

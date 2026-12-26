@@ -196,4 +196,22 @@ struct FeaturePrintCacheTests {
         comparer.prefetch(["a", "b"])
         #expect(comparer.distance(between: "a", and: "b") == nil)
     }
+
+    @Test func cancelledPrefetchNeitherStampsNorDerives() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        final class Counter: @unchecked Sendable {
+            var calls = 0
+        }
+        let counter = Counter()
+        let comparer = FeaturePrintComparer(cacheURL: url) { _ in
+            counter.calls += 1
+            return ["a": 1.0, "b": 1.0]
+        }
+        comparer.prepareForLibrary(changeToken: "tok-2")
+        comparer.prefetch(["a", "b"], isCancelled: { true })
+        #expect(counter.calls == 0, "a stopped scan does no further work")
+        #expect(comparer.distance(between: "a", and: "b") == nil)
+    }
 }

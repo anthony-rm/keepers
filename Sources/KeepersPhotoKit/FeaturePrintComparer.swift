@@ -80,6 +80,8 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private let workers: Int
     private let stampProvider: StampProvider
     private let lock = NSLock()
+    private let saveGate = NSLock()
+    private var lastIncrementalSave = Date.distantPast
 
     /// Automatic worker count: leave two cores for the UI and the rest of
     /// the system, capped at six. Measured cold on the 8-core reference Mac:
@@ -181,7 +183,24 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// derivation itself refuses to block the main thread (it degrades to
     /// uncomparable there; the real grouping pass runs off-main).
     public func prefetch(_ identifiers: [String]) {
-        guard !identifiers.isEmpty else { return }
+        prefetch(identifiers, isCancelled: { false })
+    }
+
+    /// Derive only what is missing, stopping between photos when the scan is
+    /// cancelled. Measured photos are persisted progressively so a pass cut
+    /// short (Stop, quit, crash) resumes instead of starting over.
+    public func prefetch(_ identifiers: [String], isCancelled: @Sendable () -> Bool) {
+        // Derivation waits for every worker before returning, so the check
+        // may safely be handed to the worker queues for the duration of this
+        // call.
+        withoutActuallyEscaping(isCancelled) { cancellable in
+            performPrefetch(identifiers, isCancelled: cancellable)
+        }
+    }
+
+    private func performPrefetch(_ identifiers: [String],
+                                 isCancelled: @escaping @Sendable () -> Bool) {
+        guard !identifiers.isEmpty, !isCancelled() else { return }
         lock.lock()
         var seen = Set<String>()
         var pendingIds: [String] = []
@@ -220,13 +239,15 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         toDerive.append(contentsOf: missingIds)
 
         var derived = 0
-        if !toDerive.isEmpty {
+        if !toDerive.isEmpty, !isCancelled() {
             let batchTotal = toDerive.count
             reportProgress(completed: 0, total: batchTotal, force: true)
-            derived = deriveAll(toDerive, stamps: current) { [weak self] done in
+            derived = deriveAll(toDerive, stamps: current,
+                                isCancelled: isCancelled) { [weak self] done in
                 self?.reportProgress(completed: done, total: batchTotal)
+                self?.maybeSaveCache()
             }
-            reportProgress(completed: batchTotal, total: batchTotal, force: true)
+            reportProgress(completed: derived, total: batchTotal, force: true)
         }
 
         if promoted > 0 || derived > 0 {
@@ -281,15 +302,19 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// not saturated. On the main thread (tests, defensive callers) it stays
     /// strictly serial and derivation degrades to nil.
     private func deriveAll(_ identifiers: [String], stamps: [String: Double],
+                           isCancelled: @escaping @Sendable () -> Bool = { false },
                            onProgress: @escaping @Sendable (Int) -> Void) -> Int {
         guard !identifiers.isEmpty else { return 0 }
         let workerCount = Thread.isMainThread ? 1 : min(max(1, workers), identifiers.count)
         if workerCount == 1 {
             var count = 0
-            for identifier in identifiers
-            where storeDerived(identifier, stamp: stamps[identifier]) {
-                count += 1
-                onProgress(count)
+            for identifier in identifiers {
+                if isCancelled() { break }
+                if storeDerived(identifier, stamp: stamps[identifier],
+                                isCancelled: isCancelled) {
+                    count += 1
+                    onProgress(count)
+                }
             }
             return count
         }
@@ -311,8 +336,10 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
                 guard let self else { group.leave(); return }
                 var index = worker
                 while index < identifiers.count {
+                    if isCancelled() { break }
                     let identifier = identifiers[index]
-                    if self.storeDerived(identifier, stamp: stamps[identifier]) {
+                    if self.storeDerived(identifier, stamp: stamps[identifier],
+                                         isCancelled: isCancelled) {
                         onProgress(counter.increment())
                     }
                     index += workerCount
@@ -327,8 +354,9 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// Derive one vector and store it under the active snapshot. Only stamps
     /// when the asset exists and reports a date; an unstamped vector is
     /// trusted for this snapshot only.
-    private func storeDerived(_ identifier: String, stamp: Double?) -> Bool {
-        guard let vector = deriveVector(identifier) else { return false }
+    private func storeDerived(_ identifier: String, stamp: Double?,
+                              isCancelled: @escaping @Sendable () -> Bool = { false }) -> Bool {
+        guard let vector = deriveVector(identifier, isCancelled: isCancelled) else { return false }
         lock.lock()
         if vectors[identifier] == nil {
             vectors[identifier] = vector
@@ -364,11 +392,16 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
         return stored
     }
 
+    /// Prints tolerate a slow iCloud download; they must not wait forever on
+    /// one that never arrives.
+    private static let printRequestTimeout: TimeInterval = 90
+
     /// Fetch and print one photo. Derived from a full-resolution-enough frame
     /// — no original-file IO, but a real measurement source rather than the
     /// review's leftover thumbnail.
-    private func deriveVector(_ identifier: String) -> [Float]? {
-        guard let nsImage = blockingPrintFrame(identifier),
+    private func deriveVector(_ identifier: String,
+                              isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Float]? {
+        guard let nsImage = blockingPrintFrame(identifier, isCancelled: isCancelled),
               let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return nil }
         do {
@@ -410,6 +443,17 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
 
     // MARK: - Persistence
 
+    /// A slow first pass must not lose its work: a cache write at most every
+    /// few seconds means a quit or crash mid-pass still keeps what was
+    /// measured, and the next launch resumes from there.
+    private func maybeSaveCache() {
+        saveGate.lock()
+        let due = Date().timeIntervalSince(lastIncrementalSave) >= 5
+        if due { lastIncrementalSave = Date() }
+        saveGate.unlock()
+        if due { saveCache() }
+    }
+
     /// Write the trusted set for the active token: validated old vectors plus
     /// whatever was derived this pass. Pending (unvalidated) entries are not
     /// written, so a stale vector can never enter a file labeled with the new
@@ -450,12 +494,14 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// the `ImageComparer` protocol does not allow — so the call hops to a
     /// utility queue and blocks there. Callers run off-main (the grouping run
     /// is a background task), and the main thread never waits on this.
-    private func blockingPrintFrame(_ identifier: String) -> NSImage? {
+    private func blockingPrintFrame(_ identifier: String,
+                                    isCancelled: @Sendable () -> Bool) -> NSImage? {
         // Never block the main thread: a missing print degrades to
         // "uncomparable", which is the fail-safe direction.
         if Thread.isMainThread { return nil }
 
         let semaphore = DispatchSemaphore(value: 0)
+        let cancellation = ImageLoadCancellation()
         // A class box avoids the captured-var mutation warning; only this
         // stack writes it, on one queue, so no race exists in practice.
         final class Box: @unchecked Sendable {
@@ -471,13 +517,22 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
                 // pass's clustering depends on it.
                 box.image = await ThumbnailStore.image(
                     for: identifier, pixelSize: Self.printPixelSize,
-                    fit: .fit, resize: .exact)
+                    fit: .fit, resize: .exact,
+                    timeout: Self.printRequestTimeout,
+                    cancellation: cancellation)
                 group.leave()
             }
             group.wait()
             semaphore.signal()
         }
-        semaphore.wait()
+        // Poll instead of waiting unbounded so Stop withdraws the pending
+        // request (and returns this worker) within a fraction of a second.
+        while semaphore.wait(timeout: .now() + 0.2) == .timedOut {
+            if isCancelled() {
+                cancellation.cancel()
+                return nil
+            }
+        }
         return box.image
     }
 }

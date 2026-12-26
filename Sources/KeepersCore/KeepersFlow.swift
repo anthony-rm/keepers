@@ -1719,6 +1719,7 @@ public final class KeepersFlow: ObservableObject {
     /// count: a full-group revert silently drops items from the executable
     /// plan, and saying "Delete 6" when 4 will move is a lie.
     public var commitButtonTitle: String {
+        if passesPending { return localized("Measuring photos…") }
         let plan = currentPlan()
         if plan.ok, !plan.deleteIdentifiers.isEmpty {
             let n = plan.deleteIdentifiers.count
@@ -1739,6 +1740,12 @@ public final class KeepersFlow: ObservableObject {
     /// still stand. Nil when there is nothing to explain: marks exist and the
     /// plan is fine, or no marks at all.
     public var commitBlockerMessage: String? {
+        if passesPending {
+            return localized("Measuring your photos — Move unlocks when this finishes.")
+        }
+        if reclusterPending {
+            return localized("Updating your matches — Move unlocks when this finishes.")
+        }
         let plan = currentPlan()
         if !plan.ok {
             let blockers = plan.violations.filter { $0.code.isBlocking }

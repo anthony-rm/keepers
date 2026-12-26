@@ -868,14 +868,24 @@ struct ReviewView: View {
             // The plan's own refusal, in plain words. Silent when there is
             // nothing to explain.
             if let blocker = model.commitBlockerMessage {
-                Text(blocker)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .nativeGlassPill()
-                    .transition(.opacity)
+                HStack(spacing: 8) {
+                    Text(blocker)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    if model.scanInProgress {
+                        Button("Stop") {
+                            model.cancelScan()
+                        }
+                        .nativeBarButton()
+                        .help("Stop measuring and keep the current groups (Esc)")
+                        .accessibilityLabel("Stop scanning")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .nativeGlassPill()
+                .transition(.opacity)
             }
 
             HStack(spacing: 10) {

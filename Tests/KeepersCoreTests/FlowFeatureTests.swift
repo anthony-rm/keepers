@@ -167,6 +167,10 @@ struct FlowFeatureTests {
         flow.handleTileTap("a")
         #expect(flow.isMarked("a"))
         #expect(!flow.canCommit, "commit waits for the pass merge")
+        #expect(flow.commitButtonTitle == "Measuring photos…",
+                "the disabled button says what it is waiting on")
+        #expect(flow.commitBlockerMessage ==
+                "Measuring your photos — Move unlocks when this finishes.")
         await flow.commit()
         #expect(library.deleteCalls.isEmpty)
 
@@ -177,6 +181,8 @@ struct FlowFeatureTests {
         #expect(flow.groups.contains { $0.kind == .lookalike })
         #expect(flow.isMarked("a"), "a mark made during the pass survives the merge")
         #expect(flow.canCommit)
+        #expect(flow.commitBlockerMessage == nil)
+        #expect(flow.commitButtonTitle == "Move 1 photo")
     }
 
     @Test func savedMarksAreRestoredAfterPassMergeAndFreshMarksWin() async throws {

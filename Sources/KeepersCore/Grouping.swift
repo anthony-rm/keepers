@@ -268,6 +268,11 @@ public protocol ImageComparer: Sendable {
     /// scope; real comparers warm a persistent cache here. Default is a
     /// no-op, so test stubs need not implement it.
     func prefetch(_ identifiers: [String])
+    /// Cancellable form of `prefetch`: the grouping pass hands the scan's
+    /// cancellation flag so a long derivation stops between photos instead of
+    /// running to the end after the user pressed Stop. Defaults to the
+    /// uninterruptible call.
+    func prefetch(_ identifiers: [String], isCancelled: @Sendable () -> Bool)
     /// Tell the comparer which library snapshot it is measuring (the
     /// persistent change token). A comparer with a disk cache keys its
     /// saved prints on this token and drops them when the library changed,
@@ -283,6 +288,10 @@ public protocol ImageComparer: Sendable {
 public extension ImageComparer {
     var canCompare: Bool { true }
     func prefetch(_ identifiers: [String]) {}
+    func prefetch(_ identifiers: [String], isCancelled: @Sendable () -> Bool) {
+        guard !isCancelled() else { return }
+        prefetch(identifiers)
+    }
     func prepareForLibrary(changeToken: String?) {}
     func setProgressHandler(_ handler: (@Sendable (ComparerProgress) -> Void)?) {}
 }
@@ -674,7 +683,7 @@ public func groupAssetsResolveTimeGroupsByContent(
         }
     }
     if !prefetchIds.isEmpty {
-        comparer.prefetch(prefetchIds.sorted())
+        comparer.prefetch(prefetchIds.sorted(), isCancelled: isCancelled)
         if isCancelled() { return GroupingResult(settings: settings) }
     }
 
@@ -876,7 +885,8 @@ private func clusterByMeasuredPairs(
             involved.insert(i)
             involved.insert(j)
         }
-        comparer.prefetch(involved.map { identifiers[$0] }.sorted())
+        comparer.prefetch(involved.map { identifiers[$0] }.sorted(),
+                          isCancelled: isCancelled)
         if isCancelled() { return [] }
     }
     var step = 0
