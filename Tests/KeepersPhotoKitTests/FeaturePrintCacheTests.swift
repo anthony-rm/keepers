@@ -6,6 +6,7 @@ import Testing
 /// trusted, a changed library token revalidates each requested photo by its
 /// modification stamp (unchanged reused, edited dropped, new derived), and
 /// stale files/versions are ignored.
+@MainActor
 struct FeaturePrintCacheTests {
 
     private struct EntryFixture: Encodable {

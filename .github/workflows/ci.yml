@@ -9,14 +9,14 @@ jobs:
   verify:
     # DIAGNOSTIC: stream test names with a short timeout to find the hang.
     runs-on: macos-15
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and test (live verbose, gated suites skipped)
+      - name: Build and test (live verbose)
         run: |
           swift build
-          swift test --verbose --skip 'FlowFeatureTests|ContentPassFlowTests|ProgressStatusTests'
+          swift test --verbose
 
       - name: Build the .app
         run: ./scripts/build_swift_app.sh
