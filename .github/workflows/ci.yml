@@ -7,14 +7,16 @@ on:
 
 jobs:
   verify:
-    # The same gate a local change must pass: module boundaries + build +
-    # the full Swift Testing suite.
+    # DIAGNOSTIC: stream test names with a short timeout to find the hang.
     runs-on: macos-15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify (boundaries + build + tests)
-        run: ./scripts/verify_swift.sh
+      - name: Build and test (live verbose)
+        run: |
+          swift build
+          swift test --verbose
 
       - name: Build the .app
         run: ./scripts/build_swift_app.sh
