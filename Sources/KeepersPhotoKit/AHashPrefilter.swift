@@ -284,7 +284,7 @@ public final class AHashPrefilter: PairPrefilter, @unchecked Sendable {
             var count = 0
             for identifier in identifiers {
                 if isCancelled() { break }
-                if let hash = provider(identifier) {
+                if let hash = autoreleasepool(invoking: { provider(identifier) }) {
                     store(hash: hash, for: identifier, stamp: current[identifier])
                     count += 1
                     onProgress(count)
@@ -313,7 +313,11 @@ public final class AHashPrefilter: PairPrefilter, @unchecked Sendable {
                 while index < identifiers.count {
                     if isCancelled() { return }
                     let identifier = identifiers[index]
-                    if let hash = provider(identifier) {
+                    // One pool per photo: this block runs for the whole batch,
+                    // and the frames are IOSurface-backed. Without a drain
+                    // they pile up to the per-process limit (16,384) and Core
+                    // Image crashes inside Vision.
+                    if let hash = autoreleasepool(invoking: { provider(identifier) }) {
                         self.store(hash: hash, for: identifier, stamp: current[identifier])
                         onProgress(counter.increment())
                     }

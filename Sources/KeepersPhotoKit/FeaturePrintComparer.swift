@@ -81,6 +81,8 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private let stampProvider: StampProvider
     private let lock = NSLock()
     private let saveGate = NSLock()
+    /// Serializes cache writes so an older checkpoint never lands last.
+    private let saveLock = NSLock()
     private var lastIncrementalSave = Date.distantPast
 
     /// Automatic worker count: leave two cores for the UI and the rest of
@@ -310,8 +312,11 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
             var count = 0
             for identifier in identifiers {
                 if isCancelled() { break }
-                if storeDerived(identifier, stamp: stamps[identifier],
-                                isCancelled: isCancelled) {
+                let stored = autoreleasepool {
+                    storeDerived(identifier, stamp: stamps[identifier],
+                                 isCancelled: isCancelled)
+                }
+                if stored {
                     count += 1
                     onProgress(count)
                 }
@@ -338,8 +343,15 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
                 while index < identifiers.count {
                     if isCancelled() { break }
                     let identifier = identifiers[index]
-                    if self.storeDerived(identifier, stamp: stamps[identifier],
-                                         isCancelled: isCancelled) {
+                    // One pool per photo: this block runs for the whole batch,
+                    // and the frames are IOSurface-backed. Without a drain
+                    // they pile up to the per-process limit (16,384) and Core
+                    // Image crashes inside Vision.
+                    let stored = autoreleasepool {
+                        self.storeDerived(identifier, stamp: stamps[identifier],
+                                          isCancelled: isCancelled)
+                    }
+                    if stored {
                         onProgress(counter.increment())
                     }
                     index += workerCount
@@ -460,6 +472,8 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// token. No token means no file — an unkeyed snapshot is not persisted.
     private func saveCache() {
         guard let cacheURL else { return }
+        saveLock.lock()
+        defer { saveLock.unlock() }
         lock.lock()
         guard let token = activeToken, !vectors.isEmpty else {
             lock.unlock()
