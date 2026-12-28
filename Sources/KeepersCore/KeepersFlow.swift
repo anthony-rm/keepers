@@ -882,11 +882,11 @@ public final class KeepersFlow: ObservableObject {
             // whole result is ready (the old groups stay reviewable, and the
             // restore/undo semantics don't get a half-rebuilt queue).
             if !reviewOnScreen {
-                let timeResult = await Task.detached(priority: .userInitiated) {
+                let timeResult = await Self.runGroupingWork {
                     groupAssetsTimePasses(assets, settings: settings,
                                           measureSimilarity: false,
                                           isCancelled: { cancellation.isCancelled })
-                }.value
+                }
                 guard generation == scanGeneration else { return }
                 if cancellation.isCancelled {
                     reclusterPending = false
@@ -921,12 +921,12 @@ public final class KeepersFlow: ObservableObject {
                 progressBatchTotal = 0
                 progressBatchCompleted = 0
                 progressBatchStartedAt = nil
-                let merged = await Task.detached(priority: .userInitiated) {
+                let merged = await Self.runGroupingWork {
                     groupAssetsAddTimeFreePasses(
                         timeResult, assets: assets, settings: settings,
                         comparer: effectiveComparer, prefilter: effectivePrefilter,
                         isCancelled: { cancellation.isCancelled })
-                }.value
+                }
                 guard generation == scanGeneration else { return }
                 if cancellation.isCancelled {
                     passesPending = false
@@ -943,12 +943,12 @@ public final class KeepersFlow: ObservableObject {
             // comparer's own guard. measureSimilarity: false keeps the wait
             // proportional to enumeration + clustering, not to the number of
             // grouped photos.
-            let finalResult = await Task.detached(priority: .userInitiated) {
+            let finalResult = await Self.runGroupingWork {
                 groupAssets(assets, settings: settings, comparer: effectiveComparer,
                             prefilter: effectivePrefilter,
                             measureSimilarity: false,
                             isCancelled: { cancellation.isCancelled })
-            }.value
+            }
 
             guard generation == scanGeneration else { return }
             if cancellation.isCancelled {
@@ -1227,6 +1227,22 @@ public final class KeepersFlow: ObservableObject {
             albumID: selectedAlbumID
         )
         try? cache.save(entry)
+    }
+
+    /// Run grouping work off the main actor on a dispatch queue instead of the
+    /// cooperative thread pool. Comparers block synchronously on PhotoKit and
+    /// Vision work (a large library holds them for minutes), and a blocked
+    /// cooperative thread starves every other async task in the process —
+    /// including the UI's own continuations on a small machine. Dispatch
+    /// queues grow threads as needed, so blocking there stays contained.
+    nonisolated private static func runGroupingWork<T: Sendable>(
+        _ work: @escaping @Sendable () -> T
+    ) async -> T {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: work())
+            }
+        }
     }
 
     /// Decode the grouping cache off the main actor: a full library's snapshots
