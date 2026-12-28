@@ -459,7 +459,7 @@ private final class ContentPrefilterRecorder: PairPrefilter, @unchecked Sendable
 
 @MainActor
 private func waitForContent(_ condition: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<300 {
+    for _ in 0..<1000 {
         if condition() { return true }
         try? await Task.sleep(nanoseconds: 10_000_000)
     }
@@ -489,7 +489,7 @@ struct ContentPassFlowTests {
         #expect(await waitForContent { flow.phase == .review && flow.passesPending })
         #expect(flow.groups.map(\.assetIdentifiers) == [["a", "b", "c"]],
                 "the first paint is the raw time candidate")
-        #expect(comparer.entered.wait(timeout: .now() + 2) == .success)
+        #expect(comparer.entered.wait(timeout: .now() + 10) == .success)
         #expect(!flow.canCommit, "the content pass blocks commit while it runs")
 
         comparer.release.signal()

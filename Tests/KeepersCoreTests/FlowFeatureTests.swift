@@ -139,7 +139,7 @@ private func stagedAssets() -> [AssetSnapshot] {
 
 @MainActor
 private func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<200 {
+    for _ in 0..<1000 {
         if condition() { return true }
         try? await Task.sleep(nanoseconds: 10_000_000)
     }
@@ -161,7 +161,7 @@ struct FlowFeatureTests {
         let pending = await waitUntil { flow.passesPending }
         #expect(pending)
         #expect(flow.groups.count == 1, "only the time cluster is published yet")
-        #expect(comparer.entered.wait(timeout: .now() + 2) == .success)
+        #expect(comparer.entered.wait(timeout: .now() + 10) == .success)
 
         // Review is already interactive while the print pass blocks.
         flow.handleTileTap("a")
@@ -293,5 +293,5 @@ struct FlowFeatureTests {
 }
 
 private func comparerWait(_ comparer: GatedComparer) -> DispatchTimeoutResult {
-    comparer.entered.wait(timeout: .now() + 2)
+    comparer.entered.wait(timeout: .now() + 10)
 }

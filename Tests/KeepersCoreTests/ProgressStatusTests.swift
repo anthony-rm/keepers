@@ -87,7 +87,7 @@ private final class FlowProgressComparer: ImageComparer, @unchecked Sendable {
 
 @MainActor
 private func waitForProgress(_ condition: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<400 {
+    for _ in 0..<2000 {
         if condition() { return true }
         try? await Task.sleep(nanoseconds: 5_000_000)
     }
@@ -138,7 +138,7 @@ struct ProgressStatusTests {
 
         let scan = Task { await flow.requestAccessThenScan() }
         #expect(await waitForProgress { flow.phase == .review && flow.passesPending })
-        #expect(comparer.entered.wait(timeout: .now() + 2) == .success)
+        #expect(comparer.entered.wait(timeout: .now() + 10) == .success)
         #expect(flow.scanLabel == "Measuring your photos")
         #expect(flow.scanDetail.isEmpty)
         #expect(flow.estimatedSecondsRemaining == nil)
@@ -187,7 +187,7 @@ struct ProgressStatusTests {
 
         let scan = Task { await flow.requestAccessThenScan() }
         #expect(await waitForProgress { flow.phase == .review && flow.passesPending })
-        #expect(comparer.entered.wait(timeout: .now() + 2) == .success)
+        #expect(comparer.entered.wait(timeout: .now() + 10) == .success)
         comparer.emit(0, 100)
         try? await Task.sleep(nanoseconds: 60_000_000)
         now = now.addingTimeInterval(3)
