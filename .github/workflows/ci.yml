@@ -13,10 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build and test (live verbose)
+      - name: Build and test (live verbose, serial)
         run: |
           swift build
-          swift test --verbose
+          swift test --verbose --no-parallel
 
       - name: Build the .app
         run: ./scripts/build_swift_app.sh
