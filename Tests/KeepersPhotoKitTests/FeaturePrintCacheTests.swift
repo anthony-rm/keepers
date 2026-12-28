@@ -6,6 +6,11 @@ import Testing
 /// trusted, a changed library token revalidates each requested photo by its
 /// modification stamp (unchanged reused, edited dropped, new derived), and
 /// stale files/versions are ignored.
+///
+/// Runs on the main actor so print derivation degrades to nil instead of
+/// asking PhotoKit for fake identifiers, and so the parallel suite does not
+/// park cooperative-pool threads behind a sync PhotoKit wait.
+@MainActor
 struct FeaturePrintCacheTests {
 
     private struct EntryFixture: Encodable {
