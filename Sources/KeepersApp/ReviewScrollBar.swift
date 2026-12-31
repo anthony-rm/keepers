@@ -23,12 +23,23 @@ final class ReviewScrollController {
 
     private weak var scrollView: NSScrollView?
     private var observers: [NSObjectProtocol] = []
+    private var overscrollSettle: DispatchWorkItem?
+
+    private static let overscrollTolerance: CGFloat = 1
+    private static let overscrollSettleDelay: TimeInterval = 0.5
+
+    deinit {
+        overscrollSettle?.cancel()
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
 
     func attach(_ scrollView: NSScrollView) {
         guard self.scrollView !== scrollView else {
             refresh()
             return
         }
+        overscrollSettle?.cancel()
+        overscrollSettle = nil
         self.scrollView = scrollView
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
@@ -52,6 +63,7 @@ final class ReviewScrollController {
     func refresh() {
         guard let scrollView, let document = scrollView.documentView else { return }
         let clip = scrollView.contentView
+        trackOverscroll(for: clip, document: document)
         let newViewport = clip.bounds.height
         let newTop = scrollView.contentInsets.top
         let newMax = max(0, document.frame.height - clip.bounds.height)
@@ -64,6 +76,47 @@ final class ReviewScrollController {
         maxOffset = newMax
         offset = newOffset
         onChange?()
+    }
+
+    /// A fast wheel gesture that overshoots and never sends its ended phase
+    /// can leave the clip view parked beyond its resting range, with later
+    /// wheel events barely moving it. Dragging the bar frees it because that
+    /// path scrolls the clip view back into range, so do the same once the
+    /// overscroll goes quiet. A normal elastic bounce posts bounds changes
+    /// every frame and keeps resetting the timer.
+    private func trackOverscroll(for clip: NSClipView, document: NSView) {
+        let y = clip.bounds.origin.y
+        let range = restingRange(for: clip, document: document)
+        let within = y >= range.lowerBound - Self.overscrollTolerance
+            && y <= range.upperBound + Self.overscrollTolerance
+        overscrollSettle?.cancel()
+        overscrollSettle = nil
+        guard !within else { return }
+        let work = DispatchWorkItem { [weak self] in self?.settleOverscroll() }
+        overscrollSettle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.overscrollSettleDelay,
+                                      execute: work)
+    }
+
+    private func restingRange(for clip: NSClipView, document: NSView) -> ClosedRange<CGFloat> {
+        let insets = scrollView?.contentInsets ?? NSEdgeInsets()
+        let top = -insets.top
+        let bottom = max(top, document.frame.height - clip.bounds.height + insets.bottom)
+        return top...bottom
+    }
+
+    private func settleOverscroll() {
+        overscrollSettle = nil
+        guard let scrollView, let document = scrollView.documentView else { return }
+        let clip = scrollView.contentView
+        let range = restingRange(for: clip, document: document)
+        let y = clip.bounds.origin.y
+        guard y < range.lowerBound - Self.overscrollTolerance
+            || y > range.upperBound + Self.overscrollTolerance else { return }
+        let target = min(max(y, range.lowerBound), range.upperBound)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        scrollView.reflectScrolledClipView(clip)
+        refresh()
     }
 
     func scroll(toFraction fraction: CGFloat) {
