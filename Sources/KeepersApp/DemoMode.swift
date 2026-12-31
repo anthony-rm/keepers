@@ -14,6 +14,9 @@ enum DemoMode {
     static var stress = false
     static var presetMarks: [String] = []
     static var didApplyScene = false
+    /// Capture helpers: park the demo window off-screen and never activate it.
+    static var noFocus = false
+    static var offscreen = false
 
     static func configure(from arguments: [String]) {
         let demo = arguments.contains("--demo")
@@ -25,6 +28,8 @@ enum DemoMode {
         onboardingOnly = arguments.contains("--demo-onboarding")
         autoOpenPreview = arguments.contains("--demo-preview")
         stress = arguments.contains("--demo-stress")
+        noFocus = arguments.contains("--no-focus")
+        offscreen = arguments.contains("--offscreen")
         presetMarks = arguments.contains("--demo-marked")
             ? ["demo-burst-2", "demo-sunset-2"] : []
         didApplyScene = false

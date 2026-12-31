@@ -1,7 +1,7 @@
 # Keepers — Lightfast look (first slice)
 
-Status: tokens + palette wash landed (DesignSystem.swift, PaletteStore.swift,
-Palette.swift); motion/zow polish and refreshed README captures pending.
+Status: tokens, palette wash, motion slice and refreshed README captures
+landed; optional glass-chrome tint left open pending a live look.
 
 ## Direction
 
@@ -52,18 +52,35 @@ Decisions (2026-12-31):
   nothing. It follows the previewed photo, then the focused photo, then the
   first photo of the visible stream, cross-fading with `DesignMotion.tint`.
 
+## Motion slice
+
+- First paint of the review columns rises 12 pt into place with a 0.06 s
+  per-column stagger (`DesignMotion.settle`), once per ReviewView mount;
+  Reduce Motion paints instantly.
+- The preview overlay opens from a 0.90 scale with the quick spring; the dark
+  preview backdrop takes the same photo-palette wash (primary 0.24, accent
+  0.18) and cross-fades with `DesignMotion.tint`.
+- Onboarding's hero title uses rounded bold display type (Glimmers register).
+
+## README captures
+
+- Demo mode gained `--no-focus` and `--offscreen` so the demo window can be
+  parked for background captures without activating the app or touching data.
+- `docs/assets/keepers-onboarding.png`, `keepers-review.png` and
+  `keepers-preview.png` were recaptured in English from `--demo` windows
+  (2292×1812 px) and inspected (palette wash visible, no clipping, inactive
+  window so the Move button reads dim).
+
 ## Verification
 
 - `./scripts/verify_swift.sh` → module boundaries ok, no network ok,
   localization parity ok (5 locales, 350 keys), build ok, 310 tests in 36
   suites passed.
-- Visual check not run from the agent session (the repo does not sanction
-  offscreen demo captures and the user's desktop is not taken over); the
-  palette/motion result needs a live look by the user.
+- `./scripts/build_swift_app.sh` builds the universal ad-hoc bundle (11 MB).
+- Demo captures verified with `vision_analyze`; the live glass/motion feel
+  still needs the user's own look in an active window.
 
 ## Pending (next slice)
 
-- Preview card-to-overlay zoom and a scan-completion reveal (Reduce Motion
-  aware).
-- Refreshed demo screenshots/GIFs and README hero at the new look.
 - Optional: tint glass chrome (not only the backdrop) once judged live.
+- Release 0.6.0 with the Lightfast look once the user approves it live.

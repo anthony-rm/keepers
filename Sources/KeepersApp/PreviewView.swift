@@ -11,6 +11,7 @@ import SwiftUI
 struct PhotoPreviewOverlay: View {
     @ObservedObject var model: KeepersFlow
     var images: ReviewImagesStore
+    var palette: PhotoPalette? = nil
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var fade = PreviewFadeState()
@@ -19,6 +20,14 @@ struct PhotoPreviewOverlay: View {
         ZStack {
             Color(red: 0.06, green: 0.06, blue: 0.07)
                 .ignoresSafeArea()
+            if let palette {
+                RadialGradient(colors: [Color(palette.primary).opacity(0.24), .clear],
+                               center: .top, startRadius: 30, endRadius: 950)
+                    .ignoresSafeArea()
+                RadialGradient(colors: [Color(palette.accent).opacity(0.18), .clear],
+                               center: .bottomTrailing, startRadius: 30, endRadius: 850)
+                    .ignoresSafeArea()
+            }
             VStack(spacing: 0) {
                 topBar
                 ZStack {
@@ -30,6 +39,7 @@ struct PhotoPreviewOverlay: View {
             }
         }
         .preferredColorScheme(.dark)
+        .animation(reduceMotion ? nil : DesignMotion.tint, value: palette)
         .accessibilityElement(children: .contain)
         .onAppear {
             fade.shownIdentifier = model.previewIdentifier

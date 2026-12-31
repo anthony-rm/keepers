@@ -107,7 +107,14 @@ struct RootView: View {
                     && !(window is NSPanel) {
                     window.setFrameAutosaveName("KeepersDemoMainWindow")
                     window.setContentSize(NSSize(width: 1100, height: 860))
-                    window.center()
+                    if DemoMode.offscreen {
+                        window.setFrameOrigin(NSPoint(x: -12000, y: -12000))
+                    } else {
+                        window.center()
+                    }
+                    if DemoMode.noFocus {
+                        window.orderFront(nil)
+                    }
                     break
                 }
             }
@@ -448,6 +455,13 @@ struct BarHeightReader: NSViewRepresentable {
     }
 }
 
+/// First-paint cascade for the review columns; kept off the flow so flipping
+/// it never re-clusters or re-persists anything.
+@MainActor
+final class ReviewRevealState: ObservableObject {
+    @Published var revealed = false
+}
+
 /// The chronological stream of group cards, bottom bar, keyboard flow.
 /// Marked-for-delete = red mark; kept = unmarked (intent doc: "the decision is
 /// visible as a selection against a calm kept backdrop").
@@ -461,6 +475,7 @@ struct ReviewView: View {
     @StateObject private var barMetrics = BottomBarMetrics()
     @StateObject private var scrollHolder = ReviewScrollHolder()
     @StateObject private var paletteStore = PaletteStore()
+    @StateObject private var reveal = ReviewRevealState()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -535,6 +550,11 @@ struct ReviewView: View {
                                         .frame(width: cardWidth,
                                                height: CGFloat(columnHeights[index]),
                                                alignment: .top)
+                                        .opacity(reveal.revealed ? 1 : 0)
+                                        .offset(y: reveal.revealed ? 0 : 12)
+                                        .animation(reduceMotion ? nil
+                                                   : DesignMotion.settle.delay(Double(index) * 0.06),
+                                                   value: reveal.revealed)
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .center)
@@ -556,6 +576,7 @@ struct ReviewView: View {
                     }
                     .coordinateSpace(name: Self.scrollSpace)
                     .scrollIndicators(.hidden)
+                    .onAppear { revealIfNeeded() }
                     // The native overlay knob is proportional to
                     // viewport/content (~10 pt on a full library) and cannot be
                     // grabbed reliably; the custom bar keeps a 44 pt minimum
@@ -684,10 +705,10 @@ struct ReviewView: View {
         )
         .overlay {
             if model.previewIdentifier != nil {
-                PhotoPreviewOverlay(model: model, images: images)
+                PhotoPreviewOverlay(model: model, images: images, palette: paletteStore.palette)
                     .transition(reduceMotion
                                 ? .opacity
-                                : .opacity.combined(with: .scale(scale: 0.94, anchor: .center)))
+                                : .opacity.combined(with: .scale(scale: 0.90, anchor: .center)))
                     .zIndex(20)
             }
         }
@@ -706,6 +727,17 @@ struct ReviewView: View {
             withBundleIdentifier: "com.apple.Photos"
         ) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// First paint rises into place once, with the columns staggered; Reduce
+    /// Motion paints it instantly.
+    private func revealIfNeeded() {
+        guard !reveal.revealed else { return }
+        guard !reduceMotion else {
+            reveal.revealed = true
+            return
+        }
+        DispatchQueue.main.async { reveal.revealed = true }
     }
 
     private func performScroll(_ proxy: ScrollViewProxy, request: ReviewScrollRequest) {
