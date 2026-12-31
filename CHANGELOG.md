@@ -4,6 +4,8 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
 ### Fixed
 
 - Review list jammed after a fast mouse-wheel overscroll past the top or bottom: a free-spinning wheel that never sends its ended phase left the scroll view parked out of bounds with later wheel events barely moving it. Once the overscroll goes quiet out of bounds, the scroll controller snaps it back into its resting range the way a scroll bar drag does; an active elastic bounce keeps resetting the wait and is left alone.
