@@ -59,6 +59,8 @@ private struct FeaturePrintCacheFile: Codable {
 /// `cacheURL` is supplied, and survive library changes for unchanged photos.
 public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     typealias StampProvider = @Sendable ([String]) -> [String: Double]
+    /// Test seam: derive a print without touching PhotoKit or Vision.
+    typealias VectorProvider = @Sendable (String) -> [Float]?
 
     private struct PendingEntry {
         let vector: [Float]
@@ -79,6 +81,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     private let cacheURL: URL?
     private let workers: Int
     private let stampProvider: StampProvider
+    private let vectorProvider: VectorProvider?
     private let lock = NSLock()
     private let saveGate = NSLock()
     /// Serializes cache writes so an older checkpoint never lands last.
@@ -95,13 +98,16 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     public convenience init(cacheURL: URL? = nil, workers: Int = 0) {
         self.init(cacheURL: cacheURL,
                   workers: workers > 0 ? workers : FeaturePrintComparer.defaultWorkers,
+                  vectorProvider: nil,
                   stampProvider: FeaturePrintComparer.libraryStamps)
     }
 
     init(cacheURL: URL?, workers: Int = 0,
+         vectorProvider: VectorProvider? = nil,
          stampProvider: @escaping StampProvider) {
         self.cacheURL = cacheURL
         self.workers = max(1, workers > 0 ? workers : FeaturePrintComparer.defaultWorkers)
+        self.vectorProvider = vectorProvider
         self.stampProvider = stampProvider
     }
 
@@ -413,6 +419,7 @@ public final class FeaturePrintComparer: ImageComparer, @unchecked Sendable {
     /// review's leftover thumbnail.
     private func deriveVector(_ identifier: String,
                               isCancelled: @escaping @Sendable () -> Bool = { false }) -> [Float]? {
+        if let vectorProvider { return vectorProvider(identifier) }
         guard let nsImage = blockingPrintFrame(identifier, isCancelled: isCancelled),
               let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return nil }

@@ -10,7 +10,7 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — Keepers · [Shr
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-orange)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
-![Tests: 272](https://img.shields.io/badge/tests-272%20passing-brightgreen)
+![Tests: 306](https://img.shields.io/badge/tests-306%20passing-brightgreen)
 
 <img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
 
@@ -138,7 +138,7 @@ Want to see it without touching your library?
 dist/Keepers.app/Contents/MacOS/Keepers --demo
 ```
 
-`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-marked`, and `--demo-preview` are available for screenshots and manual checks.
+`--demo` runs a generated in-memory library; `--demo-onboarding`, `--demo-marked`, `--demo-preview`, and `--demo-stress` (400 generated groups for scroll checks) are available for screenshots and manual checks.
 
 ## Build, test, verify
 
@@ -148,7 +148,7 @@ dist/Keepers.app/Contents/MacOS/Keepers --demo
 ./scripts/build_swift_app.sh --launch   # build + smoke-launch
 ```
 
-The test suite runs with Swift Testing on the Command Line Tools (272 tests, 28 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, group explanations and the certain-only filter, Before You Move totals and size loading, Leave Alone protections and their live commit re-check, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
+The test suite runs with Swift Testing on the Command Line Tools (306 tests, 35 suites) and covers grouping (time windows, span caps, content-first membership, burst slack, unmeasured attach rules), parameters and power overrides, scan progress and remaining-time text, plan rules, the fail-closed committer, group explanations and the certain-only filter, Before You Move totals and size loading, Leave Alone protections and their live commit re-check, session persistence, review-stream behavior, keyboard/preview flows, album scoping, the progress totals, library-change notice contracts, permission prompt timing, the persistent print cache, localization-safe strings, and optional UI-smoke paths. CI runs the same verify script and builds the app on macOS.
 
 Releases follow [docs/RELEASING.md](docs/RELEASING.md): bump both version strings in `scripts/build_swift_app.sh`, add notes under `docs/releases/`, then run `./scripts/release.sh X.Y.Z` (or `--dry-run` to preview). It tags, publishes the GitHub release, and updates the Lightfast Homebrew tap.
 

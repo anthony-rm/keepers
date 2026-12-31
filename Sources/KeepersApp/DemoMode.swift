@@ -11,6 +11,7 @@ enum DemoMode {
     static var isActive = false
     static var onboardingOnly = false
     static var autoOpenPreview = false
+    static var stress = false
     static var presetMarks: [String] = []
     static var didApplyScene = false
 
@@ -19,9 +20,11 @@ enum DemoMode {
             || arguments.contains("--demo-onboarding")
             || arguments.contains("--demo-preview")
             || arguments.contains("--demo-marked")
+            || arguments.contains("--demo-stress")
         isActive = demo
         onboardingOnly = arguments.contains("--demo-onboarding")
         autoOpenPreview = arguments.contains("--demo-preview")
+        stress = arguments.contains("--demo-stress")
         presetMarks = arguments.contains("--demo-marked")
             ? ["demo-burst-2", "demo-sunset-2"] : []
         didApplyScene = false
@@ -36,9 +39,9 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
     private var assets: [AssetSnapshot]
     private let status: LibraryAccessStatus
 
-    init(status: LibraryAccessStatus = .granted) {
+    init(status: LibraryAccessStatus = .granted, stress: Bool = false) {
         self.status = status
-        self.assets = DemoLibraryAdapter.makeAssets()
+        self.assets = stress ? DemoLibraryAdapter.makeStressAssets() : DemoLibraryAdapter.makeAssets()
     }
 
     func currentStatus() async -> LibraryAccessStatus { status }
@@ -102,6 +105,25 @@ final class DemoLibraryAdapter: LibraryLoader, LibraryAccess, LibraryChangeToken
             assets.removeAll { gone.contains($0.localIdentifier) }
             return DeletionOutcome(deleted: deleted, failed: [:])
         }
+    }
+
+    /// `--demo-stress`: 400 generated groups (1,600 photos) so scroll and
+    /// review performance can be exercised on a large stream.
+    private static func makeStressAssets() -> [AssetSnapshot] {
+        let base = Date(timeIntervalSince1970: 1_735_689_600)
+        var result: [AssetSnapshot] = []
+        result.reserveCapacity(400 * 4)
+        for group in 0..<400 {
+            let start = base.addingTimeInterval(Double(group) * 3_600)
+            for frame in 0..<4 {
+                result.append(AssetSnapshot(
+                    localIdentifier: "demo-stress-\(group)-\(frame)",
+                    creationDate: start.addingTimeInterval(Double(frame)),
+                    pixelWidth: 4032, pixelHeight: 3024
+                ))
+            }
+        }
+        return result
     }
 
     private static func makeAssets() -> [AssetSnapshot] {

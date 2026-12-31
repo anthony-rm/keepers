@@ -148,5 +148,10 @@ while true; do
   fail "swift test failed"
 done
 
-summary="$(grep -E '^✔ Test run with' "${build_log}" | tail -1)"
-echo "tests: ok${summary:+ — ${summary#✔ }}"
+counts="$(grep -E '^✔ Test run with' "${build_log}" | awk '{tests += $5; suites += $8} END { if (NR > 0) printf "%d %d", tests, suites }')"
+if [ -n "${counts}" ]; then
+  read -r test_count suite_count <<< "${counts}"
+  echo "tests: ok — Test run with ${test_count} tests in ${suite_count} suites passed"
+else
+  echo "tests: ok"
+fi

@@ -4,6 +4,15 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+### Added
+
+- `--demo-stress`: 400 generated groups (1,600 photos) in demo mode to exercise scrolling and review on a large stream.
+- Tests for the scan engine at scale: a checkpoint-resume test derives prints with an injected vector provider, interrupts the pass after four photos, and proves the next run reuses the saved prints and measures only the rest; a 50,000-photo grouping test proves time windows do not chain across 12,500 generated bursts.
+
+### Fixed
+
+- `verify_swift.sh` reported only the last test target's summary; it now totals every target (306 tests in 35 suites).
+
 ## [0.5.2] - 2026-12-31
 
 ### Fixed

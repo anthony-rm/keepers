@@ -1429,7 +1429,8 @@ struct KeepersDesktopApp: App {
         let flow: KeepersFlow
         if DemoMode.isActive {
             let adapter = DemoLibraryAdapter(
-                status: DemoMode.onboardingOnly ? .notDetermined : .granted
+                status: DemoMode.onboardingOnly ? .notDetermined : .granted,
+                stress: DemoMode.stress
             )
             let demoDir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("KeepersDemo", isDirectory: true)
