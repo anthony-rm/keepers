@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KeepersCore
 import KeepersPhotoKit
@@ -8,7 +9,13 @@ import KeepersPhotoKit
 /// similarity never affects membership), computes the real Vision
 /// feature-print distance for every photo pair inside every group, and
 /// prints the distribution — so the per-mode thresholds land on measurements
-/// instead of provisional defaults.
+/// instead of provisional defaults. Per-stop counts also show what the review
+/// surface gets after the content pass (kind and confidence, i.e. what
+/// "Certain matches only" keeps).
+///
+/// `--sample <dir>` additionally writes contact sheets of evenly spaced high-
+/// and medium-confidence groups at Normal, for eyeballing the filter's
+/// precision on real photos. It reads the library and writes PNGs only.
 ///
 /// Read-only: it never deletes. It is a separate *executable* because the
 /// main app's authorization identity differs from a CLI's — macOS asks for
@@ -197,6 +204,7 @@ struct KeepersCalibrate {
         for confidence in Group.Confidence.allCases {
             report("confidence=\(confidence.rawValue)", byConfidence[confidence] ?? [])
         }
+        print("(confidence above is the time-pass tier before the content pass rescores groups)")
         print()
 
         // End-to-end look at the content pass at each slider stop: the
@@ -214,7 +222,126 @@ struct KeepersCalibrate {
                   + "\(candidates.groups.count) candidates -> \(resolved.groups.count) groups; "
                   + "grouped assets \(candidates.groupedAssetCount) -> \(resolved.groupedAssetCount); "
                   + "\(resolved.ungroupedIdentifiers.count) ungrouped")
+
+            // What the review actually shows at this stop: the content pass
+            // rescores every surviving group, which is where "Certain matches
+            // only" (high) comes from.
+            let kinds: [Group.Kind] = [.tight, .loose, .screenshot, .lookalike]
+            let kindSummary = kinds.map { kind in
+                "\(kind.rawValue)=\(resolved.groups.filter { $0.kind == kind }.count)"
+            }.joined(separator: " ")
+            let confidenceSummary = Group.Confidence.allCases.map { confidence in
+                let groups = resolved.groups.filter { $0.confidence == confidence }
+                let photos = groups.reduce(0) { $0 + $1.assetIdentifiers.count }
+                return "\(confidence.rawValue)=\(groups.count) groups (\(photos) photos)"
+            }.joined(separator: " ")
+            print("  by kind: \(kindSummary); by confidence: \(confidenceSummary)")
+        }
+        if let sampleDir = sampleDirectoryArgument() {
+            let normal = GroupingSettings.Sensitivity.normal.settings
+            let candidates = groupAssetsTimePasses(assets, settings: normal, measureSimilarity: false)
+            let resolved = groupAssetsResolveTimeGroupsByContent(
+                candidates, assets: assets, settings: normal, comparer: comparer)
+            await writeSampleSheets(into: sampleDir, groups: resolved.groups)
         }
         print()
+    }
+
+    /// `--sample <dir>`: also write contact sheets of evenly spaced high- and
+    /// medium-confidence groups at Normal, for eyeballing what "Certain matches
+    /// only" lets through on this library. Reads the library, writes PNGs only.
+    static func sampleDirectoryArgument() -> URL? {
+        let args = CommandLine.arguments
+        guard let flag = args.firstIndex(of: "--sample"), flag + 1 < args.count else { return nil }
+        return URL(fileURLWithPath: args[flag + 1], isDirectory: true)
+    }
+
+    @MainActor
+    static func writeSampleSheets(into dir: URL, groups: [Group]) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let perConfidence = 12
+        let rowsPerSheet = 6
+        let tile: CGFloat = 200, pad: CGFloat = 8, caption: CGFloat = 24
+        let columns = 5
+
+        for confidence in [Group.Confidence.high, .medium] {
+            let pool = groups
+                .filter { $0.confidence == confidence && $0.assetIdentifiers.count >= 2 }
+                .sorted { $0.groupKey < $1.groupKey }
+            guard !pool.isEmpty else { continue }
+            let picks: [Group]
+            if pool.count <= perConfidence {
+                picks = pool
+            } else {
+                picks = (0..<perConfidence).map { index in
+                    pool[index * (pool.count - 1) / (perConfidence - 1)]
+                }
+            }
+            for sheetIndex in 0..<(picks.count + rowsPerSheet - 1) / rowsPerSheet {
+                let chunk = Array(picks[sheetIndex * rowsPerSheet..<min(picks.count, sheetIndex * rowsPerSheet + rowsPerSheet)])
+                let width = Int(CGFloat(columns) * tile + CGFloat(columns + 1) * pad)
+                let rowHeight = Int(tile + caption + pad)
+                let height = Int(CGFloat(chunk.count) * CGFloat(rowHeight) + pad)
+
+                // Load every thumbnail first: drawing must not await.
+                var loaded: [[(NSImage, Int)]] = []
+                for group in chunk {
+                    var row: [(NSImage, Int)] = []
+                    for (index, id) in group.assetIdentifiers.prefix(columns).enumerated() {
+                        if let image = await ThumbnailStore.image(
+                            for: id, pixelSize: tile, fit: .fill, timeout: 20) {
+                            row.append((image, index))
+                        }
+                    }
+                    loaded.append(row)
+                }
+
+                guard let context = CGContext(
+                    data: nil, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { continue }
+                let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = graphics
+                NSColor.windowBackgroundColor.setFill()
+                NSRect(x: 0, y: 0, width: width, height: height).fill()
+
+                for (rowIndex, group) in chunk.enumerated() {
+                    let members = group.assetIdentifiers
+                    let label = "\(group.confidence.rawValue) \(group.kind.rawValue)  \(members.count) photos"
+                        + (members.count > columns ? "  (+\(members.count - columns) more)" : "")
+                    let rowTop = CGFloat(height) - pad - CGFloat(rowIndex) * CGFloat(rowHeight)
+                    let captionRect = NSRect(x: pad, y: rowTop - caption, width: CGFloat(width) - 2 * pad, height: caption)
+                    (label as NSString).draw(in: captionRect, withAttributes: [
+                        .font: NSFont.systemFont(ofSize: 14, weight: .medium),
+                        .foregroundColor: NSColor.labelColor,
+                    ])
+                    for (image, column) in loaded[rowIndex] {
+                        let rect = NSRect(x: pad + CGFloat(column) * (tile + pad),
+                                          y: rowTop - caption - pad - tile,
+                                          width: tile, height: tile)
+                        image.draw(in: rect)
+                        let badge = "\(column + 1)" as NSString
+                        badge.draw(in: NSRect(x: rect.minX + 6, y: rect.minY + 6, width: 60, height: 18),
+                                   withAttributes: [
+                                       .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+                                       .foregroundColor: NSColor.white,
+                                       .backgroundColor: NSColor.black.withAlphaComponent(0.55),
+                                   ])
+                    }
+                }
+                NSGraphicsContext.restoreGraphicsState()
+
+                guard let cgImage = context.makeImage() else { continue }
+                let rep = NSBitmapImageRep(cgImage: cgImage)
+                guard let png = rep.representation(using: .png, properties: [:]) else { continue }
+                let name = String(format: "normal-%@-%d.png", confidence.rawValue, sheetIndex + 1)
+                let url = dir.appendingPathComponent(name)
+                try? png.write(to: url)
+                print("Sample sheet: \(url.path)")
+            }
+        }
+        print("(sample sheets are high/medium groups at Normal, evenly spaced in groupKey order)")
     }
 }
