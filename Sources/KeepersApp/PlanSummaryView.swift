@@ -22,7 +22,7 @@ struct PlanSummaryView: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nativeGlassCard(cornerRadius: 16)
+            .nativeGlassCard(cornerRadius: DesignRadius.card)
 
             VStack(alignment: .leading, spacing: 9) {
                 row(localized("Photos staying"), "\(summary.photosStaying)")
@@ -33,7 +33,7 @@ struct PlanSummaryView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .nativeScrollCard(cornerRadius: 12)
+            .nativeScrollCard(cornerRadius: DesignRadius.medium)
 
             if summary.isBlocked {
                 VStack(alignment: .leading, spacing: 4) {

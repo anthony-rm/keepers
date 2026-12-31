@@ -60,10 +60,10 @@ struct ThumbnailView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: drawnWidth, height: pointSize)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .clipShape(RoundedRectangle(cornerRadius: DesignRadius.small))
                 }
             } else {
-                RoundedRectangle(cornerRadius: fit ? 0 : 8)
+                RoundedRectangle(cornerRadius: fit ? 0 : DesignRadius.small)
                     .fill(Color.gray.opacity(0.15))
                 PhotoLoadPlaceholder(slot: slot, identifier: identifier,
                                      fit: fit, pixelSize: pixelRequest)

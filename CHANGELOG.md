@@ -7,6 +7,8 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 ### Added
 
 - `--demo-stress`: 400 generated groups (1,600 photos) in demo mode to exercise scrolling and review on a large stream.
+- Lightfast design tokens (`DesignSystem.swift`): radii 8/12/16/22/28, spacing, control sizes and the shared spring vocabulary now drive Keepers chrome; existing one-off radii across the app are normalized onto the scale.
+- Ambient photo-palette wash behind the review: the focused, previewed or first visible photo's palette (extracted in pure Core from a 32×32 downsample of the cached thumbnail) tints two radial washes capped at 0.16/0.12 opacity, in light and dark mode, with Reduce Motion respected.
 - Tests for the scan engine at scale: a checkpoint-resume test derives prints with an injected vector provider, interrupts the pass after four photos, and proves the next run reuses the saved prints and measures only the rest; a 50,000-photo grouping test proves time windows do not chain across 12,500 generated bursts.
 
 ### Fixed

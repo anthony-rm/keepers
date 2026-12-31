@@ -138,7 +138,7 @@ struct PhotoPreviewOverlay: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .nativeGlassBar(cornerRadius: 22)
+            .nativeGlassBar(cornerRadius: DesignRadius.bar)
         }
         .padding(.top, 14)
         .frame(maxWidth: .infinity)
@@ -160,7 +160,7 @@ struct PhotoPreviewOverlay: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: marked)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: DesignRadius.small))
         .overlay(alignment: .topTrailing) {
             if marked {
                 Image(systemName: reverted

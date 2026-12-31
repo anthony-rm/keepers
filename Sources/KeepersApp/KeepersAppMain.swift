@@ -184,7 +184,7 @@ struct OpeningLibraryOverlay: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
-            .nativeGlassCard(cornerRadius: 14)
+            .nativeGlassCard(cornerRadius: DesignRadius.card)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(localized("Opening %@ in Photos", name))
@@ -234,7 +234,7 @@ struct OnboardingView: View {
             appIconView
                 .accessibilityHidden(true)
             Text("Pick the photos to delete.")
-                .font(.system(size: 30, weight: .semibold))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
                 .multilineTextAlignment(.center)
                 .padding(.top, 24)
             SampleGroupCard()
@@ -276,14 +276,14 @@ struct OnboardingView: View {
     private var deniedContent: some View {
         VStack(spacing: 20) {
             ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: DesignRadius.bar, style: .continuous)
                     .fill(.clear)
                 Image(systemName: "lock.shield")
                     .font(.system(size: 34, weight: .light))
                     .foregroundStyle(KeepersBrand.color)
             }
             .frame(width: 92, height: 92)
-            .nativeGlassCard(cornerRadius: 20)
+            .nativeGlassCard(cornerRadius: DesignRadius.bar)
             .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
             Text("Keepers needs access to your photos.")
                 .font(.title2.weight(.semibold))
@@ -306,7 +306,7 @@ struct OnboardingView: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DesignRadius.bar, style: .continuous))
                 .shadow(color: KeepersBrand.color.opacity(0.32), radius: 20, y: 9)
         } else {
             Image(systemName: "photo.on.rectangle.angled")
@@ -460,8 +460,17 @@ struct ReviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var barMetrics = BottomBarMetrics()
     @StateObject private var scrollHolder = ReviewScrollHolder()
+    @StateObject private var paletteStore = PaletteStore()
 
     private static let scrollSpace = "reviewScroll"
+
+    /// The photo whose palette washes the background: the previewed photo,
+    /// then the focused photo, then the first photo of the visible stream.
+    private var palettePhotoIdentifier: String? {
+        model.previewIdentifier
+            ?? model.focusedIdentifier
+            ?? model.visibleGroups.first?.assetIdentifiers.first
+    }
 
     /// Card width: two photo tiles plus their gap and the card padding.
     private var cardWidth: CGFloat {
@@ -535,13 +544,13 @@ struct ReviewView: View {
                             .padding(.bottom, max(120, barMetrics.height + 16))
                             .background(ScrollViewBridge(controller: scrollHolder.controller))
                             .animation(reduceMotion ? nil
-                                       : .spring(response: 0.44, dampingFraction: 0.86),
+                                       : DesignMotion.gentle,
                                        value: model.orderRevision)
                             .animation(reduceMotion ? nil
-                                       : .spring(response: 0.34, dampingFraction: 0.86),
+                                       : DesignMotion.standard,
                                        value: model.tilePointSize)
                             .animation(reduceMotion ? nil
-                                       : .spring(response: 0.38, dampingFraction: 0.86),
+                                       : DesignMotion.settle,
                                        value: columns.count)
                         }
                     }
@@ -610,7 +619,7 @@ struct ReviewView: View {
                             .padding(.horizontal, 24)
                             .padding(.vertical, 16)
                             .frame(minWidth: 220, maxWidth: 300)
-                            .nativeGlassCard(cornerRadius: 16)
+                            .nativeGlassCard(cornerRadius: DesignRadius.card)
                             .padding(.top, 12)
                             .transition(.move(edge: .top).combined(with: .opacity))
                             .accessibilityElement(children: .contain)
@@ -682,9 +691,12 @@ struct ReviewView: View {
                     .zIndex(20)
             }
         }
-        .animation(reduceMotion ? nil
-                   : .spring(response: 0.32, dampingFraction: 0.86),
+        .animation(reduceMotion ? nil : DesignMotion.quick,
                    value: model.previewIdentifier != nil)
+        .background(AmbientPaletteBackground(palette: paletteStore.palette))
+        .task(id: palettePhotoIdentifier) {
+            paletteStore.request(palettePhotoIdentifier)
+        }
     }
 
     /// Bring Photos forward so Recently Deleted — where the commit just moved
@@ -747,7 +759,7 @@ struct ReviewView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .nativeGlassBar(cornerRadius: 18)
+        .nativeGlassBar(cornerRadius: DesignRadius.bar)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
@@ -810,7 +822,7 @@ struct ReviewView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(24)
-        .nativeGlassCard(cornerRadius: 14)
+        .nativeGlassCard(cornerRadius: DesignRadius.card)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.opacity(0.05))
     }
@@ -828,7 +840,7 @@ struct ReviewView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .nativeGlassBar(cornerRadius: 18)
+        .nativeGlassBar(cornerRadius: DesignRadius.bar)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .onTapGesture { model.dismissRestoreNotice() }
@@ -911,7 +923,7 @@ struct ReviewView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .nativeGlassBar(cornerRadius: 22)
+                .nativeGlassBar(cornerRadius: DesignRadius.bar)
 
                 Button {
                     Task { await model.commit() }
@@ -1025,9 +1037,9 @@ struct GroupCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(12)
-        .nativeScrollCard(cornerRadius: 14)
+        .nativeScrollCard(cornerRadius: DesignRadius.card)
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: DesignRadius.card, style: .continuous)
                 .stroke(model.isGroupReviewed(group)
                         ? Color.green.opacity(0.35)
                         : (hover.isHovering ? Color.accentColor.opacity(0.28)
@@ -1082,7 +1094,7 @@ struct PhotoTileView: View {
 
         return tileContent(marked: marked, reverted: reverted,
                            protected: protected, focused: focused, live: live)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: DesignRadius.small))
             // Single click marks/keeps; double-click opens the preview on this
             // photo. Exclusive ordering makes a double-click win.
             .gesture(
@@ -1180,7 +1192,7 @@ struct PhotoTileView: View {
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: DesignRadius.small)
                     .stroke(marked ? (reverted ? Color.secondary : Color.red) : .clear,
                             lineWidth: 2)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: marked)
@@ -1189,7 +1201,7 @@ struct PhotoTileView: View {
             // cursor otherwise, and Space marks a photo the user cannot
             // see they selected.
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: DesignRadius.small)
                     .stroke(focused ? Color.accentColor : .clear, lineWidth: 2)
                     .padding(-3)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: focused)

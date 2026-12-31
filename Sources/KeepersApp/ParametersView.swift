@@ -54,7 +54,7 @@ struct ParametersView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .nativeGlassCard(cornerRadius: 10)
+                .nativeGlassCard(cornerRadius: DesignRadius.medium)
                 .transition(.opacity)
             }
 

@@ -93,7 +93,7 @@ struct SampleGroupCard: View {
             .animation(.easeInOut(duration: 0.2), value: demo.marked.isEmpty)
         }
         .padding(16)
-        .nativeGlassCard(cornerRadius: 18)
+        .nativeGlassCard(cornerRadius: DesignRadius.bar)
         .shadow(color: .black.opacity(0.11), radius: 18, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sample group. Tap a photo to mark it for deletion")
@@ -107,11 +107,11 @@ struct SampleGroupCard: View {
         } label: {
             SampleArtworkView(variant: index)
                 .frame(width: 104, height: 104)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: DesignRadius.medium))
                 .saturation(marked ? 0.15 : 1)
                 .opacity(marked ? 0.78 : 1)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: DesignRadius.medium)
                         .stroke(marked ? Color.red : Color.clear, lineWidth: 2)
                 )
                 .overlay(alignment: .topTrailing) {
@@ -327,7 +327,7 @@ struct HistoryView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .nativeScrollCard(cornerRadius: 10)
+        .nativeScrollCard(cornerRadius: DesignRadius.medium)
         .accessibilityElement(children: .combine)
     }
 }
@@ -350,7 +350,7 @@ struct StatsView: View {
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .nativeGlassCard(cornerRadius: 16)
+                .nativeGlassCard(cornerRadius: DesignRadius.card)
             } else {
                 Text("Nothing moved yet.")
                     .font(.callout)
@@ -376,7 +376,7 @@ struct StatsView: View {
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .nativeGlassCard(cornerRadius: 16)
+                .nativeGlassCard(cornerRadius: DesignRadius.card)
                 .accessibilityElement(children: .combine)
             }
             if !footnote.isEmpty {

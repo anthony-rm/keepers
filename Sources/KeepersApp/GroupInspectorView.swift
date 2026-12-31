@@ -97,9 +97,9 @@ struct GroupInspectorView: View {
                               pointSize: 190, fit: true, displayScale: displayScale)
                     .saturation(marked && !reverted ? 0.2 : 1)
                     .opacity(reverted ? 0.58 : (marked ? 0.78 : 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: DesignRadius.medium))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: DesignRadius.medium)
                             .stroke(marked ? (reverted ? Color.secondary : Color.red)
                                            : Color.primary.opacity(0.08),
                                     lineWidth: marked ? 2 : 1)
