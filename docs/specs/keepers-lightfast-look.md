@@ -83,4 +83,4 @@ Decisions (2026-12-31):
 ## Pending (next slice)
 
 - Optional: tint glass chrome (not only the backdrop) once judged live.
-- Release 0.6.0 with the Lightfast look once the user approves it live.
+- 0.6.0 shipped with this look (2027-01-01).
