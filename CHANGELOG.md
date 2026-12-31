@@ -4,6 +4,17 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Added
+
+- Photo-palette tint on Keepers' glass chrome: the review's bottom bar, status and blocker pills, progress and commit cards, banners, and the preview's top bar and labels take a restrained 0.18-opacity wash from the photo in view, cross-fading with the backdrop and going instant under Reduce Motion. Photos without a chromatic palette leave the chrome neutral.
+- KeepersCalibrate reports the content-pass result per grouping stop by kind and confidence — what the review actually shows and what “Certain matches only” keeps — and `--sample <dir>` writes contact sheets of evenly spaced high- and medium-confidence groups for eyeballing the filter on real photos.
+
+### Changed
+
+- Thresholds re-validated on an 11,036-photo library: the Normal stop resolves to 1,587 groups (3,669 photos), 1,058 of them (2,524 photos) high-confidence, and sampled high-confidence groups were near-duplicates while sampled medium groups were related scenes the filter hides. No threshold changed.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

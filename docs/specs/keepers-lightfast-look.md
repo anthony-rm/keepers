@@ -1,7 +1,7 @@
 # Keepers — Lightfast look (first slice)
 
-Status: tokens, palette wash, motion slice and refreshed README captures
-landed; optional glass-chrome tint left open pending a live look.
+Status: tokens, palette wash, motion slice, refreshed README captures and the
+glass-chrome tint landed (chrome tint in 0.7.0).
 
 ## Direction
 
@@ -71,6 +71,23 @@ Decisions (2026-12-31):
   (2292×1812 px) and inspected (palette wash visible, no clipping, inactive
   window so the Move button reads dim).
 
+## Chrome tint (2027-01-01)
+
+- `NativeControls` glass modifiers (`nativeGlassBar`, `nativeGlassCard`,
+  `nativeGlassPill`) take an optional `tint`: macOS 26 uses
+  `.glassEffect(<regular>[.interactive()].tint(color))`; pre-26 keeps the
+  regular material and places the wash behind it. Default nil keeps the shared
+  Shrinkers call sites neutral.
+- `PhotoPalette.chromeTint` is the primary colour at 0.18, the same cap
+  Glimmers uses. In the review, the bottom bar, status/blocker pills,
+  progress/commit cards and banners follow the same photo as the ambient
+  wash; the preview top bar and its Live / protection pills follow the
+  previewed photo's palette. Palette changes cross-fade with
+  `DesignMotion.tint` and are instant under Reduce Motion.
+- Offscreen demo captures confirmed a restrained cool wash on the review
+  backdrop and bottom-bar glass and a matching preview top bar, with readable
+  labels.
+
 ## Verification
 
 - `./scripts/verify_swift.sh` → module boundaries ok, no network ok,
@@ -78,9 +95,5 @@ Decisions (2026-12-31):
   suites passed.
 - `./scripts/build_swift_app.sh` builds the universal ad-hoc bundle (11 MB).
 - Demo captures verified with `vision_analyze`; the live glass/motion feel
-  still needs the user's own look in an active window.
-
-## Pending (next slice)
-
-- Optional: tint glass chrome (not only the backdrop) once judged live.
-- 0.6.0 shipped with this look (2027-01-01).
+  was confirmed by the user on 2027-01-01 before the chrome tint landed.
+- 0.6.0 shipped the backdrop wash and motion; 0.7.0 shipped the chrome tint.
