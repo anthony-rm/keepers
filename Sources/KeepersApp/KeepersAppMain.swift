@@ -487,6 +487,10 @@ struct ReviewView: View {
             ?? model.visibleGroups.first?.assetIdentifiers.first
     }
 
+    /// Palette wash for the review chrome (bars, pills, status cards): the
+    /// same colour as the backdrop, capped so text keeps its contrast.
+    private var chromeTint: Color? { paletteStore.palette?.chromeTint }
+
     /// Card width: two photo tiles plus their gap and the card padding.
     private var cardWidth: CGFloat {
         CGFloat(model.tilePointSize) * 2 + 12 + 24
@@ -640,7 +644,7 @@ struct ReviewView: View {
                             .padding(.horizontal, 24)
                             .padding(.vertical, 16)
                             .frame(minWidth: 220, maxWidth: 300)
-                            .nativeGlassCard(cornerRadius: DesignRadius.card)
+                            .nativeGlassCard(cornerRadius: DesignRadius.card, tint: chromeTint)
                             .padding(.top, 12)
                             .transition(.move(edge: .top).combined(with: .opacity))
                             .accessibilityElement(children: .contain)
@@ -715,6 +719,7 @@ struct ReviewView: View {
         .animation(reduceMotion ? nil : DesignMotion.quick,
                    value: model.previewIdentifier != nil)
         .background(AmbientPaletteBackground(palette: paletteStore.palette))
+        .animation(reduceMotion ? nil : DesignMotion.tint, value: paletteStore.palette)
         .task(id: palettePhotoIdentifier) {
             paletteStore.request(palettePhotoIdentifier)
         }
@@ -791,7 +796,7 @@ struct ReviewView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .nativeGlassBar(cornerRadius: DesignRadius.bar)
+        .nativeGlassBar(cornerRadius: DesignRadius.bar, tint: chromeTint)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
@@ -854,7 +859,7 @@ struct ReviewView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(24)
-        .nativeGlassCard(cornerRadius: DesignRadius.card)
+        .nativeGlassCard(cornerRadius: DesignRadius.card, tint: chromeTint)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.opacity(0.05))
     }
@@ -872,7 +877,7 @@ struct ReviewView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .nativeGlassBar(cornerRadius: DesignRadius.bar)
+        .nativeGlassBar(cornerRadius: DesignRadius.bar, tint: chromeTint)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .onTapGesture { model.dismissRestoreNotice() }
@@ -903,7 +908,7 @@ struct ReviewView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .nativeGlassPill()
+                .nativeGlassPill(tint: chromeTint)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             // The plan's own refusal, in plain words. Silent when there is
@@ -925,7 +930,7 @@ struct ReviewView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .nativeGlassPill()
+                .nativeGlassPill(tint: chromeTint)
                 .transition(.opacity)
             }
 
@@ -955,7 +960,7 @@ struct ReviewView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .nativeGlassBar(cornerRadius: DesignRadius.bar)
+                .nativeGlassBar(cornerRadius: DesignRadius.bar, tint: chromeTint)
 
                 Button {
                     Task { await model.commit() }

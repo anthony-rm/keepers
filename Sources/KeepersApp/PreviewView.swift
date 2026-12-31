@@ -148,7 +148,7 @@ struct PhotoPreviewOverlay: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .nativeGlassBar(cornerRadius: DesignRadius.bar)
+            .nativeGlassBar(cornerRadius: DesignRadius.bar, tint: palette?.chromeTint)
         }
         .padding(.top, 14)
         .frame(maxWidth: .infinity)
@@ -188,7 +188,7 @@ struct PhotoPreviewOverlay: View {
                     .foregroundStyle(awaitingUnlock ? Color.red : Color.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .nativeGlassPill()
+                    .nativeGlassPill(tint: palette?.chromeTint)
                     .padding(12)
             }
         }
@@ -199,7 +199,7 @@ struct PhotoPreviewOverlay: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .nativeGlassPill()
+                    .nativeGlassPill(tint: palette?.chromeTint)
                     .padding(12)
             }
         }

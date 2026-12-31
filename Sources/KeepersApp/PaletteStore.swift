@@ -93,6 +93,12 @@ struct AmbientPaletteBackground: View {
     }
 }
 
+extension PhotoPalette {
+    /// Restrained glass-chrome tint: the same 0.18 cap the Lightfast suite uses,
+    /// so white or label text over the glass keeps its contrast.
+    var chromeTint: Color { Color(primary).opacity(0.18) }
+}
+
 extension Color {
     init(_ color: PaletteColor) {
         self.init(.sRGB, red: color.r, green: color.g, blue: color.b, opacity: 1)
