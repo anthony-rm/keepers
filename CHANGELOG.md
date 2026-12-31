@@ -4,6 +4,8 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
 ### Added
 
 - `--demo-stress`: 400 generated groups (1,600 photos) in demo mode to exercise scrolling and review on a large stream.
@@ -15,7 +17,7 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ### Fixed
 
-- `verify_swift.sh` reported only the last test target's summary; it now totals every target (306 tests in 35 suites).
+- `verify_swift.sh` reported only the last test target's summary; it now totals every target (310 tests in 36 suites).
 
 ## [0.5.2] - 2026-12-31
 
