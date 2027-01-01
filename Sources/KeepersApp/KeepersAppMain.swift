@@ -1208,19 +1208,29 @@ struct GroupCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let rows = self.rows
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(rows.indices, id: \.self) { rowIndex in
                     let row = rows[rowIndex]
                     HStack(spacing: 12) {
                         ForEach(row, id: \.self) { identifier in
+                            let asset = model.assetsByIdentifier[identifier]
                             PhotoTileView(model: model, images: images,
                                           identifier: identifier,
                                           pointSize: tileSize,
                                           tileWidth: row.count == 1
                                               ? CGFloat(tileSize) * 2 + 12
                                               : CGFloat(tileSize),
-                                          displayScale: displayScale)
+                                          displayScale: displayScale,
+                                          marked: model.isMarked(identifier),
+                                          reverted: model.isRevertedByPlan(identifier),
+                                          protectedLabel: asset.flatMap(PhotoTileView.protectedLabel),
+                                          awaitingUnlock: model.isAwaitingUnlockConfirmation(identifier),
+                                          hasUnlock: model.hasAnyUnlock(identifier),
+                                          focused: model.focusedIdentifier == identifier,
+                                          live: asset?.isLive == true)
+                                .equatable()
                                 .id(ReviewScrollID.tile(identifier))
                         }
                     }
@@ -1301,30 +1311,48 @@ struct GroupCardView: View {
     }
 }
 
-/// A single photo tile: thumbnail + mark. No number badges, no dates, no
-/// metadata (hard invariant 6). A marked photo wears its mark; a kept photo is
-/// just the photo.
-struct PhotoTileView: View {
-    @ObservedObject var model: KeepersFlow
+/// One photo tile: thumbnail + mark. No number badges, no dates, no metadata
+/// (hard invariant 6). A marked photo wears its mark; a kept photo is just the
+/// photo. The parent card observes the model and passes the few values the
+/// tile draws; the tile itself is `Equatable`, so a model publish (a mark, a
+/// scroll-past memory flush) only re-renders the tiles whose drawn state
+/// actually changed instead of every tile on screen.
+struct PhotoTileView: View, Equatable {
+    let model: KeepersFlow
     var images: ReviewImagesStore
     let identifier: String
     var pointSize: Double = 132
     /// Wider than tall for the stretched lone tile of an odd group; nil = square.
     var tileWidth: CGFloat? = nil
     var displayScale: CGFloat = 2
+    var marked: Bool = false
+    var reverted: Bool = false
+    var protectedLabel: String? = nil
+    var awaitingUnlock: Bool = false
+    var hasUnlock: Bool = false
+    var focused: Bool = false
+    var live: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hover = TileHoverState()
 
-    var body: some View {
-        let asset = model.assetsByIdentifier[identifier]
-        let marked = model.isMarked(identifier)
-        let reverted = model.isRevertedByPlan(identifier)
-        let protected = asset.flatMap(PhotoTileView.protectedLabel)
-        let focused = model.focusedIdentifier == identifier
-        let live = asset?.isLive == true
+    static func == (lhs: PhotoTileView, rhs: PhotoTileView) -> Bool {
+        lhs.identifier == rhs.identifier
+            && lhs.pointSize == rhs.pointSize
+            && lhs.tileWidth == rhs.tileWidth
+            && lhs.displayScale == rhs.displayScale
+            && lhs.marked == rhs.marked
+            && lhs.reverted == rhs.reverted
+            && lhs.protectedLabel == rhs.protectedLabel
+            && lhs.awaitingUnlock == rhs.awaitingUnlock
+            && lhs.hasUnlock == rhs.hasUnlock
+            && lhs.focused == rhs.focused
+            && lhs.live == rhs.live
+            && lhs.model === rhs.model
+            && lhs.images === rhs.images
+    }
 
-        return tileContent(marked: marked, reverted: reverted,
-                           protected: protected, focused: focused, live: live)
+    var body: some View {
+        tileContent()
             .contentShape(RoundedRectangle(cornerRadius: DesignRadius.small))
             // Single click marks/keeps; double-click opens the preview on this
             // photo. Exclusive ordering makes a double-click win.
@@ -1340,7 +1368,7 @@ struct PhotoTileView: View {
                 Button("Keep Only This") {
                     model.deleteOthers(keeping: identifier)
                 }
-                if protected != nil && !model.hasAnyUnlock(identifier) {
+                if protectedLabel != nil && !hasUnlock {
                     Button("Allow deletion") {
                         model.allowDeletion(identifier)
                     }
@@ -1350,11 +1378,10 @@ struct PhotoTileView: View {
                 }
             }
             .onHover { hover.setHovering($0) }
-            .help(helpText(marked: marked, protected: protected, live: live))
+            .help(helpText())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(alternativeDescription(marked: marked, protected: protected,
-                                                             live: live)))
-            .accessibilityHint(Text(hintText(protected: protected, live: live)))
+            .accessibilityLabel(Text(alternativeDescription()))
+            .accessibilityHint(Text(hintText()))
             .accessibilityAddTraits(marked ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction {
                 model.handleTileTap(identifier)
@@ -1366,7 +1393,7 @@ struct PhotoTileView: View {
                 Button("Preview") {
                     openPreview()
                 }
-                if protected != nil, !model.hasAnyUnlock(identifier) {
+                if protectedLabel != nil, !hasUnlock {
                     Button("Allow deletion") {
                         model.allowDeletion(identifier)
                     }
@@ -1378,8 +1405,7 @@ struct PhotoTileView: View {
         model.openPreview(focusing: identifier)
     }
 
-    private func tileContent(marked: Bool, reverted: Bool,
-                             protected: String?, focused: Bool, live: Bool) -> some View {
+    private func tileContent() -> some View {
         ThumbnailView(identifier: identifier, store: images,
                       pointSize: pointSize, width: tileWidth,
                       displayScale: displayScale)
@@ -1393,8 +1419,8 @@ struct PhotoTileView: View {
                         .foregroundStyle(reverted ? Color.secondary : Color.red)
                         .padding(6)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
-                } else if let label = protected {
-                    if model.isAwaitingUnlockConfirmation(identifier) {
+                } else if let label = protectedLabel {
+                    if awaitingUnlock {
                         Text("Allow deletion")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.red)
@@ -1413,7 +1439,7 @@ struct PhotoTileView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if live && protected == nil {
+                if live && protectedLabel == nil {
                     Text("Live")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1449,9 +1475,9 @@ struct PhotoTileView: View {
                        value: marked)
     }
 
-    private func helpText(marked: Bool, protected: String?, live: Bool) -> String {
-        if let label = protected, !model.hasAnyUnlock(identifier) {
-            return model.isAwaitingUnlockConfirmation(identifier)
+    private func helpText() -> String {
+        if let label = protectedLabel, !hasUnlock {
+            return awaitingUnlock
                 ? localized("Click again to allow deleting this photo")
                 : localized("%@ — click to allow deletion; double-click to preview",
                             localized(label))
@@ -1461,9 +1487,9 @@ struct PhotoTileView: View {
                                   : localized("Click to mark for deletion; double-click to preview"))
     }
 
-    private func hintText(protected: String?, live: Bool) -> String {
-        if let label = protected, !model.hasAnyUnlock(identifier) {
-            return model.isAwaitingUnlockConfirmation(identifier)
+    private func hintText() -> String {
+        if let label = protectedLabel, !hasUnlock {
+            return awaitingUnlock
                 ? localized("Press again to allow deleting this photo")
                 : localized("%@; press to allow deletion", localized(label))
         }
@@ -1472,15 +1498,14 @@ struct PhotoTileView: View {
             : localized("Marks this photo for deletion; double-click to preview")
     }
 
-    private func alternativeDescription(marked: Bool, protected: String?,
-                                        live: Bool) -> String {
+    private func alternativeDescription() -> String {
         var parts: [String] = []
         if marked {
             parts.append(localized("Marked for deletion"))
         } else {
             parts.append(localized(live ? "Live Photo" : "Photo"))
         }
-        if let label = protected {
+        if let label = protectedLabel {
             parts.append(localized(label))
         }
         if live && marked {

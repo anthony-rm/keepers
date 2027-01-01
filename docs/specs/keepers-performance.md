@@ -147,6 +147,28 @@ handler once/immediate/cleared semantics); demo-stress renders all tiles,
 taps mark (AXPress median 19.0 ms, p90 22.9 ms), rest RSS 111.5 MB; preview
 display sharp. No release made.
 
+### Fourth pass: tiles skip work they don't need
+
+The model publishes on every mark and on each scroll-past memory flush; every
+tile observed the whole model, so one publish re-evaluated the body of every
+tile on screen (thumbnail view, overlays, gestures, context menu, accessibility
+strings). Tiles no longer observe the model:
+
+- `PhotoTileView` takes plain values computed by its parent (`marked`,
+  `reverted`, `protectedLabel`, `awaitingUnlock`, `hasUnlock`, `focused`,
+  `live`) plus the model reference for actions, and conforms to `Equatable`
+  over those inputs. `GroupCardView` (which observes the model) places each
+  tile behind `.equatable()`, so a mark tap re-renders the tapped tile and the
+  card, and a scroll-past flush re-renders only the cards' Finish state — all
+  other tiles are skipped without running their bodies.
+- `GroupCardView` computes its row split once per body instead of once per
+  row closure.
+
+Measured on the demo-stress stream (same AX press protocol): median 12.8–13.4
+ms per tap, p90 15.1–17.8 ms, down from 17.8–19.0 ms median before this pass.
+Visual check: 7 taps mark exactly 7 tiles, focused tile keeps its blue outline,
+bottom button reads « Déplacer 7 photos ». 317 tests green. No release made.
+
 Second-pass verification: 314 tests green; demo-stress renders and marks
 correctly; the
 derived bounds were checked headlessly by stepping the scroll view through
