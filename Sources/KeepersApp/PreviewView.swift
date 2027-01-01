@@ -50,12 +50,26 @@ struct PhotoPreviewOverlay: View {
         .onChange(of: model.previewIdentifier) { identifier in
             transition(to: identifier)
         }
-        .task(id: model.previewMembers) {
-            let pixels = 700 * max(1, displayScale)
-            for member in model.previewMembers {
-                ThumbnailCoordinator.shared.request(member, pixelSize: pixels, fit: .fit)
+        .task(id: prefetchIdentifiers) {
+            for member in prefetchIdentifiers {
+                ThumbnailCoordinator.shared.request(member, pixelSize: DesignSize.previewImage, fit: .fit)
             }
         }
+    }
+
+    /// The shown photo and its immediate neighbours. Prefetching every member
+    /// of a long group kept a preview-sized decode for all of them in memory
+    /// (a 20-photo group cost hundreds of MB); the next photo loads as the
+    /// user steps to it.
+    private var prefetchIdentifiers: [String] {
+        guard let current = model.previewIdentifier,
+              let index = model.previewMembers.firstIndex(of: current) else { return [] }
+        var identifiers = [current]
+        if index > 0 { identifiers.append(model.previewMembers[index - 1]) }
+        if index + 1 < model.previewMembers.count {
+            identifiers.append(model.previewMembers[index + 1])
+        }
+        return identifiers
     }
 
     @ViewBuilder
@@ -247,7 +261,7 @@ private struct PreviewImageLayer: View {
 
     var body: some View {
         let image = slot.image
-        let pixels = 700 * max(1, displayScale)
+        let pixels = DesignSize.previewImage
         ZStack {
             Rectangle()
                 .fill(Color.white.opacity(0.03))

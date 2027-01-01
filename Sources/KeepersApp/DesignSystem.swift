@@ -31,6 +31,11 @@ enum DesignSize {
     static let compactButton: CGFloat = 30
     static let overlayButton: CGFloat = 36
     static let selectionStroke: CGFloat = 2
+    /// Longest edge the full-window preview asks from PhotoKit, in points.
+    /// PhotoKit's target size is in points and already scales for the display,
+    /// so multiplying by `displayScale` here asked for 4× the pixels (2800 px
+    /// on a 2× panel) and kept a whole group of them in memory.
+    static let previewImage: CGFloat = 900
 }
 
 /// Keynote-like springs: quick responses, never bouncy past the edges.

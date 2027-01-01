@@ -462,6 +462,37 @@ final class ReviewRevealState: ObservableObject {
     @Published var revealed = false
 }
 
+/// Caches the review stream's masonry columns and column heights for one set
+/// of inputs. Every published change (a mark tap, an announce, progress)
+/// re-evaluates the review body; redistributing thousands of groups and
+/// summing their heights on each of those made every tap pay O(groups).
+@MainActor
+final class ReviewLayoutMemo: ObservableObject {
+    struct Result {
+        let columns: [[KeepersCore.Group]]
+        let columnHeights: [Double]
+    }
+
+    private struct Key: Equatable {
+        let visibleRevision: Int
+        let width: CGFloat
+        let tileSize: Double
+    }
+
+    private var key: Key?
+    private var result: Result?
+
+    func layout(visibleRevision: Int, width: CGFloat, tileSize: Double,
+                compute: () -> Result) -> Result {
+        let key = Key(visibleRevision: visibleRevision, width: width, tileSize: tileSize)
+        if let result, self.key == key { return result }
+        let fresh = compute()
+        self.key = key
+        result = fresh
+        return fresh
+    }
+}
+
 /// The chronological stream of group cards, bottom bar, keyboard flow.
 /// Marked-for-delete = red mark; kept = unmarked (intent doc: "the decision is
 /// visible as a selection against a calm kept backdrop").
@@ -476,6 +507,7 @@ struct ReviewView: View {
     @StateObject private var scrollHolder = ReviewScrollHolder()
     @StateObject private var paletteStore = PaletteStore()
     @StateObject private var reveal = ReviewRevealState()
+    @StateObject private var layoutMemo = ReviewLayoutMemo()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -519,10 +551,17 @@ struct ReviewView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             GeometryReader { viewport in
-                let columns = masonryColumns(for: groups, viewportWidth: viewport.size.width)
-                let columnHeights = columns.map {
-                    ReviewMasonry.columnHeight($0, tilePointSize: model.tilePointSize)
+                let layout = layoutMemo.layout(visibleRevision: model.visibleGroupsRevision,
+                                               width: viewport.size.width,
+                                               tileSize: model.tilePointSize) {
+                    let columns = masonryColumns(for: groups, viewportWidth: viewport.size.width)
+                    let heights = columns.map {
+                        ReviewMasonry.columnHeight($0, tilePointSize: model.tilePointSize)
+                    }
+                    return ReviewLayoutMemo.Result(columns: columns, columnHeights: heights)
                 }
+                let columns = layout.columns
+                let columnHeights = layout.columnHeights
                 ScrollViewReader { proxy in
                     ScrollView {
                         if groups.isEmpty {

@@ -50,13 +50,15 @@ public final class ImageLoadCancellation: @unchecked Sendable {
 /// a hold.
 public enum ThumbnailStore {
     private static let manager = PHImageManager.default()
-    /// Count is not the constraint that matters: a preview image is
-    /// ~1400 px on the long edge and costs tens of megabytes, so 600 of them
-    /// could be gigabytes. Cost-limited instead (~256 MB), with each entry
-    /// charged its real pixel footprint.
+    /// Bounded cache of measurement frames only: the hash pass reuses the fit
+    /// frame feature-print derivation already requested. The review stream
+    /// and the preview keep their own images in `ReviewImagesStore` and call
+    /// with `useCache: false` — caching them here as well meant two
+    /// independent budgets holding the same pictures, so eviction by one never
+    /// freed anything the other still kept.
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.totalCostLimit = 256 * 1024 * 1024
+        cache.totalCostLimit = 128 * 1024 * 1024
         return cache
     }()
 
@@ -88,6 +90,7 @@ public enum ThumbnailStore {
         for identifier: String,
         pixelSize: CGFloat = 240,
         fit: ThumbnailFit,
+        useCache: Bool = true,
         resize: PHImageRequestOptionsResizeMode = .fast,
         timeout: TimeInterval? = nil,
         cancellation: ImageLoadCancellation? = nil,
@@ -99,13 +102,13 @@ public enum ThumbnailStore {
         // 240×180 fit box to a square fill tile would upscale on the short
         // edge — exactly the blur this request mode exists to fix.
         let cacheKey = "\(identifier)|\(contentMode == .aspectFill ? "fill" : "fit")" as NSString
-        if let cached = cache.object(forKey: cacheKey),
+        if useCache, let cached = cache.object(forKey: cacheKey),
            max(cached.size.width, cached.size.height) >= pixelSize * 0.9 {
             return cached
         }
         if let provider = currentDemoProvider(),
            let demoImage = provider(identifier, pixelSize, fit) {
-            cache.setObject(demoImage, forKey: cacheKey, cost: Self.cost(of: demoImage))
+            if useCache { cache.setObject(demoImage, forKey: cacheKey, cost: Self.cost(of: demoImage)) }
             return demoImage
         }
         guard let asset = fetchAsset(identifier) else { return nil }
@@ -126,7 +129,7 @@ public enum ThumbnailStore {
                 }
                 guard state.finish() else { return }
                 if let image {
-                    cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image))
+                    if useCache { cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image)) }
                     continuation.resume(returning: image)
                 } else {
                     // Any non-degraded delivery without an image is terminal

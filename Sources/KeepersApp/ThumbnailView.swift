@@ -109,7 +109,7 @@ struct ThumbnailView: View {
             let desiredPixels = max(240, max(pointSize, drawnWidth) * scale)
             return desiredPixels / scale
         }
-        return 700 * scale
+        return DesignSize.previewImage
     }
 }
 
@@ -180,6 +180,12 @@ final class ReviewImageSlot: ObservableObject {
     @Published private(set) var image: NSImage?
     @Published private(set) var phase: Phase = .loading
 
+    /// A remounted tile reads the still-cached image straight from the store,
+    /// so it never flashes a placeholder for a picture already in memory.
+    init(image: NSImage? = nil) {
+        self.image = image
+    }
+
     func show(_ image: NSImage) {
         self.image = image
         if phase != .loading { phase = .loading }
@@ -207,56 +213,86 @@ final class ReviewImageSlot: ObservableObject {
 
 /// The app's shared image store — deliberately *not* an ObservableObject: each
 /// photo's observable state lives in its `ReviewImageSlot` (above), so a load
-/// only invalidates the tile that shows that photo. Bounded in cost (~256 MB)
-/// and count so a long scroll, prefetch and preview cannot grow memory without
-/// limit; an evicted image is forgotten by the coordinator so a still-visible
-/// tile can ask again.
+/// only invalidates the tile that shows that photo.
+///
+/// The store owns the images: an LRU bounded in cost and count, so a long
+/// scroll, prefetch and preview cannot grow memory without limit. Slots are
+/// held weakly — a target the store fetched for an unmounted tile (prefetch)
+/// lives in the entry map, and the slot that appears when the tile mounts is
+/// seeded from it. On eviction the slot is cleared and the coordinator forgets
+/// the delivery, so a visible tile re-requests and an offscreen one stays
+/// empty. A system memory-pressure warning releases everything held.
 @MainActor
 final class ReviewImagesStore {
-    private var slots: [ReviewImageKey: ReviewImageSlot] = [:]
+    private struct Entry {
+        let image: NSImage
+        let cost: Int
+    }
+    private struct WeakSlot {
+        weak var value: ReviewImageSlot?
+    }
+
+    private var slots: [ReviewImageKey: WeakSlot] = [:]
+    private var entries: [ReviewImageKey: Entry] = [:]
     private var order: [ReviewImageKey] = []
-    private var costs: [ReviewImageKey: Int] = [:]
     private var totalCost = 0
-    private let costLimit = 256 * 1024 * 1024
-    private let countLimit = 600
+    private var installCount = 0
+    /// Cost is the real constraint; the default 264 px tile costs ~0.3 MB, so
+    /// the count cap reaches ~150 MB only with larger tiles. Bigger tiles hit
+    /// the cost cap first, which is the point.
+    private let costLimit = 192 * 1024 * 1024
+    private let countLimit = 400
+    private var pressureSource: DispatchSourceMemoryPressure?
+
+    init() {
+        // macOS warns before it swaps: release every held image and let the
+        // visible tiles reload theirs through their load task.
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            Task { @MainActor in self?.releaseAllImages() }
+        }
+        source.resume()
+        pressureSource = source
+    }
 
     /// The slot observed by the view that draws this photo in this mode.
-    /// Slots outlive their images (an evicted photo keeps its slot so the
-    /// tile observing it hears about the reload), so this returns the same
-    /// object for the same key every time.
+    /// Slots are weakly held so unmounted tiles do not leave thousands of
+    /// observable objects behind; a live one keeps its identity so its tile
+    /// keeps observing the same object.
     func slot(for identifier: String, fit: Bool) -> ReviewImageSlot {
         let key = ReviewImageKey(identifier: identifier, fit: fit)
-        if let existing = slots[key] { return existing }
-        let slot = ReviewImageSlot()
-        slots[key] = slot
+        if let existing = slots[key]?.value { return existing }
+        let slot = ReviewImageSlot(image: entries[key]?.image)
+        slots[key] = WeakSlot(value: slot)
         return slot
     }
 
     func markRemoteWaiting(_ identifier: String, fit: Bool) {
-        slot(for: identifier, fit: fit).markRemoteWaiting()
+        slots[ReviewImageKey(identifier: identifier, fit: fit)]?.value?.markRemoteWaiting()
     }
 
     func markFailed(_ identifier: String, fit: Bool) {
-        slot(for: identifier, fit: fit).markFailed()
+        slots[ReviewImageKey(identifier: identifier, fit: fit)]?.value?.markFailed()
     }
 
     func clearLoadState(_ identifier: String, fit: Bool) {
-        slot(for: identifier, fit: fit).markLoading()
+        slots[ReviewImageKey(identifier: identifier, fit: fit)]?.value?.markLoading()
     }
 
     func install(_ image: NSImage, for identifier: String, fit: Bool) {
         let key = ReviewImageKey(identifier: identifier, fit: fit)
-        forget(key, coordinator: false)
-        let slot = slot(for: identifier, fit: fit)
         let cost = Self.cost(of: image)
-        slot.show(image)
+        forgetEntry(key, coordinator: false)
+        entries[key] = Entry(image: image, cost: cost)
         order.append(key)
-        costs[key] = cost
         totalCost += cost
+        slots[key]?.value?.show(image)
         while (totalCost > costLimit || order.count > countLimit), !order.isEmpty {
-            let oldest = order.removeFirst()
-            forget(oldest, coordinator: true)
+            forgetEntry(order[0], coordinator: true)
         }
+        installCount += 1
+        if installCount % 64 == 0 { pruneDeadSlots() }
     }
 
     /// The quick low-resolution frame PhotoKit hands over first while the
@@ -264,18 +300,35 @@ final class ReviewImagesStore {
     /// degraded callback can never downgrade an image already shown.
     func installFirstFrame(_ image: NSImage, for identifier: String, fit: Bool) {
         let key = ReviewImageKey(identifier: identifier, fit: fit)
-        guard slots[key]?.image == nil else { return }
+        guard entries[key] == nil, slots[key]?.value?.image == nil else { return }
         install(image, for: identifier, fit: fit)
     }
 
-    private func forget(_ key: ReviewImageKey, coordinator: Bool) {
-        guard let cost = costs.removeValue(forKey: key) else { return }
-        totalCost -= cost
+    private func forgetEntry(_ key: ReviewImageKey, coordinator: Bool) {
+        guard let entry = entries.removeValue(forKey: key) else { return }
+        totalCost -= entry.cost
         order.removeAll { $0 == key }
         if coordinator {
-            slots[key]?.evict()
+            slots[key]?.value?.evict()
             ThumbnailCoordinator.shared.forget(identifier: key.identifier, fit: key.fit)
         }
+    }
+
+    /// Under memory pressure: drop every held image and forget the deliveries
+    /// so any visible tile's task re-requests a fresh frame.
+    func releaseAllImages() {
+        for key in order {
+            entries.removeValue(forKey: key)
+            slots[key]?.value?.evict()
+            ThumbnailCoordinator.shared.forget(identifier: key.identifier, fit: key.fit)
+        }
+        order.removeAll(keepingCapacity: true)
+        totalCost = 0
+        pruneDeadSlots()
+    }
+
+    private func pruneDeadSlots() {
+        slots = slots.filter { $0.value.value != nil }
     }
 
     private static func cost(of image: NSImage) -> Int {
@@ -305,9 +358,12 @@ final class ThumbnailCoordinator {
     private var inFlight: [Key: CGFloat] = [:]
     /// The pixel size already delivered per key.
     private var delivered: [Key: CGFloat] = [:]
-    /// Generation per key so a timing task from an older request cannot mark
-    /// the current one waiting or failed.
-    private var generations: [Key: Int] = [:]
+    /// The newest request id per key, so a timer or first-frame callback from
+    /// an older request cannot mark the current one waiting or failed. One
+    /// process-wide counter instead of a per-key integer: dropping a key on
+    /// eviction cannot hand the same id to a later request.
+    private var latestGeneration: [Key: Int] = [:]
+    private var generationCounter = 0
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
 
@@ -325,8 +381,9 @@ final class ThumbnailCoordinator {
         }
         inFlight[key] = max(pixelSize, inFlight[key] ?? 0)
         let requested = inFlight[key]!
-        let generation = (generations[key] ?? 0) + 1
-        generations[key] = generation
+        generationCounter &+= 1
+        let generation = generationCounter
+        latestGeneration[key] = generation
         destination?.clearLoadState(identifier, fit: fit == .fit)
 
         // One timer task covers both stages: after the short delay a silent
@@ -335,13 +392,14 @@ final class ThumbnailCoordinator {
         // halves what a screenful of tiles queues on the main actor.
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: self?.remoteWaitingDelay ?? 0)
-            guard let self, self.generations[key] == generation,
+            guard let self, self.latestGeneration[key] == generation,
                   self.delivered[key] == nil, self.inFlight[key] != nil else { return }
             self.destination?.markRemoteWaiting(identifier, fit: fit == .fit)
             try? await Task.sleep(nanoseconds: self.loadTimeout - self.remoteWaitingDelay)
-            guard self.generations[key] == generation,
+            guard self.latestGeneration[key] == generation,
                   self.delivered[key] == nil else { return }
             self.inFlight[key] = nil
+            if self.latestGeneration[key] == generation { self.latestGeneration.removeValue(forKey: key) }
             self.destination?.markFailed(identifier, fit: fit == .fit)
         }
 
@@ -351,11 +409,14 @@ final class ThumbnailCoordinator {
             // low-resolution image while the sharp one decodes. It is shown at
             // once (never counted as delivered), and the final frame replaces
             // it through the same slot.
+            // The store owns the image: no second copy in ThumbnailStore's
+            // measurement-frame cache.
             let image = await ThumbnailStore.image(for: identifier,
                                                    pixelSize: requested,
-                                                   fit: fit) { firstFrame in
+                                                   fit: fit,
+                                                   useCache: false) { firstFrame in
                 Task { @MainActor in
-                    guard coordinator.generations[key] == generation,
+                    guard coordinator.latestGeneration[key] == generation,
                           coordinator.delivered[key] == nil else { return }
                     coordinator.destination?.installFirstFrame(firstFrame, for: identifier,
                                                                fit: fit == .fit)
@@ -364,13 +425,14 @@ final class ThumbnailCoordinator {
             if let image {
                 delivered[key] = requested
                 destination?.install(image, for: identifier, fit: fit == .fit)
-            } else if generations[key] == generation {
+            } else if latestGeneration[key] == generation {
                 // A terminal failure from PhotoKit: say so instead of parking
                 // the spinner forever.
                 destination?.markFailed(identifier, fit: fit == .fit)
             }
-            if generations[key] == generation {
+            if latestGeneration[key] == generation {
                 inFlight[key] = nil
+                latestGeneration.removeValue(forKey: key)
             }
         }
     }
@@ -381,7 +443,7 @@ final class ThumbnailCoordinator {
         let key = Key(identifier: identifier, fill: fit == .fill)
         delivered.removeValue(forKey: key)
         inFlight.removeValue(forKey: key)
-        generations[key] = (generations[key] ?? 0) + 1
+        latestGeneration.removeValue(forKey: key)
         destination?.clearLoadState(identifier, fit: fit == .fit)
         request(identifier, pixelSize: pixelSize, fit: fit)
     }
@@ -389,6 +451,8 @@ final class ThumbnailCoordinator {
     /// The bounded store evicted this image; forget the delivery so a visible
     /// tile's next request actually reloads it.
     func forget(identifier: String, fit: Bool) {
-        delivered.removeValue(forKey: Key(identifier: identifier, fill: !fit))
+        let key = Key(identifier: identifier, fill: !fit)
+        delivered.removeValue(forKey: key)
+        latestGeneration.removeValue(forKey: key)
     }
 }
