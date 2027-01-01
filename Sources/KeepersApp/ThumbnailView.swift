@@ -403,7 +403,12 @@ final class ThumbnailCoordinator {
     }
     private var waiting: [Waiting] = []
     private var activeLoads = 0
-    private let maxConcurrentLoads = 4
+    /// While the stream is scrolling only two loads run at once (a flick is
+    /// going to drop most tiles before their image is seen); at rest four so
+    /// the screen fills quickly.
+    private var maxConcurrentLoads: Int {
+        ScrollActivityMonitor.shared.isScrolling ? 2 : 4
+    }
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
 

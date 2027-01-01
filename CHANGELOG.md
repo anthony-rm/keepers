@@ -4,6 +4,16 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+### Added
+
+- "Already seen" is now earned by study, not by scrolling past: a group gets the green ring once its card has rested substantially on screen for 2 seconds with the app active, or at once after any deliberate interaction (mark, keep-only, keep-all, unlock, preview, Why, Finish). Quick flicks never count; every scroll or layout change resets the dwell clocks.
+- Seen and finished are separate states. The Finish/Unfinish button and "Unfinished only" follow the explicit finish; a seen-only group still offers Finish, and undoing Finish keeps the seen memory.
+- Already-seen memory is durable: `session.json` now stores per-group snapshots of exact members and each photo's content revision. Seen groups stay remembered across relaunches, rescans and unrelated library changes (marks remain fail-closed), are never re-proposed, and come back only if a group's membership changes, one of its photos changes (edited, different pixels or capture date), or the user un-finishes it.
+
+### Changed
+
+- Thumbnail decode budget adapts to scroll: 2 concurrent loads while the stream moves, 4 at rest.
+
 ## [0.9.0] - 2027-01-01
 
 ### Changed

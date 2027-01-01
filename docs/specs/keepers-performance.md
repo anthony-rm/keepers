@@ -193,6 +193,14 @@ malformed accessibility tree in this environment for every app (Finder
 included), so no new tap timing was taken; tap latency last measured 12.8–13.4
 ms median before this pass.
 
+### Seventh pass: adaptive decode budget during scroll
+
+While `ScrollActivityMonitor` reports the stream moving, `ThumbnailCoordinator`
+runs at most two concurrent image loads; at rest it returns to four. A flick
+drops most offscreen tiles before their decode finishes, so the extra slots
+only queued work that was cancelled anyway, while at rest the visible grid
+still fills as fast as before.
+
 ### Sixth pass: profiled scroll, O(1) image eviction
 
 Profiled a synthetic programmatic scroll (60 Hz steps across the stress demo,
