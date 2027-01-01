@@ -265,6 +265,68 @@ public final class KeepersFlow: ObservableObject {
     /// deletion never hides a group before commit.
     public private(set) var finishedGroupKeys: Set<String> = []
 
+    // MARK: - Derived review caches
+
+    /// `visibleGroups` was rebuilt (reversed, filtered, reviewed keys sunk) on
+    /// every read, and the review body reads it on every published change —
+    /// each mark tap paid for it across the whole library. Its inputs are a
+    /// handful of revision counters bumped at the mutation sites below plus
+    /// the @Published display options, so a cache hit is O(1) and a miss
+    /// recomputes once.
+    private var groupsRevision = 0
+    private var assetsRevision = 0
+    private var ruleProtectedRevision = 0
+    private var appliedReviewedRevision = 0
+    private var finishedRevision = 0
+
+    private struct HiddenCacheKey: Equatable {
+        let groups: Int
+        let protected: Int
+    }
+    private var hiddenGroupsMemo: (key: HiddenCacheKey, groups: Set<String>)?
+    private var reviewableGroupsMemo: (key: HiddenCacheKey, groups: [Group])?
+
+    private struct VisibleCacheKey: Equatable {
+        let hidden: HiddenCacheKey
+        let appliedReviewed: Int
+        let finished: Int
+        let order: GroupOrderMode
+        let seed: UInt64?
+        let unfinishedOnly: Bool
+        let burstsOnly: Bool
+        let certainOnly: Bool
+    }
+    private var visibleGroupsMemo: (key: VisibleCacheKey, groups: [Group])?
+    /// Bumped each time `visibleGroups` is recomputed from changed inputs;
+    /// the view's masonry cache keys on it.
+    public private(set) var visibleGroupsRevision = 0
+
+    private var assetGroupIndex: [String: Int] = [:]
+    private var assetGroupIndexRevision = -1
+
+    private var hiddenCacheKey: HiddenCacheKey {
+        HiddenCacheKey(groups: groupsRevision, protected: ruleProtectedRevision)
+    }
+
+    /// First group (in stream order) holding `identifier`, via a lazily built
+    /// identifier → index table; the old linear scan ran over every group's
+    /// members on every tap.
+    private func groupContaining(_ identifier: String) -> Group? {
+        if assetGroupIndexRevision != groupsRevision {
+            var index: [String: Int] = [:]
+            index.reserveCapacity(groups.reduce(0) { $0 + $1.assetIdentifiers.count })
+            for (groupIndex, group) in groups.enumerated() {
+                for member in group.assetIdentifiers { index[member] = groupIndex }
+            }
+            assetGroupIndex = index
+            assetGroupIndexRevision = groupsRevision
+        }
+        guard let groupIndex = assetGroupIndex[identifier], groups.indices.contains(groupIndex) else {
+            return nil
+        }
+        return groups[groupIndex]
+    }
+
     /// True for the duration of one commit. The phase stays `.review` so the
     /// review stream stays mounted and its scroll position survives.
     @Published public private(set) var isCommitting = false
@@ -872,8 +934,15 @@ public final class KeepersFlow: ObservableObject {
 
             let effectiveComparer = comparer
             let effectivePrefilter = prefilter
-            effectiveComparer.prepareForLibrary(changeToken: loadedAssetsToken)
-            effectivePrefilter?.prepareForLibrary(changeToken: loadedAssetsToken)
+            // Loading the print cache parses FeaturePrints.plist (tens of MB on
+            // a large library); keep it off the main actor so the scan does not
+            // hitch before the first groups paint.
+            let cacheToken = loadedAssetsToken
+            await Task.detached(priority: .userInitiated) {
+                effectiveComparer.prepareForLibrary(changeToken: cacheToken)
+                effectivePrefilter?.prepareForLibrary(changeToken: cacheToken)
+            }.value
+            guard generation == scanGeneration else { return }
 
             // First screen: the time-clustered groups publish as soon as the
             // sub-second pass finishes, then the opt-in screenshot/look-alike
@@ -969,6 +1038,7 @@ public final class KeepersFlow: ObservableObject {
             // silent retry. The onboarding screen says one calm line. A silent
             // scan that fails mid-flight falls back to that same honest stop.
             groups = []
+            groupsRevision &+= 1
             loadedAssets = nil
             loadedAssetsToken = nil
             undoStack = []
@@ -981,6 +1051,7 @@ public final class KeepersFlow: ObservableObject {
             lastCardBounds = [:]
             scrollAnchorKey = nil
             appliedReviewedKeys = []
+            appliedReviewedRevision &+= 1
             reclusterPending = false
             passesPending = false
             deferSessionRestore = false
@@ -1004,6 +1075,7 @@ public final class KeepersFlow: ObservableObject {
         let pendingReviewed = reviewedGroupKeys
         let pendingFinished = finishedGroupKeys
         groups = result.groups
+        groupsRevision &+= 1
         clearProgress()
         passesPending = false
         reclusterPending = false
@@ -1024,6 +1096,7 @@ public final class KeepersFlow: ObservableObject {
         }
         reviewedGroupKeys.formUnion(pendingReviewed.subtracting(hiddenKeys))
         finishedGroupKeys.formUnion(pendingFinished.subtracting(hiddenKeys))
+        finishedRevision &+= 1
         if let focused = focusedIdentifier,
            !groups.contains(where: { $0.assetIdentifiers.contains(focused) }) {
             clearFocus()
@@ -1146,8 +1219,11 @@ public final class KeepersFlow: ObservableObject {
         // enumeration lives in `loadedAssets`, and scoping happens per scan.
         assetsByIdentifier = Dictionary(uniqueKeysWithValues:
             assets.map { ($0.localIdentifier, $0) })
+        assetsRevision &+= 1
         groups = result.groups
+        groupsRevision &+= 1
         ruleProtectedIdentifiers = ruleProtected
+        ruleProtectedRevision &+= 1
         clearProgress()
         if let token { loadedAssetsToken = token }
 
@@ -1158,6 +1234,7 @@ public final class KeepersFlow: ObservableObject {
             overrides = [:]
             reviewedGroupKeys = []
             finishedGroupKeys = []
+            finishedRevision &+= 1
             restoreNotice = nil
             hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
             sensitivityDragIndex = Double(sensitivity.sliderIndex)
@@ -1463,13 +1540,21 @@ public final class KeepersFlow: ObservableObject {
     /// Group keys that contain at least one rule-protected photo. Those groups
     /// drop out of the review stream and savings estimate entirely.
     public var ruleHiddenGroupKeys: Set<String> {
-        hiddenGroupKeys(in: groups, protected: ruleProtectedIdentifiers)
+        let key = hiddenCacheKey
+        if let memo = hiddenGroupsMemo, memo.key == key { return memo.groups }
+        let hidden = hiddenGroupKeys(in: groups, protected: ruleProtectedIdentifiers)
+        hiddenGroupsMemo = (key, hidden)
+        return hidden
     }
 
     /// Groups the stream is allowed to show, before presentation filters.
     public var reviewableGroups: [Group] {
         let hidden = ruleHiddenGroupKeys
-        return groups.filter { !hidden.contains($0.groupKey) }
+        let key = hiddenCacheKey
+        if let memo = reviewableGroupsMemo, memo.key == key { return memo.groups }
+        let reviewable = groups.filter { !hidden.contains($0.groupKey) }
+        reviewableGroupsMemo = (key, reviewable)
+        return reviewable
     }
 
     public func isRuleProtected(_ identifier: String) -> Bool {
@@ -1488,6 +1573,7 @@ public final class KeepersFlow: ObservableObject {
         ruleProtectedIdentifiers = await computeRuleProtectedIdentifiers(
             assets: Array(assetsByIdentifier.values)
         )
+        ruleProtectedRevision &+= 1
         pruneRuleProtectedState()
         undoStack = []
         redoStack = []
@@ -1560,6 +1646,7 @@ public final class KeepersFlow: ObservableObject {
         if !hiddenKeys.isEmpty {
             reviewedGroupKeys.subtract(hiddenKeys)
             finishedGroupKeys.subtract(hiddenKeys)
+            finishedRevision &+= 1
         }
         if let focused = focusedIdentifier, hiddenIDs.contains(focused) {
             clearFocus()
@@ -1643,6 +1730,7 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        finishedRevision &+= 1
         objectWillChange.send()
         undoStack = []
         redoStack = []
@@ -1650,6 +1738,7 @@ public final class KeepersFlow: ObservableObject {
         reviewedMemoryTask = nil
         reviewedMemoryDirty = false
         appliedReviewedKeys = []
+        appliedReviewedRevision &+= 1
         pendingUnlockIdentifier = nil
         clearCommitStatus()
         invalidatePlan()
@@ -1671,6 +1760,7 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        finishedRevision &+= 1
         restoreNotice = nil
         sensitivityDragIndex = Double(sensitivity.sliderIndex)
         hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
@@ -1691,6 +1781,7 @@ public final class KeepersFlow: ObservableObject {
         }
         reviewedGroupKeys = Set(saved.reviewedGroupKeys).intersection(groupKeys)
         finishedGroupKeys = Set(saved.finishedGroupKeys ?? []).intersection(groupKeys)
+        finishedRevision &+= 1
     }
 
     public func dismissRestoreNotice() {
@@ -1871,7 +1962,10 @@ public final class KeepersFlow: ObservableObject {
                 finishedGroupKeys.remove(key)
             }
         }
-        if !delta.reviewedKeys.isEmpty { objectWillChange.send() }
+        if !delta.reviewedKeys.isEmpty {
+            finishedRevision &+= 1
+            objectWillChange.send()
+        }
     }
 
     private func finishOrderAfterHistory(_ step: UndoStep) {
@@ -1924,7 +2018,7 @@ public final class KeepersFlow: ObservableObject {
     /// per-asset override flow, made visible).
     public func handleTileTap(_ identifier: String) {
         guard !ruleProtectedIdentifiers.contains(identifier) else { return }
-        if let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) }) {
+        if let group = groupContaining(identifier) {
             focusedGroupKey = group.groupKey
             focusedIdentifier = identifier
         }
@@ -2156,6 +2250,7 @@ public final class KeepersFlow: ObservableObject {
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [key])
         reviewedGroupKeys.insert(key)
         finishedGroupKeys.insert(key)
+        finishedRevision &+= 1
         objectWillChange.send()
         pushUndoStep(.markGroup(key), identifiers: [], reviewedKeys: [key], before: before)
         persist()
@@ -2169,6 +2264,7 @@ public final class KeepersFlow: ObservableObject {
         let before = beforeSnapshot(identifiers: [], reviewedKeys: [groupKey])
         reviewedGroupKeys.remove(groupKey)
         finishedGroupKeys.remove(groupKey)
+        finishedRevision &+= 1
         objectWillChange.send()
         pushUndoStep(.unmarkGroup(groupKey), identifiers: [], reviewedKeys: [groupKey],
                      before: before)
@@ -2428,6 +2524,14 @@ public final class KeepersFlow: ObservableObject {
     /// groups sunk to the bottom at stable ordering moments, honoring the
     /// unfinished filter.
     public var visibleGroups: [Group] {
+        let key = VisibleCacheKey(hidden: hiddenCacheKey,
+                                  appliedReviewed: appliedReviewedRevision,
+                                  finished: finishedRevision,
+                                  order: groupOrder, seed: shuffleSeed,
+                                  unfinishedOnly: showOnlyUnfinished,
+                                  burstsOnly: showBurstsOnly,
+                                  certainOnly: certainOnly)
+        if let memo = visibleGroupsMemo, memo.key == key { return memo.groups }
         let ordered = orderedGroups(reviewableGroups, order: groupOrder,
                                     seed: shuffleSeed, reviewed: appliedReviewedKeys)
         var result = ordered
@@ -2440,6 +2544,8 @@ public final class KeepersFlow: ObservableObject {
         if certainOnly {
             result = result.filter { $0.confidence == .high }
         }
+        visibleGroupsMemo = (key, result)
+        visibleGroupsRevision &+= 1
         return result
     }
 
@@ -2511,6 +2617,7 @@ public final class KeepersFlow: ObservableObject {
     /// already gone.
     private func applyOrderSnapshot(animate: Bool = true) {
         appliedReviewedKeys = reviewedGroupKeys
+        appliedReviewedRevision &+= 1
         resetLayoutTracking()
         if animate { orderRevision += 1 }
     }
@@ -2829,6 +2936,7 @@ public final class KeepersFlow: ObservableObject {
             overrides[identifier] = nil
             assetsByIdentifier[identifier] = nil
         }
+        if !outcome.moved.isEmpty { assetsRevision &+= 1 }
         invalidatePlan()
         // Drop the moved photos from every group so the stream shows only
         // what still exists — a group card must not render ghosts of photos
@@ -2842,6 +2950,7 @@ public final class KeepersFlow: ObservableObject {
                 g.assetIdentifiers = survivors
                 return g
             }
+            groupsRevision &+= 1
             potentialSavings = .empty
             loadedAssets = loadedAssets?.filter { !moved.contains($0.localIdentifier) }
             // Our own Photos change is expected: capture the post-commit
@@ -2888,10 +2997,12 @@ public final class KeepersFlow: ObservableObject {
     public func restart() {
         phase = .onboarding
         groups = []
+        groupsRevision &+= 1
         marks = [:]
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        finishedRevision &+= 1
         clearProgress()
         restoreNotice = nil
         scanFailureMessage = nil
@@ -2908,6 +3019,7 @@ public final class KeepersFlow: ObservableObject {
         ownChangeGraceUntil = nil
         tilePinchStart = nil
         appliedReviewedKeys = []
+        appliedReviewedRevision &+= 1
         scrollAnchorKey = nil
         scrollRequest = nil
         commitStatus = nil
@@ -2952,20 +3064,21 @@ public final class KeepersFlow: ObservableObject {
     /// key flush even though none of those change the analysis. Comparing the
     /// inputs costs a fraction of a millisecond and can never go stale:
     /// whatever moves them (settings, groups, assets) fails the comparison.
-    private var fingerprintMemo: (settings: GroupingSettings, groups: [Group],
-                                  assets: Set<String>, fingerprint: SessionFingerprint)?
+    private var fingerprintMemo: (settings: GroupingSettings, groupsRevision: Int,
+                                  assetsRevision: Int, fingerprint: SessionFingerprint)?
 
     private func currentFingerprint() -> SessionFingerprint {
         let settings = currentSettings
-        let assets = Set(assetsByIdentifier.keys)
         if let memo = fingerprintMemo, memo.settings == settings,
-           memo.assets == assets, memo.groups == groups {
+           memo.groupsRevision == groupsRevision,
+           memo.assetsRevision == assetsRevision {
             return memo.fingerprint
         }
         let fingerprint = SessionFingerprint(
-            settings: settings, groups: groups, assetIdentifiers: Array(assets)
+            settings: settings, groups: groups,
+            assetIdentifiers: Array(assetsByIdentifier.keys)
         )
-        fingerprintMemo = (settings, groups, assets, fingerprint)
+        fingerprintMemo = (settings, groupsRevision, assetsRevision, fingerprint)
         return fingerprint
     }
 
