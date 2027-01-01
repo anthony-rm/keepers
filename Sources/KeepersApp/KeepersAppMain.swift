@@ -747,11 +747,26 @@ struct ReviewView: View {
                                     ForEach(columns.indices, id: \.self) { index in
                                         LazyVStack(spacing: CGFloat(ReviewMasonry.cardSpacing)) {
                                             ForEach(columns[index], id: \.groupKey) { group in
-                                                GroupCardView(model: model, images: images,
-                                                              group: group,
-                                                              tileSize: model.tilePointSize,
-                                                              displayScale: displayScale,
-                                                              onPreview: { model.openPreview(group) })
+                                                GroupCardView(
+                                                    model: model, images: images,
+                                                    group: group,
+                                                    tileSize: model.tilePointSize,
+                                                    displayScale: displayScale,
+                                                    reviewed: model.isGroupReviewed(group),
+                                                    tiles: group.assetIdentifiers.map { identifier in
+                                                        let asset = model.assetsByIdentifier[identifier]
+                                                        return TileDisplayState(
+                                                            identifier: identifier,
+                                                            marked: model.isMarked(identifier),
+                                                            reverted: model.isRevertedByPlan(identifier),
+                                                            protectedLabel: asset.flatMap(PhotoTileView.protectedLabel),
+                                                            awaitingUnlock: model.isAwaitingUnlockConfirmation(identifier),
+                                                            hasUnlock: model.hasAnyUnlock(identifier),
+                                                            focused: model.focusedIdentifier == identifier,
+                                                            live: asset?.isLive == true)
+                                                    },
+                                                    onPreview: { model.openPreview(group) })
+                                                    .equatable()
                                                     .id(ReviewScrollID.group(group.groupKey))
                                                     .transition(.asymmetric(
                                                         insertion: .opacity.combined(with: .scale(scale: 0.97)),
@@ -1183,27 +1198,55 @@ struct ReviewView: View {
     }
 }
 
+/// What one tile draws, extracted by the stream so the card and the tile can
+/// both be `Equatable`: a model publish that changes nothing a tile shows
+/// skips its body without touching the view tree.
+struct TileDisplayState: Equatable {
+    let identifier: String
+    var marked = false
+    var reverted = false
+    var protectedLabel: String?
+    var awaitingUnlock = false
+    var hasUnlock = false
+    var focused = false
+    var live = false
+}
+
 /// One group: a wrapping row of photo tiles. Tap a tile to mark; the protected
-/// ones show a quiet label, and pressing that tile unlocks the mark.
-struct GroupCardView: View {
-    @ObservedObject var model: KeepersFlow
+/// ones show a quiet label, and pressing that tile unlocks the mark. The
+/// stream observes the model and passes the display state down; the card is
+/// `Equatable`, so a mark elsewhere or a scroll-past flush does not rebuild
+/// the cards whose state did not change.
+struct GroupCardView: View, Equatable {
+    let model: KeepersFlow
     var images: ReviewImagesStore
     /// `KeepersCore.Group` — SwiftUI's own `Group` makes the bare name
     /// ambiguous in an app target that imports both.
     let group: KeepersCore.Group
     var tileSize: Double = 132
     var displayScale: CGFloat = 2
+    var reviewed: Bool = false
+    var tiles: [TileDisplayState] = []
     var onPreview: () -> Void = {}
     @StateObject private var hover = TileHoverState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static func == (lhs: GroupCardView, rhs: GroupCardView) -> Bool {
+        lhs.group == rhs.group
+            && lhs.tileSize == rhs.tileSize
+            && lhs.displayScale == rhs.displayScale
+            && lhs.reviewed == rhs.reviewed
+            && lhs.tiles == rhs.tiles
+            && lhs.model === rhs.model
+            && lhs.images === rhs.images
+    }
+
     /// Photos wrap two per row; a lone last photo stretches across the full
     /// card width instead of leaving an empty half-row, which is what made
     /// odd-sized groups look broken.
-    private var rows: [[String]] {
-        let identifiers = group.assetIdentifiers
-        return stride(from: 0, to: identifiers.count, by: 2).map { start in
-            Array(identifiers[start..<min(start + 2, identifiers.count)])
+    private var rows: [[TileDisplayState]] {
+        stride(from: 0, to: tiles.count, by: 2).map { start in
+            Array(tiles[start..<min(start + 2, tiles.count)])
         }
     }
 
@@ -1214,24 +1257,23 @@ struct GroupCardView: View {
                 ForEach(rows.indices, id: \.self) { rowIndex in
                     let row = rows[rowIndex]
                     HStack(spacing: 12) {
-                        ForEach(row, id: \.self) { identifier in
-                            let asset = model.assetsByIdentifier[identifier]
+                        ForEach(row, id: \.identifier) { state in
                             PhotoTileView(model: model, images: images,
-                                          identifier: identifier,
+                                          identifier: state.identifier,
                                           pointSize: tileSize,
                                           tileWidth: row.count == 1
                                               ? CGFloat(tileSize) * 2 + 12
                                               : CGFloat(tileSize),
                                           displayScale: displayScale,
-                                          marked: model.isMarked(identifier),
-                                          reverted: model.isRevertedByPlan(identifier),
-                                          protectedLabel: asset.flatMap(PhotoTileView.protectedLabel),
-                                          awaitingUnlock: model.isAwaitingUnlockConfirmation(identifier),
-                                          hasUnlock: model.hasAnyUnlock(identifier),
-                                          focused: model.focusedIdentifier == identifier,
-                                          live: asset?.isLive == true)
+                                          marked: state.marked,
+                                          reverted: state.reverted,
+                                          protectedLabel: state.protectedLabel,
+                                          awaitingUnlock: state.awaitingUnlock,
+                                          hasUnlock: state.hasUnlock,
+                                          focused: state.focused,
+                                          live: state.live)
                                 .equatable()
-                                .id(ReviewScrollID.tile(identifier))
+                                .id(ReviewScrollID.tile(state.identifier))
                         }
                     }
                 }
@@ -1258,16 +1300,16 @@ struct GroupCardView: View {
                 Button {
                     model.toggleGroupReviewed(group)
                 } label: {
-                    Text(model.isGroupReviewed(group) ? "Unfinish" : "Finish")
+                    Text(reviewed ? "Unfinish" : "Finish")
                 }
                 .buttonStyle(.borderless)
-                .help(model.isGroupReviewed(group)
+                .help(reviewed
                       ? localized("Return this group to unfinished (⇧⌘↩)")
                       : localized("Mark this group as finished (⇧⌘↩)"))
-                .accessibilityLabel(localized(model.isGroupReviewed(group)
+                .accessibilityLabel(localized(reviewed
                                               ? "Unfinish group" : "Finish group"))
 
-                if group.assetIdentifiers.contains(where: { model.isMarked($0) }) {
+                if tiles.contains(where: { $0.marked }) {
                     Button("Keep All") {
                         model.clearMarks(in: group)
                     }
@@ -1285,11 +1327,11 @@ struct GroupCardView: View {
         .nativeScrollCard(cornerRadius: DesignRadius.card)
         .overlay(
             RoundedRectangle(cornerRadius: DesignRadius.card, style: .continuous)
-                .stroke(model.isGroupReviewed(group)
+                .stroke(reviewed
                         ? Color.green.opacity(0.35)
                         : (hover.isHovering ? Color.accentColor.opacity(0.28)
                                            : Color.primary.opacity(0.05)),
-                        lineWidth: model.isGroupReviewed(group) ? 1.5 : 1)
+                        lineWidth: reviewed ? 1.5 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16),
                            value: hover.isHovering)
         )

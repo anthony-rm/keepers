@@ -169,6 +169,30 @@ ms per tap, p90 15.1–17.8 ms, down from 17.8–19.0 ms median before this pass
 Visual check: 7 taps mark exactly 7 tiles, focused tile keeps its blue outline,
 bottom button reads « Déplacer 7 photos ». 317 tests green. No release made.
 
+### Fifth pass: cards skip too
+
+After the tile pass the cards still observed the whole model, so every publish
+rebuilt the body of every visible card (footer buttons, localized helps,
+border, four tile wrappers) even when nothing on that card changed.
+
+- The stream extracts each card's display state once per body pass:
+  `reviewed` (Finish/Unfinish label, green border), the tile flags
+  (`TileDisplayState`), and passes them to `GroupCardView`, now `Equatable`
+  over `group`, sizes, `reviewed`, `tiles`, and the stable references, placed
+  behind `.equatable()`.
+- On a mark, only the card whose tile changed and the tapped tile re-render.
+  On a scroll-past flush, visible cards whose `reviewed` flag did not change
+  are skipped entirely; only cards whose Finish state changed rebuild.
+- The model still publishes once at scroll rest to update Finish state of
+  visible cards; with both levels equatable that publish now costs a
+  dictionary compare per card, not a view rebuild.
+
+Verification this pass: 317 tests green; demo-stress renders all cards,
+thumbnails and footers with the final build. The AX press harness returned a
+malformed accessibility tree in this environment for every app (Finder
+included), so no new tap timing was taken; tap latency last measured 12.8–13.4
+ms median before this pass.
+
 Second-pass verification: 314 tests green; demo-stress renders and marks
 correctly; the
 derived bounds were checked headlessly by stepping the scroll view through
