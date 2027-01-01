@@ -105,7 +105,7 @@ struct GroupInspectorView: View {
                                     lineWidth: marked ? 2 : 1)
                     )
                     .overlay(alignment: .bottomLeading) {
-                        Text(marked ? "Marked for deletion" : "Keeping")
+                        Text(localized(marked ? "Marked for deletion" : "Keeping"))
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(marked && !reverted ? Color.red : Color.primary)
                             .padding(.horizontal, 7)
@@ -116,8 +116,9 @@ struct GroupInspectorView: View {
             }
             .buttonStyle(.plain)
             .frame(width: 190, height: 190)
-            .help(marked ? "Click to keep this photo" : "Click to mark this photo for deletion")
-            .accessibilityLabel(marked ? "Marked for deletion" : "Keeping")
+            .help(marked ? localized("Click to keep this photo")
+                         : localized("Click to mark this photo for deletion"))
+            .accessibilityLabel(localized(marked ? "Marked for deletion" : "Keeping"))
             .accessibilityHint("Toggles whether this photo moves to Recently Deleted")
 
             ForEach(info, id: \.self) { line in

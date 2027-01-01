@@ -134,7 +134,7 @@ struct SampleGroupCard: View {
         // under Full Keyboard Access and its ring read as "this photo is
         // selected" before the user had done anything.
         .focusable(false)
-        .accessibilityLabel(marked ? "Sample photo, marked for deletion" : "Sample photo")
+        .accessibilityLabel(localized(marked ? "Sample photo, marked for deletion" : "Sample photo"))
         .accessibilityHint("Marks or keeps this sample photo")
     }
 }

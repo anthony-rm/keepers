@@ -393,7 +393,7 @@ private struct OverrideSlider: View {
         HStack(spacing: 12) {
             Toggle(title, isOn: $enabled)
                 .frame(width: 168, alignment: .leading)
-                .help(help)
+                .help(help.isEmpty ? "" : localized(help))
             Slider(value: $value, in: range, onEditingChanged: { editing in
                 guard !editing else { return }
                 onCommit()

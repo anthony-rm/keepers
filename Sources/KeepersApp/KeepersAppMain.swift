@@ -767,7 +767,7 @@ struct ReviewView: View {
 
     /// Empty review: one calm line.
     private var emptyState: some View {
-        Text(model.groups.isEmpty ? "No similar photos found." : "Nothing left to review.")
+        Text(localized(model.groups.isEmpty ? "No similar photos found." : "Nothing left to review."))
             .font(.title3)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -867,7 +867,7 @@ struct ReviewView: View {
     /// The library itself moved under the session (add, delete, edit); saved
     /// marks were not applied. A regroup of the same library never warns.
     private var restoreBanner: some View {
-        let text = "Your library changed. Saved marks were cleared."
+        let text = localized("Your library changed. Saved marks were cleared.")
         return HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
@@ -1055,9 +1055,10 @@ struct GroupCardView: View {
                 }
                 .buttonStyle(.borderless)
                 .help(model.isGroupReviewed(group)
-                      ? "Return this group to unfinished (⇧⌘↩)"
-                      : "Mark this group as finished (⇧⌘↩)")
-                .accessibilityLabel(model.isGroupReviewed(group) ? "Unfinish group" : "Finish group")
+                      ? localized("Return this group to unfinished (⇧⌘↩)")
+                      : localized("Mark this group as finished (⇧⌘↩)"))
+                .accessibilityLabel(localized(model.isGroupReviewed(group)
+                                              ? "Unfinish group" : "Finish group"))
 
                 if group.assetIdentifiers.contains(where: { model.isMarked($0) }) {
                     Button("Keep All") {
@@ -1091,7 +1092,7 @@ struct GroupCardView: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hover.isHovering)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Group of \(group.assetIdentifiers.count) photos")
+        .accessibilityLabel(localized("Group of %d photos", group.assetIdentifiers.count))
         .contextMenu {
             Button("Why This Group") {
                 model.openInspector(for: group)
@@ -1168,14 +1169,18 @@ struct PhotoTileView: View {
             .accessibilityAction {
                 model.handleTileTap(identifier)
             }
-            .accessibilityAction(named: "Allow deletion") {
-                model.allowDeletion(identifier)
-            }
-            .accessibilityAction(named: "Preview") {
-                openPreview()
-            }
-            .accessibilityAction(named: "Keep Only This") {
-                model.deleteOthers(keeping: identifier)
+            .accessibilityActions {
+                Button("Keep Only This") {
+                    model.deleteOthers(keeping: identifier)
+                }
+                Button("Preview") {
+                    openPreview()
+                }
+                if protected != nil, !model.hasAnyUnlock(identifier) {
+                    Button("Allow deletion") {
+                        model.allowDeletion(identifier)
+                    }
+                }
             }
     }
 
@@ -1208,7 +1213,7 @@ struct PhotoTileView: View {
                             .nativeGlassPill()
                             .padding(6)
                     } else {
-                        Text(label)
+                        Text(localized(label))
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -1257,38 +1262,39 @@ struct PhotoTileView: View {
     private func helpText(marked: Bool, protected: String?, live: Bool) -> String {
         if let label = protected, !model.hasAnyUnlock(identifier) {
             return model.isAwaitingUnlockConfirmation(identifier)
-                ? "Click again to allow deleting this photo"
-                : "\(label) — click to allow deletion; double-click to preview"
+                ? localized("Click again to allow deleting this photo")
+                : localized("%@ — click to allow deletion; double-click to preview",
+                            localized(label))
         }
-        let liveNote = live ? "Live Photo — kept or deleted as one item. " : ""
-        return liveNote + (marked ? "Click to keep; double-click to preview"
-                                  : "Click to mark for deletion; double-click to preview")
+        let liveNote = live ? localized("Live Photo, kept or deleted as one item.") + " " : ""
+        return liveNote + (marked ? localized("Click to keep; double-click to preview")
+                                  : localized("Click to mark for deletion; double-click to preview"))
     }
 
     private func hintText(protected: String?, live: Bool) -> String {
         if let label = protected, !model.hasAnyUnlock(identifier) {
             return model.isAwaitingUnlockConfirmation(identifier)
-                ? "Press again to allow deleting this photo"
-                : "\(label); press to allow deletion"
+                ? localized("Press again to allow deleting this photo")
+                : localized("%@; press to allow deletion", localized(label))
         }
         return live
-            ? "Live Photo, kept or deleted as one item; press to mark for deletion"
-            : "Marks this photo for deletion; double-click to preview"
+            ? localized("Live Photo, kept or deleted as one item; press to mark for deletion")
+            : localized("Marks this photo for deletion; double-click to preview")
     }
 
     private func alternativeDescription(marked: Bool, protected: String?,
                                         live: Bool) -> String {
         var parts: [String] = []
         if marked {
-            parts.append("Marked for deletion")
+            parts.append(localized("Marked for deletion"))
         } else {
-            parts.append(live ? "Live Photo" : "Photo")
+            parts.append(localized(live ? "Live Photo" : "Photo"))
         }
         if let label = protected {
-            parts.append(label)
+            parts.append(localized(label))
         }
         if live && marked {
-            parts.append("Live Photo, kept or deleted as one item")
+            parts.append(localized("Live Photo, kept or deleted as one item"))
         }
         return parts.joined(separator: ", ")
     }

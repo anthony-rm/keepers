@@ -183,7 +183,7 @@ struct PhotoPreviewOverlay: View {
         }
         .overlay(alignment: .bottomLeading) {
             if !marked, let label = protectedLabel, !model.hasAnyUnlock(identifier) {
-                Text(awaitingUnlock ? "Allow deletion" : label)
+                Text(awaitingUnlock ? localized("Allow deletion") : localized(label))
                     .font(.caption2.weight(awaitingUnlock ? .semibold : .regular))
                     .foregroundStyle(awaitingUnlock ? Color.red : Color.primary)
                     .padding(.horizontal, 8)
@@ -217,10 +217,10 @@ struct PhotoPreviewOverlay: View {
 
     private func accessibilityLabel(for identifier: String, marked: Bool,
                                     protected: String?) -> String {
-        var parts = [marked ? "Marked for deletion" : "Photo"]
-        if let protected { parts.append(protected) }
+        var parts = [marked ? localized("Marked for deletion") : localized("Photo")]
+        if let protected { parts.append(localized(protected)) }
         if model.assetsByIdentifier[identifier]?.isLive == true {
-            parts.append("Live Photo — kept or deleted as one item")
+            parts.append(localized("Live Photo, kept or deleted as one item"))
         }
         return parts.joined(separator: ", ")
     }
