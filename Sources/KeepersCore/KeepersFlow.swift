@@ -179,7 +179,8 @@ public final class KeepersFlow: ObservableObject {
         }
     }
 
-    /// Marks, overrides and reviewed membership for one action's touched keys.
+    /// Marks, overrides and reviewed/finished membership for one action's
+    /// touched keys. Seen-by-study and explicitly-finished are separate.
     private struct ReviewDelta {
         var identifiers: Set<String>
         var marksBefore: [String: PlanAction]
@@ -189,12 +190,16 @@ public final class KeepersFlow: ObservableObject {
         var reviewedKeys: Set<String>
         var reviewedBefore: Set<String>
         var reviewedAfter: Set<String>
+        var finishedKeys: Set<String>
+        var finishedBefore: Set<String>
+        var finishedAfter: Set<String>
     }
 
     private struct UndoBefore {
         var marks: [String: PlanAction]
         var overrides: [String: Set<OverrideCode>]
         var reviewed: Set<String>
+        var finished: Set<String>
     }
 
     // MARK: - Published state
@@ -546,10 +551,16 @@ public final class KeepersFlow: ObservableObject {
     /// The top visible card while the stream is scrolled off the top; nil at
     /// the document top. Reported by the view's geometry pass.
     private var scrollAnchorKey: String?
-    /// Cards that have actually been visible in the viewport, and their last
-    /// rendered bounds: together they decide which cards were scrolled past.
-    private var seenGroupKeys: Set<String> = []
-    private var lastCardBounds: [String: ReviewCardBounds] = [:]
+    /// Cards substantially on screen at the last geometry report. Dwell only
+    /// accumulates while nothing moves (each report clears the clocks), so a
+    /// fast scroll never counts as studying a group.
+    private var dwellEligible: Set<String> = []
+    private var dwellSeconds: [String: Double] = [:]
+    /// Minimum time a group must rest substantially on screen (app active,
+    /// no scroll, no preview/inspector open) to count as already seen.
+    public static let studiedDwellSeconds: Double = 2.0
+    /// Durable already-seen memory keyed by canonical member signature.
+    private var seenSnapshots: [String: SeenGroupSnapshot] = [:]
     private var scrollRequestCounter = 0
     /// Scroll-past memory is written on a short debounce; a fast scroll must
     /// not do one atomic session write per card.
@@ -1048,8 +1059,9 @@ public final class KeepersFlow: ObservableObject {
             shuffleSeed = nil
             pendingUnlockIdentifier = nil
             externalLibraryChangeDetected = false
-            seenGroupKeys = []
-            lastCardBounds = [:]
+            dwellEligible = []
+            dwellSeconds.removeAll(keepingCapacity: true)
+            seenSnapshots = [:]
             scrollAnchorKey = nil
             appliedReviewedKeys = []
             appliedReviewedRevision &+= 1
@@ -1258,8 +1270,8 @@ public final class KeepersFlow: ObservableObject {
         groupOrder = preferredGroupOrder
         shuffleSeed = nil
         pendingUnlockIdentifier = nil
-        seenGroupKeys = []
-        lastCardBounds = [:]
+        dwellEligible = []
+        dwellSeconds.removeAll(keepingCapacity: true)
         scrollAnchorKey = nil
         externalLibraryChangeDetected = false
         // A rescan can drop the focused photo (content resolution split its
@@ -1675,6 +1687,7 @@ public final class KeepersFlow: ObservableObject {
     public func openInspector(for group: Group) {
         guard phase == .review, !isCommitting else { return }
         guard groups.contains(where: { $0.groupKey == group.groupKey }) else { return }
+        noteGroupStudied(group.groupKey)
         inspectedSizes = [:]
         inspectedGroupKey = group.groupKey
     }
@@ -1731,6 +1744,7 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        seenSnapshots = [:]
         finishedRevision &+= 1
         objectWillChange.send()
         undoStack = []
@@ -1747,12 +1761,13 @@ public final class KeepersFlow: ObservableObject {
         restoreNotice = nil
     }
 
-    /// Apply the saved session unless the library itself changed since it
-    /// was saved (change token mismatch → "your library changed"; decisions
-    /// are not applied, fail-closed). A different grouping of the same
-    /// library is not an external change: marks are per photo, overrides
-    /// follow them, and reviewed groups survive only when the same group key
-    /// still exists — no warning is raised for the user's own settings.
+    /// Apply the saved session. Marks are fail-closed: when the library
+    /// changed since the session was written (change token mismatch), saved
+    /// selections are dropped and the "library changed" notice is raised.
+    /// "Already seen" memory is durable: it is matched per group by exact
+    /// members and each member's content revision, so it survives unrelated
+    /// library changes, and a group is proposed again only when its membership
+    /// or one of its photos changed (or it was explicitly Unfinished).
     private func restoreSessionIfFresh(result: GroupingResult,
                                        assetIdentifiers: [String],
                                        hiddenIdentifiers: Set<String> = [],
@@ -1761,27 +1776,63 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        seenSnapshots = [:]
         finishedRevision &+= 1
         restoreNotice = nil
         sensitivityDragIndex = Double(sensitivity.sliderIndex)
         hasSavedSession = FileManager.default.fileExists(atPath: store.fileURL.path)
 
         guard let saved = try? store.load() else { return }
-        if !sessionStillFresh(saved) {
-            restoreNotice = .libraryChanged
-            return
-        }
         let known = Set(assetIdentifiers)
-        let groupKeys = Set(result.groups.map(\.groupKey)).subtracting(hiddenGroupKeys)
-        for selection in saved.selections
-        where known.contains(selection.identifier) && !hiddenIdentifiers.contains(selection.identifier) {
-            marks[selection.identifier] = selection.action
-            if !selection.overrides.isEmpty {
-                overrides[selection.identifier] = Set(selection.overrides)
+        let fresh = sessionStillFresh(saved)
+        let groupsByKey = Dictionary(result.groups.map { ($0.groupKey, $0) },
+                                     uniquingKeysWith: { a, _ in a })
+
+        // Snapshots whose members all still exist. Each is indexed by its
+        // member/revision signature, so matching a current group is O(1).
+        var matchable: [String: SeenGroupSnapshot] = [:]
+        for snapshot in saved.seenGroups ?? []
+        where snapshot.members.allSatisfy({ known.contains($0.identifier) }) {
+            matchable[snapshot.signature] = snapshot
+        }
+        if saved.seenGroups == nil {
+            // Legacy session files carried only reviewed/finished group keys.
+            // A groupKey hashes members + capture times and is stable across
+            // scans, so an existing key is the same group; upgrade it to a
+            // durable snapshot so later library changes keep it.
+            let legacyFinished = Set(saved.finishedGroupKeys ?? [])
+            for key in Set(saved.reviewedGroupKeys) {
+                guard let group = groupsByKey[key],
+                      let signature = seenSignature(forIdentifiers: group.assetIdentifiers) else { continue }
+                let members = group.assetIdentifiers.sorted().compactMap { id in
+                    assetsByIdentifier[id].map {
+                        SeenGroupMember(identifier: id, revision: $0.contentRevision)
+                    }
+                }
+                let snapshot = SeenGroupSnapshot(members: members,
+                                                 finished: legacyFinished.contains(key))
+                matchable[signature] = snapshot
             }
         }
-        reviewedGroupKeys = Set(saved.reviewedGroupKeys).intersection(groupKeys)
-        finishedGroupKeys = Set(saved.finishedGroupKeys ?? []).intersection(groupKeys)
+        for group in result.groups where !hiddenGroupKeys.contains(group.groupKey) {
+            guard let signature = seenSignature(forIdentifiers: group.assetIdentifiers),
+                  let snapshot = matchable[signature] else { continue }
+            reviewedGroupKeys.insert(group.groupKey)
+            if snapshot.finished { finishedGroupKeys.insert(group.groupKey) }
+        }
+        seenSnapshots = matchable
+
+        if fresh {
+            for selection in saved.selections
+            where known.contains(selection.identifier) && !hiddenIdentifiers.contains(selection.identifier) {
+                marks[selection.identifier] = selection.action
+                if !selection.overrides.isEmpty {
+                    overrides[selection.identifier] = Set(selection.overrides)
+                }
+            }
+        } else {
+            restoreNotice = .libraryChanged
+        }
         finishedRevision &+= 1
     }
 
@@ -1917,7 +1968,8 @@ public final class KeepersFlow: ObservableObject {
     }
 
     private func beforeSnapshot(identifiers: Set<String>,
-                                reviewedKeys: Set<String>) -> UndoBefore {
+                                reviewedKeys: Set<String>,
+                                finishedKeys: Set<String> = []) -> UndoBefore {
         var marksBefore: [String: PlanAction] = [:]
         var overridesBefore: [String: Set<OverrideCode>] = [:]
         for id in identifiers {
@@ -1925,11 +1977,14 @@ public final class KeepersFlow: ObservableObject {
             if let codes = overrides[id] { overridesBefore[id] = codes }
         }
         return UndoBefore(marks: marksBefore, overrides: overridesBefore,
-                          reviewed: reviewedGroupKeys.intersection(reviewedKeys))
+                          reviewed: reviewedGroupKeys.intersection(reviewedKeys),
+                          finished: finishedGroupKeys.intersection(finishedKeys))
     }
 
     private func pushUndoStep(_ kind: UndoStep.Kind, identifiers: Set<String>,
-                              reviewedKeys: Set<String>, before: UndoBefore) {
+                              reviewedKeys: Set<String>,
+                              finishedKeys: Set<String> = [],
+                              before: UndoBefore) {
         var marksAfter: [String: PlanAction] = [:]
         var overridesAfter: [String: Set<OverrideCode>] = [:]
         for id in identifiers {
@@ -1942,7 +1997,10 @@ public final class KeepersFlow: ObservableObject {
             overridesBefore: before.overrides, overridesAfter: overridesAfter,
             reviewedKeys: reviewedKeys,
             reviewedBefore: before.reviewed,
-            reviewedAfter: reviewedGroupKeys.intersection(reviewedKeys)
+            reviewedAfter: reviewedGroupKeys.intersection(reviewedKeys),
+            finishedKeys: finishedKeys,
+            finishedBefore: before.finished,
+            finishedAfter: finishedGroupKeys.intersection(finishedKeys)
         )
         undoStack.append(UndoStep(kind: kind, delta: delta))
         redoStack.removeAll()
@@ -1957,20 +2015,29 @@ public final class KeepersFlow: ObservableObject {
         for key in delta.reviewedKeys {
             if reviewed.contains(key) {
                 reviewedGroupKeys.insert(key)
-                finishedGroupKeys.insert(key)
             } else {
                 reviewedGroupKeys.remove(key)
+            }
+        }
+        let finished = forward ? delta.finishedAfter : delta.finishedBefore
+        for key in delta.finishedKeys {
+            if finished.contains(key) {
+                finishedGroupKeys.insert(key)
+            } else {
                 finishedGroupKeys.remove(key)
             }
         }
-        if !delta.reviewedKeys.isEmpty {
+        if !delta.reviewedKeys.isEmpty || !delta.finishedKeys.isEmpty {
+            for key in delta.reviewedKeys.union(delta.finishedKeys) {
+                syncSeenSnapshot(for: key)
+            }
             finishedRevision &+= 1
             objectWillChange.send()
         }
     }
 
     private func finishOrderAfterHistory(_ step: UndoStep) {
-        guard !step.delta.reviewedKeys.isEmpty else { return }
+        guard !step.delta.reviewedKeys.isEmpty || !step.delta.finishedKeys.isEmpty else { return }
         applyOrderSnapshot()
         if let focused = focusedGroupKey,
            visibleGroups.contains(where: { $0.groupKey == focused }) {
@@ -1988,6 +2055,12 @@ public final class KeepersFlow: ObservableObject {
         reviewedGroupKeys.contains(group.groupKey)
     }
 
+    /// Explicitly finished with Finish (what "Unfinished only" hides); a group
+    /// can be already seen (green ring) without being finished.
+    public func isGroupFinished(_ group: Group) -> Bool {
+        finishedGroupKeys.contains(group.groupKey)
+    }
+
     private func focusedGroup() -> Group? {
         if let identifier = focusedIdentifier,
            let group = groups.first(where: { $0.assetIdentifiers.contains(identifier) }) {
@@ -2002,6 +2075,13 @@ public final class KeepersFlow: ObservableObject {
     public var focusedGroupIsReviewed: Bool {
         guard let group = focusedGroup() else { return false }
         return reviewedGroupKeys.contains(group.groupKey)
+    }
+
+    /// The focused group was explicitly finished (not merely seen/studied);
+    /// drives the Finish/Unfinish label.
+    public var focusedGroupIsFinished: Bool {
+        guard let group = focusedGroup() else { return false }
+        return finishedGroupKeys.contains(group.groupKey)
     }
 
     public var canToggleFocusedGroup: Bool {
@@ -2038,6 +2118,7 @@ public final class KeepersFlow: ObservableObject {
         guard marks[identifier] != nil || assetsByIdentifier[identifier] != nil else { return }
         guard !reclusterPending, !isCommitting else { return }   // membership swap / commit in flight
         clearCommitStatus()
+        noteGroupStudied(containing: identifier)
         let ids: Set<String> = [identifier]
 
         if marks[identifier] == .delete {
@@ -2086,6 +2167,7 @@ public final class KeepersFlow: ObservableObject {
         guard !ruleProtectedIdentifiers.contains(identifier) else { return }
         guard marks[identifier] != .delete, let asset = assetsByIdentifier[identifier] else { return }
         clearCommitStatus()
+        noteGroupStudied(containing: identifier)
         pendingUnlockIdentifier = nil
         let ids: Set<String> = [identifier]
         let before = beforeSnapshot(identifiers: ids, reviewedKeys: [])
@@ -2150,6 +2232,7 @@ public final class KeepersFlow: ObservableObject {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         guard members.contains(identifier) else { return }
         clearCommitStatus()
+        noteGroupStudied(containing: identifier)
         pendingUnlockIdentifier = nil
         let siblings = members.filter { $0 != identifier }
         let touched = Set(members)
@@ -2194,6 +2277,7 @@ public final class KeepersFlow: ObservableObject {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         guard let current = groups.first(where: { $0.groupKey == group.groupKey }) else { return }
         clearCommitStatus()
+        noteGroupStudied(current.groupKey)
         pendingUnlockIdentifier = nil
         let touched = Set(current.assetIdentifiers)
         let before = beforeSnapshot(identifiers: touched, reviewedKeys: [])
@@ -2228,6 +2312,7 @@ public final class KeepersFlow: ObservableObject {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
         guard let current = groups.first(where: { $0.groupKey == group.groupKey }) else { return }
         clearCommitStatus()
+        noteGroupStudied(current.groupKey)
         pendingUnlockIdentifier = nil
         let touched = Set(current.assetIdentifiers)
         let before = beforeSnapshot(identifiers: touched, reviewedKeys: [])
@@ -2245,30 +2330,37 @@ public final class KeepersFlow: ObservableObject {
 
     public func markGroupReviewed(_ group: Group) {
         guard !reclusterPending, !isCommitting else { return }
-        guard !reviewedGroupKeys.contains(group.groupKey) else { return }
+        guard !finishedGroupKeys.contains(group.groupKey) else { return }
         clearCommitStatus()
         let key = group.groupKey
-        let before = beforeSnapshot(identifiers: [], reviewedKeys: [key])
+        let before = beforeSnapshot(identifiers: [], reviewedKeys: [key], finishedKeys: [key])
         reviewedGroupKeys.insert(key)
         finishedGroupKeys.insert(key)
+        if let current = groups.first(where: { $0.groupKey == key }) {
+            recordSeenSnapshot(for: current, finished: true)
+        }
         finishedRevision &+= 1
         objectWillChange.send()
-        pushUndoStep(.markGroup(key), identifiers: [], reviewedKeys: [key], before: before)
+        pushUndoStep(.markGroup(key), identifiers: [], reviewedKeys: [key],
+                     finishedKeys: [key], before: before)
         persist()
         announce("Group finished")
     }
 
     public func unmarkGroupReviewed(_ groupKey: String) {
         guard !reclusterPending, !isCommitting else { return }
-        guard reviewedGroupKeys.contains(groupKey) else { return }
+        guard reviewedGroupKeys.contains(groupKey) || finishedGroupKeys.contains(groupKey) else { return }
         clearCommitStatus()
-        let before = beforeSnapshot(identifiers: [], reviewedKeys: [groupKey])
+        let before = beforeSnapshot(identifiers: [], reviewedKeys: [groupKey], finishedKeys: [groupKey])
         reviewedGroupKeys.remove(groupKey)
         finishedGroupKeys.remove(groupKey)
+        if let current = groups.first(where: { $0.groupKey == groupKey }) {
+            removeSeenSnapshot(for: current)
+        }
         finishedRevision &+= 1
         objectWillChange.send()
         pushUndoStep(.unmarkGroup(groupKey), identifiers: [], reviewedKeys: [groupKey],
-                     before: before)
+                     finishedKeys: [groupKey], before: before)
         persist()
         announce("Group unfinished")
     }
@@ -2277,7 +2369,7 @@ public final class KeepersFlow: ObservableObject {
     /// memory applies immediately and the card stays in view.
     public func toggleGroupReviewed(_ group: Group) {
         guard phase == .review, !reclusterPending, !isCommitting else { return }
-        if reviewedGroupKeys.contains(group.groupKey) {
+        if finishedGroupKeys.contains(group.groupKey) {
             unmarkGroupReviewed(group.groupKey)
         } else {
             markGroupReviewed(group)
@@ -2345,6 +2437,7 @@ public final class KeepersFlow: ObservableObject {
         guard let group = visibleGroups.first(where: { $0.assetIdentifiers.contains(identifier) })
                 ?? groups.first(where: { $0.assetIdentifiers.contains(identifier) }) else { return }
         clearCommitStatus()
+        noteGroupStudied(group.groupKey)
         focusedGroupKey = group.groupKey
         focusedIdentifier = identifier
         previewIdentifier = identifier
@@ -2687,63 +2780,156 @@ public final class KeepersFlow: ObservableObject {
     }
 
     private func resetLayoutTracking() {
-        seenGroupKeys = []
-        lastCardBounds = [:]
+        dwellEligible = []
+        dwellSeconds.removeAll(keepingCapacity: true)
     }
 
     /// Geometry feedback from the review stream, called on scroll and layout
-    /// changes. The view reports every rendered card's vertical bounds; this
-    /// derives two things without touching the displayed order:
-    ///  - the top visible card, so a commit that removes cards above keeps
-    ///    the viewport where it was;
-    ///  - which cards were actually visible and then scrolled past the top,
-    ///    which records them as reviewed (persisted with a short debounce).
+    /// changes. Derives the top visible card (so a commit that removes cards
+    /// above the viewport keeps the reader's place) and which cards are
+    /// substantially on screen right now. Screen presence alone marks nothing:
+    /// every report resets the dwell clocks, and only time spent at rest on a
+    /// card (see `tickReviewDwell`) counts as having studied it.
     public func noteReviewLayout(_ bounds: [String: ReviewCardBounds],
                                  viewportHeight: Double) {
         guard phase == .review else { return }
         if bounds.isEmpty {
-            lastCardBounds = [:]
+            dwellEligible = []
+            dwellSeconds.removeAll(keepingCapacity: true)
+            scrollAnchorKey = nil
             return
         }
-        // Called on every scroll frame: one pass, no intermediate dictionaries,
-        // and a single debounce schedule however many groups passed at once.
         var anchor: String?
         var anchorMinY = Double.infinity
         var anyAtOrAboveTop = false
-        var visibleKeys: [String] = []
-        visibleKeys.reserveCapacity(bounds.count)
-        var newlyReviewed = false
+        var eligible: Set<String> = []
+        eligible.reserveCapacity(bounds.count)
         for (key, rect) in bounds {
             if rect.minY <= 0 { anyAtOrAboveTop = true }
             if rect.maxY > 0 && rect.minY < viewportHeight {
-                visibleKeys.append(key)
                 if rect.minY < anchorMinY {
                     anchorMinY = rect.minY
                     anchor = key
                 }
-            }
-            if rect.maxY <= 0 && seenGroupKeys.contains(key) {
-                newlyReviewed = markReviewedFromScroll(key) || newlyReviewed
-            }
-        }
-        for (key, previous) in lastCardBounds where bounds[key] == nil {
-            if previous.maxY <= 0, seenGroupKeys.contains(key) {
-                newlyReviewed = markReviewedFromScroll(key) || newlyReviewed
+                let cardHeight = rect.maxY - rect.minY
+                let visible = min(rect.maxY, viewportHeight) - max(rect.minY, 0)
+                if cardHeight > 0, visible >= 0.6 * min(cardHeight, viewportHeight) {
+                    eligible.insert(key)
+                }
             }
         }
         scrollAnchorKey = anyAtOrAboveTop ? anchor : nil
-        seenGroupKeys.formUnion(visibleKeys)
-        lastCardBounds = bounds
-        if newlyReviewed { scheduleReviewedMemoryFlush() }
+        // Movement (or re-layout) resets the clocks: the time counts only when
+        // the same cards stay put.
+        dwellEligible = eligible
+        dwellSeconds.removeAll(keepingCapacity: true)
     }
 
-    @discardableResult
-    private func markReviewedFromScroll(_ groupKey: String) -> Bool {
-        guard !reclusterPending, !isCommitting else { return false }
-        guard !reviewedGroupKeys.contains(groupKey) else { return false }
-        reviewedGroupKeys.insert(groupKey)
+    /// Advances the dwell clock for cards currently at rest substantially on
+    /// screen. The app's ticker calls this while the review stream is mounted,
+    /// the app is active, the stream is not scrolling, and neither the preview
+    /// nor the inspector is open. Reaching `studiedDwellSeconds` marks the
+    /// group as already seen (the green ring); the publish + session write is
+    /// debounced, so cards never move or re-render mid-gesture.
+    public func tickReviewDwell(seconds: Double) {
+        guard phase == .review, !reclusterPending, !isCommitting,
+              previewIdentifier == nil, inspectedGroupKey == nil,
+              !parametersPresented, !planSummaryPresented, !historyPresented,
+              seconds > 0, !dwellEligible.isEmpty else { return }
+        var studied: [String] = []
+        for key in dwellEligible {
+            guard !reviewedGroupKeys.contains(key),
+                  !finishedGroupKeys.contains(key) else { continue }
+            let total = (dwellSeconds[key] ?? 0) + seconds
+            if total >= Self.studiedDwellSeconds {
+                dwellSeconds[key] = nil
+                studied.append(key)
+            } else {
+                dwellSeconds[key] = total
+            }
+        }
+        guard !studied.isEmpty else { return }
+        for key in studied.sorted() {
+            guard !reviewedGroupKeys.contains(key),
+                  let group = groups.first(where: { $0.groupKey == key }) else { continue }
+            reviewedGroupKeys.insert(key)
+            recordSeenSnapshot(for: group, finished: false)
+        }
         reviewedMemoryDirty = true
-        return true
+        scheduleReviewedMemoryFlush()
+    }
+
+    // MARK: - Durable already-seen memory
+
+    /// Record or refresh the durable snapshot of a studied group: exact
+    /// members, each member's content revision, and whether it was explicitly
+    /// finished. One snapshot per member set.
+    private func recordSeenSnapshot(for group: Group, finished: Bool) {
+        var members: [SeenGroupMember] = []
+        members.reserveCapacity(group.assetIdentifiers.count)
+        for identifier in group.assetIdentifiers.sorted() {
+            guard let asset = assetsByIdentifier[identifier] else { return }
+            members.append(SeenGroupMember(identifier: identifier,
+                                           revision: asset.contentRevision))
+        }
+        guard !members.isEmpty else { return }
+        let snapshot = SeenGroupSnapshot(members: members, finished: finished)
+        let memberSet = Set(group.assetIdentifiers)
+        seenSnapshots = seenSnapshots.filter {
+            Set($0.value.members.map(\.identifier)) != memberSet
+        }
+        seenSnapshots[snapshot.signature] = snapshot
+    }
+
+    private func removeSeenSnapshot(for group: Group) {
+        let memberSet = Set(group.assetIdentifiers)
+        seenSnapshots = seenSnapshots.filter {
+            Set($0.value.members.map(\.identifier)) != memberSet
+        }
+    }
+
+    private func seenSignature(forIdentifiers identifiers: [String]) -> String? {
+        var members: [SeenGroupMember] = []
+        members.reserveCapacity(identifiers.count)
+        for identifier in identifiers.sorted() {
+            guard let asset = assetsByIdentifier[identifier] else { return nil }
+            members.append(SeenGroupMember(identifier: identifier,
+                                           revision: asset.contentRevision))
+        }
+        return members.isEmpty ? nil : SeenGroupSnapshot(members: members).signature
+    }
+
+    /// Sync the durable snapshot after an undo/redo changed a group's
+    /// reviewed/finished state through a delta.
+    private func syncSeenSnapshot(for groupKey: String) {
+        guard let group = groups.first(where: { $0.groupKey == groupKey }) else { return }
+        if reviewedGroupKeys.contains(groupKey) {
+            recordSeenSnapshot(for: group, finished: finishedGroupKeys.contains(groupKey))
+        } else {
+            removeSeenSnapshot(for: group)
+        }
+    }
+
+    /// Any deliberate interaction with a group's photo or controls counts as
+    /// studying it: mark/unmark, unlock, keep-only, clear marks, preview,
+    /// inspect, finish.
+    private func noteGroupStudied(containing identifier: String) {
+        guard phase == .review, !reclusterPending, !isCommitting else { return }
+        let group = groupContaining(identifier)
+            ?? groups.first(where: { $0.assetIdentifiers.contains(identifier) })
+        guard let group else { return }
+        noteGroupStudied(group.groupKey)
+    }
+
+    private func noteGroupStudied(_ groupKey: String) {
+        guard phase == .review, !reclusterPending, !isCommitting,
+              let group = groups.first(where: { $0.groupKey == groupKey }) else { return }
+        let newlyReviewed = !reviewedGroupKeys.contains(groupKey)
+        if newlyReviewed { reviewedGroupKeys.insert(groupKey) }
+        recordSeenSnapshot(for: group, finished: finishedGroupKeys.contains(groupKey))
+        dwellSeconds[groupKey] = nil
+        reviewedMemoryDirty = true
+        if newlyReviewed { scheduleReviewedMemoryFlush() }
     }
 
     /// Push the debounced scroll-past memory write back while the stream is
@@ -3033,6 +3219,9 @@ public final class KeepersFlow: ObservableObject {
         overrides = [:]
         reviewedGroupKeys = []
         finishedGroupKeys = []
+        seenSnapshots = [:]
+        dwellEligible = []
+        dwellSeconds.removeAll(keepingCapacity: true)
         finishedRevision &+= 1
         clearProgress()
         restoreNotice = nil
@@ -3131,13 +3320,20 @@ public final class KeepersFlow: ObservableObject {
                            reason: nil)
         }
         .sorted { $0.identifier < $1.identifier }
+        if !assetsByIdentifier.isEmpty {
+            seenSnapshots = seenSnapshots.filter { _, snapshot in
+                snapshot.members.allSatisfy { assetsByIdentifier[$0.identifier] != nil }
+            }
+        }
+        let seen = seenSnapshots.values.sorted { $0.signature < $1.signature }
         let state = SessionState(
             fingerprint: fingerprint.value,
             sensitivity: sensitivity.rawValue,
             selections: selections,
             reviewedGroupKeys: reviewedGroupKeys.sorted(),
             libraryChangeToken: loadedAssetsToken ?? tokens.captureToken(),
-            finishedGroupKeys: finishedGroupKeys.sorted()
+            finishedGroupKeys: finishedGroupKeys.sorted(),
+            seenGroups: seen.isEmpty ? nil : seen
         )
         do {
             try store.save(state)

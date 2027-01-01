@@ -68,6 +68,16 @@ public struct AssetSnapshot: Hashable, Sendable, Codable {
     /// The engine's notion of "edited" (the plan's `delete_edited` rule).
     public var isEdited: Bool { hasAdjustments }
 
+    /// Per-photo content revision kept in the durable "already seen" memory:
+    /// edited state, pixel geometry and capture date. When one of these changes
+    /// for a member of a studied group, the group no longer matches its saved
+    /// signature and is proposed again.
+    public var contentRevision: String {
+        let edited = hasAdjustments ? "e" : "-"
+        let date = creationDate?.timeIntervalSince1970 ?? 0
+        return "\(edited)|\(pixelWidth)x\(pixelHeight)|\(date)"
+    }
+
     /// True when both snapshots describe the same photo for grouping purposes:
     /// same identity, time, place, geometry, screenshot/burst/live flags.
     /// Protection flags (`isFavorite`, `isHidden`, `hasAdjustments`) are

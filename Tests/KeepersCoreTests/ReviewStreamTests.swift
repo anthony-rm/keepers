@@ -233,37 +233,166 @@ struct ReviewStreamTests {
 
     // MARK: - Reviewed memory
 
-    @Test func scrolledPastCardBecomesReviewedWithoutMovingUntilAStableMoment() async {
+    @Test func restingVisibleCardBecomesReviewedWithoutMovingUntilAStableMoment() async {
         let assets = threeGroups()
         let (flow, _, _) = makeFlow(assets: assets)
         await flow.requestAccessThenScan()
         let keys = flow.visibleGroups.map(\.groupKey)
         let keyC = keys[0], keyB = keys[1], keyA = keys[2]
 
-        // At the top: c and part of b are visible.
+        // At the top: c is substantially visible, b is only a sliver.
         flow.noteReviewLayout([
             keyC: ReviewCardBounds(minY: 16, maxY: 300),
-            keyB: ReviewCardBounds(minY: 316, maxY: 600),
+            keyB: ReviewCardBounds(minY: 420, maxY: 720),
         ], viewportHeight: 500)
         #expect(flow.reviewedGroupKeys.isEmpty)
 
-        // Scrolled down: c has left above the top edge; b and a are visible.
-        flow.noteReviewLayout([
-            keyC: ReviewCardBounds(minY: -400, maxY: -100),
-            keyB: ReviewCardBounds(minY: 16, maxY: 300),
-            keyA: ReviewCardBounds(minY: 316, maxY: 600),
-        ], viewportHeight: 500)
+        // Resting on the screen less than the dwell threshold marks nothing.
+        flow.tickReviewDwell(seconds: 1.0)
+        #expect(flow.reviewedGroupKeys.isEmpty)
+
+        // The sliver does not count; only c crosses the threshold.
+        flow.tickReviewDwell(seconds: 1.0)
         #expect(flow.reviewedGroupKeys == [keyC])
         #expect(flow.visibleGroups.map(\.groupKey) == [keyC, keyB, keyA],
-                "scrolling itself never reorders cards")
+                "marking seen never reorders cards under the reader")
 
         // A programmatic jump is not scrolling past: nothing new is recorded.
         flow.focusNextUnfinishedGroup()
         #expect(flow.reviewedGroupKeys == [keyC])
         #expect(flow.visibleGroups.map(\.groupKey) == [keyB, keyA, keyC],
-                "the stable moment sinks reviewed memory")
+                "the stable moment sinks seen memory")
         #expect(flow.focusedGroupKey == keyB)
         #expect(flow.scrollRequest?.target == .group(keyB))
+    }
+
+    @Test func quickScrollPastAndSliversDoNotMarkGroupsSeen() async {
+        let assets = threeGroups()
+        let (flow, _, _) = makeFlow(assets: assets)
+        await flow.requestAccessThenScan()
+        let keys = flow.visibleGroups.map(\.groupKey)
+        let keyC = keys[0], keyB = keys[1], keyA = keys[2]
+
+        // A fast flick: c and b merely pass through the viewport.
+        flow.noteReviewLayout([
+            keyC: ReviewCardBounds(minY: 16, maxY: 300),
+            keyB: ReviewCardBounds(minY: 316, maxY: 600),
+        ], viewportHeight: 500)
+        flow.noteReviewLayout([
+            keyC: ReviewCardBounds(minY: -400, maxY: -100),
+            keyB: ReviewCardBounds(minY: 16, maxY: 300),
+            keyA: ReviewCardBounds(minY: 316, maxY: 600),
+        ], viewportHeight: 500)
+        flow.noteReviewLayout([
+            keyC: ReviewCardBounds(minY: -700, maxY: -400),
+            keyB: ReviewCardBounds(minY: -380, maxY: -100),
+            keyA: ReviewCardBounds(minY: 16, maxY: 300),
+        ], viewportHeight: 500)
+        #expect(flow.reviewedGroupKeys.isEmpty)
+
+        // Only the card that stayed put gets the dwell clock.
+        flow.tickReviewDwell(seconds: 1.9)
+        #expect(flow.reviewedGroupKeys.isEmpty)
+        flow.tickReviewDwell(seconds: 0.2)
+        #expect(flow.reviewedGroupKeys == [keyA])
+
+        // A partial sliver never accumulates; moving resets an in-progress dwell.
+        let home = TestHome()
+        let (sliver, _, _) = makeFlow(assets: assets, home: home)
+        await sliver.requestAccessThenScan()
+        sliver.noteReviewLayout([
+            keyA: ReviewCardBounds(minY: 420, maxY: 720),
+        ], viewportHeight: 500)
+        sliver.tickReviewDwell(seconds: 3.0)
+        #expect(sliver.reviewedGroupKeys.isEmpty)
+        sliver.noteReviewLayout([
+            keyA: ReviewCardBounds(minY: 16, maxY: 300),
+        ], viewportHeight: 500)
+        sliver.tickReviewDwell(seconds: 1.2)
+        sliver.noteReviewLayout([
+            keyA: ReviewCardBounds(minY: 16, maxY: 300),
+        ], viewportHeight: 500)   // any movement resets the clock
+        sliver.tickReviewDwell(seconds: 1.2)
+        #expect(sliver.reviewedGroupKeys.isEmpty)
+        sliver.tickReviewDwell(seconds: 0.9)
+        #expect(sliver.reviewedGroupKeys == [keyA])
+    }
+
+    @Test func engagingWithAGroupMarksItSeenAndFinishStaysExplicit() async {
+        let (flow, _, _) = makeFlow(assets: threeGroups())
+        await flow.requestAccessThenScan()
+        let before = flow.visibleGroups
+        let top = before[0]
+        let topKey = top.groupKey
+
+        flow.handleTileTap(before[0].assetIdentifiers[0])
+        #expect(flow.reviewedGroupKeys.contains(topKey), "touching a group's photo is study")
+        #expect(flow.isGroupReviewed(top))
+        #expect(!flow.isGroupFinished(top), "seen and explicitly finished are separate")
+        #expect(flow.focusedGroupIsFinished == false)
+
+        // Finish is still available on a seen group; undo keeps the seen memory
+        // and only reverts the finish.
+        flow.toggleFocusedGroupReviewed()
+        #expect(flow.isGroupFinished(top))
+        #expect(flow.visibleGroups.last?.groupKey == topKey)
+        #expect(flow.announcement?.text == "Group finished")
+        flow.undoLast()
+        #expect(!flow.isGroupFinished(top))
+        #expect(flow.reviewedGroupKeys.contains(topKey))
+        #expect(flow.visibleGroups.last?.groupKey == topKey,
+                "the seen memory still applies at the stable moment")
+        flow.redo()
+        #expect(flow.isGroupFinished(top))
+        #expect(flow.visibleGroups.last?.groupKey == topKey)
+
+        // Explicit Unfinish forgets the group so it can be proposed again.
+        flow.toggleGroupReviewed(top)
+        #expect(!flow.reviewedGroupKeys.contains(topKey))
+        #expect(!flow.finishedGroupKeys.contains(topKey))
+        #expect(flow.visibleGroups.map(\.groupKey) == before.map(\.groupKey))
+    }
+
+    @Test func seenGroupsSurviveLibraryChangeUnlessAMemberChanged() async {
+        let assets = threeGroups()
+        let home = TestHome()
+        let (flow, _, _) = makeFlow(assets: assets, home: home)
+        await flow.requestAccessThenScan()
+        let keys = flow.visibleGroups.map(\.groupKey)
+        let keyB = keys[1]
+        let groupB = flow.visibleGroups[1]
+
+        flow.handleTileTap("b-a")
+        flow.markGroupReviewed(groupB)
+        #expect(flow.reviewedGroupKeys.contains(keyB))
+        #expect(flow.finishedGroupKeys.contains(keyB))
+        flow.closeLibrary()
+
+        // An unrelated library change drops the marks (fail-closed) but the
+        // studied group stays remembered, sunk, and still finished.
+        let (second, _, _) = makeFlow(assets: assets, home: home,
+                                      tokens: FakeTokens(unchanged: false))
+        await second.resumeIfPossible()
+        #expect(second.restoreNotice == .libraryChanged)
+        #expect(second.marks.isEmpty)
+        #expect(second.reviewedGroupKeys.contains(keyB))
+        #expect(second.finishedGroupKeys.contains(keyB))
+        #expect(second.visibleGroups.last?.groupKey == keyB)
+        second.showOnlyUnfinished = true
+        #expect(!second.visibleGroups.contains { $0.groupKey == keyB })
+        second.closeLibrary()
+
+        // One member of the group was edited: the group is proposed again.
+        var edited = assets
+        for i in edited.indices where edited[i].localIdentifier == "b-a" {
+            edited[i].hasAdjustments = true
+        }
+        let (third, _, _) = makeFlow(assets: edited, home: home,
+                                     tokens: FakeTokens(unchanged: false))
+        await third.resumeIfPossible()
+        #expect(!third.reviewedGroupKeys.contains(keyB))
+        #expect(!third.finishedGroupKeys.contains(keyB))
+        #expect(third.visibleGroups.contains { $0.groupKey == keyB })
     }
 
     @Test func reviewedMemorySurvivesRelaunch() async {
@@ -274,20 +403,17 @@ struct ReviewStreamTests {
         let keys = flow.visibleGroups.map(\.groupKey)
         let keyC = keys[0], keyB = keys[1], keyA = keys[2]
 
+        // Rest on c for the dwell threshold.
         flow.noteReviewLayout([
             keyC: ReviewCardBounds(minY: 16, maxY: 300),
-            keyB: ReviewCardBounds(minY: 316, maxY: 600),
+            keyB: ReviewCardBounds(minY: 420, maxY: 720),
         ], viewportHeight: 500)
-        flow.noteReviewLayout([
-            keyC: ReviewCardBounds(minY: -400, maxY: -100),
-            keyB: ReviewCardBounds(minY: 16, maxY: 300),
-            keyA: ReviewCardBounds(minY: 316, maxY: 600),
-        ], viewportHeight: 500)
+        flow.tickReviewDwell(seconds: 2.0)
         #expect(flow.reviewedGroupKeys == [keyC])
         flow.flushReviewedMemory()
         flow.closeLibrary()
 
-        // Relaunch against the same session file: the passed group is still
+        // Relaunch against the same session file: the seen group is still
         // remembered and sinks below the unreviewed ones.
         let (relaunched, _, _) = makeFlow(assets: assets, home: home)
         await relaunched.resumeIfPossible()

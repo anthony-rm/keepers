@@ -315,11 +315,10 @@ struct ReviewActionsTests {
         let top = before[0]
         let topKey = top.groupKey
 
-        flow.handleTileTap(before[0].assetIdentifiers[1])
-        // handleTileTap focuses the clicked tile and marks it; clear the mark
-        // so the ordering assertions stay only about reviewed memory.
-        flow.handleTileTap(before[0].assetIdentifiers[1])
+        flow.focusRight()
+        #expect(flow.focusedGroupKey == topKey)
         #expect(flow.focusedGroupIsReviewed == false)
+        #expect(flow.focusedGroupIsFinished == false)
 
         flow.toggleFocusedGroupReviewed()
         #expect(flow.reviewedGroupKeys.contains(topKey))

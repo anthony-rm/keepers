@@ -73,6 +73,38 @@ public struct SavedSelection: Hashable, Codable, Sendable {
     }
 }
 
+/// One member of a studied group, with the photo revision observed at the time.
+public struct SeenGroupMember: Hashable, Codable, Sendable {
+    public var identifier: String
+    public var revision: String
+
+    public init(identifier: String, revision: String) {
+        self.identifier = identifier
+        self.revision = revision
+    }
+}
+
+/// Durable "already seen" memory for one studied group: its exact members and
+/// each member's content revision. Matches a group across rescans and library
+/// changes only while membership and every member revision are unchanged.
+public struct SeenGroupSnapshot: Hashable, Codable, Sendable {
+    /// Members sorted by identifier.
+    public var members: [SeenGroupMember]
+    /// True when the user explicitly finished the group (the "Unfinished only"
+    /// filter hides it); false for a group only seen/studied.
+    public var finished: Bool
+
+    public init(members: [SeenGroupMember], finished: Bool = false) {
+        self.members = members.sorted { $0.identifier < $1.identifier }
+        self.finished = finished
+    }
+
+    /// Canonical form used to match a current group against saved memory.
+    public var signature: String {
+        members.map { "\($0.identifier)=\($0.revision)" }.joined(separator: ";")
+    }
+}
+
 /// Persisted review state for one library scan.
 ///
 /// `groupId` completion is keyed by `groupKey` (stable across rescans), never
@@ -94,6 +126,10 @@ public struct SessionState: Codable, Sendable {
     /// `groupKey`s explicitly finished with Finish; "Unfinished only" hides
     /// these. Optional so sessions written before this field still decode.
     public var finishedGroupKeys: [String]?
+    /// Durable already-seen groups, independent of the session fingerprint:
+    /// restored across library changes while members and their revisions stay
+    /// unchanged. Optional so sessions written before this field still decode.
+    public var seenGroups: [SeenGroupSnapshot]?
 
     public init(
         version: Int = SessionState.currentVersion,
@@ -103,7 +139,8 @@ public struct SessionState: Codable, Sendable {
         selections: [SavedSelection] = [],
         reviewedGroupKeys: [String] = [],
         libraryChangeToken: String? = nil,
-        finishedGroupKeys: [String]? = nil
+        finishedGroupKeys: [String]? = nil,
+        seenGroups: [SeenGroupSnapshot]? = nil
     ) {
         self.version = version
         self.fingerprint = fingerprint
@@ -113,6 +150,7 @@ public struct SessionState: Codable, Sendable {
         self.reviewedGroupKeys = reviewedGroupKeys
         self.libraryChangeToken = libraryChangeToken
         self.finishedGroupKeys = finishedGroupKeys
+        self.seenGroups = seenGroups
     }
 }
 

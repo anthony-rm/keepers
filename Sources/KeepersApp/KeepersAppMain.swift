@@ -599,6 +599,40 @@ final class ReviewBoundsDriver: ObservableObject {
     }
 }
 
+/// Advances the "already seen" dwell clock while the review stream is mounted
+/// and the app is active. Scrolling pauses it (no accumulation), and the model
+/// ignores ticks while preview, inspector, Parameters, Before You Move or Move
+/// History are open — those count as study through their own action instead.
+@MainActor
+final class ReviewDwellTicker: ObservableObject {
+    private var timer: Timer?
+    private var lastTick: CFTimeInterval = 0
+
+    func start(model: KeepersFlow) {
+        stop()
+        lastTick = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self, weak model] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                let elapsed = min(max(now - self.lastTick, 0), 0.5)
+                self.lastTick = now
+                guard NSApp.isActive, NSApp.keyWindow != nil,
+                      !ScrollActivityMonitor.shared.isScrolling,
+                      let model else { return }
+                model.tickReviewDwell(seconds: elapsed)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
 /// Defers the review stream's look-ahead image requests until the scroll has
 /// settled. Hover preferences fire on every scroll frame; letting each frame
 /// request the next groups queued PhotoKit work for photos flying past the
@@ -655,6 +689,7 @@ struct ReviewView: View {
     @StateObject private var layoutMemo = ReviewLayoutMemo()
     @StateObject private var prefetchScheduler = ReviewPrefetchScheduler()
     @StateObject private var boundsDriver = ReviewBoundsDriver()
+    @StateObject private var dwellTicker = ReviewDwellTicker()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -753,6 +788,7 @@ struct ReviewView: View {
                                                     tileSize: model.tilePointSize,
                                                     displayScale: displayScale,
                                                     reviewed: model.isGroupReviewed(group),
+                                                    finished: model.isGroupFinished(group),
                                                     tiles: group.assetIdentifiers.map { identifier in
                                                         let asset = model.assetsByIdentifier[identifier]
                                                         return TileDisplayState(
@@ -805,6 +841,7 @@ struct ReviewView: View {
                     .scrollIndicators(.hidden)
                     .onAppear { revealIfNeeded() }
                     .onAppear { boundsDriver.attach(scrollHolder.controller) }
+                    .onAppear { dwellTicker.start(model: model) }
                     // The native overlay knob is proportional to
                     // viewport/content (~10 pt on a full library) and cannot be
                     // grabbed reliably; the custom bar keeps a 44 pt minimum
@@ -830,6 +867,7 @@ struct ReviewView: View {
                             }
                     )
                     .onDisappear {
+                        dwellTicker.stop()
                         boundsDriver.detach()
                         prefetchScheduler.cancel()
                     }
@@ -1226,6 +1264,7 @@ struct GroupCardView: View, Equatable {
     var tileSize: Double = 132
     var displayScale: CGFloat = 2
     var reviewed: Bool = false
+    var finished: Bool = false
     var tiles: [TileDisplayState] = []
     var onPreview: () -> Void = {}
     @StateObject private var hover = TileHoverState()
@@ -1236,6 +1275,7 @@ struct GroupCardView: View, Equatable {
             && lhs.tileSize == rhs.tileSize
             && lhs.displayScale == rhs.displayScale
             && lhs.reviewed == rhs.reviewed
+            && lhs.finished == rhs.finished
             && lhs.tiles == rhs.tiles
             && lhs.model === rhs.model
             && lhs.images === rhs.images
@@ -1300,13 +1340,13 @@ struct GroupCardView: View, Equatable {
                 Button {
                     model.toggleGroupReviewed(group)
                 } label: {
-                    Text(reviewed ? "Unfinish" : "Finish")
+                    Text(finished ? "Unfinish" : "Finish")
                 }
                 .buttonStyle(.borderless)
-                .help(reviewed
+                .help(finished
                       ? localized("Return this group to unfinished (⇧⌘↩)")
                       : localized("Mark this group as finished (⇧⌘↩)"))
-                .accessibilityLabel(localized(reviewed
+                .accessibilityLabel(localized(finished
                                               ? "Unfinish group" : "Finish group"))
 
                 if tiles.contains(where: { $0.marked }) {
@@ -1936,7 +1976,7 @@ struct KeepersDesktopApp: App {
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(!model.canKeepOnlyFocused)
 
-                Button(model.focusedGroupIsReviewed ? "Unfinish Group" : "Finish Group") {
+                Button(model.focusedGroupIsFinished ? "Unfinish Group" : "Finish Group") {
                     model.toggleFocusedGroupReviewed()
                 }
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
