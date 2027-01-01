@@ -94,10 +94,33 @@ lags. Per-frame work found in the scroll path and what changed:
   pending request (not marked failed; a later mount asks again), and a
   cancelled or superseded result is no longer installed.
 
-Not changed yet: the per-card `GeometryReader` preference reporting its
-frame in the scroll space on every frame, and the `visibleGroups` render
-whole-card cost while SwiftUI re-evaluates. If scrolling is still not smooth
-after this pass, the next step is to derive card bounds from the scroll
-controller offset plus the deterministic masonry layout (centimetre-exact
-card heights already exist in `ReviewMasonry`) and drop the per-card
-GeometryReaders entirely.
+### Second pass: no geometry reported from the stream
+
+The scroll pass above still left a `GeometryReader` on every card reporting its
+frame into a preference dictionary on each scroll frame. The card frames are
+already deterministic from the masonry schedule (`ReviewMasonry.cardHeight` is
+exact and tested; fixed 16 pt spacing, 16 pt top padding), so the cards no
+longer report anything:
+
+- `ReviewBoundsDriver` derives every card's viewport frame (`top - visibleTop`)
+  from the masonry schedule and the AppKit scroll position
+  (`ReviewScrollController.documentVisibleTop`, already tracked for the scroll
+  bar). The stream has no per-card geometry readers and no bounds preference.
+- `ReviewScrollController` gained a small listener list (scroll bar keeps its
+  single `onChange`); the driver subscribes and processes the same bounds
+  notification that moves the scroll bar. Sub-0.5 pt clip-origin wobble at rest
+  is ignored.
+- Per column the driver binary-searches the first card in the crossed band and
+  walks only the visible cards, so per-frame cost follows what is on screen,
+  not library size. It reports visible cards, the band that crossed the top
+  since the previous notification (so reviewed-from-scroll marks still land),
+  and the nearest card above the viewport (so the top anchor is known).
+- The prefetch scheduler coalesces per-frame work into one pending task with
+  the latest work closure instead of allocating and cancelling a task per
+  frame.
+
+Verification: 314 tests green; demo-stress renders and marks correctly; the
+derived bounds were checked headlessly by stepping the scroll view through
+fractions 0.1–1.0 and back (visible counts 4–6 per viewport, crossed bands
+captured on jumps, bounds empty of any card when none visible). Real trackpad
+feel still needs the user's hand; no release was made for the scroll passes.

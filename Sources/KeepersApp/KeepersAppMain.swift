@@ -381,17 +381,6 @@ struct ScanningView: View {
 
 // MARK: - Review
 
-/// Card bounds reported up from the stream, in the scroll view's named
-/// coordinate space. No `@State` anywhere: the view feeds the model directly
-/// (this CLT cannot expand SwiftUI's State macro).
-private struct ReviewCardBoundsKey: PreferenceKey {
-    static var defaultValue: [String: ReviewCardBounds] = [:]
-    static func reduce(value: inout [String: ReviewCardBounds],
-                       nextValue: () -> [String: ReviewCardBounds]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
-    }
-}
-
 /// Namespaced view ids for ScrollViewReader: a group key, a tile identifier
 /// and the top sentinel can never collide.
 private enum ReviewScrollID {
@@ -468,9 +457,22 @@ final class ReviewRevealState: ObservableObject {
 /// summing their heights on each of those made every tap pay O(groups).
 @MainActor
 final class ReviewLayoutMemo: ObservableObject {
+    /// Per-column card geometry in scroll-content coordinates: `top` is the
+    /// card's top measured from the content's top edge (including the stream's
+    /// top padding), so viewport y is simply `top - visibleTop`.
+    struct Schedule {
+        struct Card {
+            let key: String
+            let top: Double
+            let height: Double
+        }
+        let columns: [[Card]]
+    }
+
     struct Result {
         let columns: [[KeepersCore.Group]]
         let columnHeights: [Double]
+        let schedule: Schedule
     }
 
     private struct Key: Equatable {
@@ -481,6 +483,7 @@ final class ReviewLayoutMemo: ObservableObject {
 
     private var key: Key?
     private var result: Result?
+    private(set) var generation = 0
 
     func layout(visibleRevision: Int, width: CGFloat, tileSize: Double,
                 compute: () -> Result) -> Result {
@@ -489,7 +492,109 @@ final class ReviewLayoutMemo: ObservableObject {
         let fresh = compute()
         self.key = key
         result = fresh
+        generation &+= 1
         return fresh
+    }
+}
+
+/// Turns AppKit scroll metrics into card bounds for `KeepersFlow` and the
+/// prefetch window using the deterministic masonry schedule. Replaces the
+/// per-card GeometryReader preferences: the stream reports no SwiftUI
+/// geometry at all, and the work is driven by the scroll view's bounds
+/// notification (the same one the scroll bar uses).
+@MainActor
+final class ReviewBoundsDriver: ObservableObject {
+    private weak var controller: ReviewScrollController?
+    private var listener: UUID?
+    private weak var model: KeepersFlow?
+    private var prefetch: (([String: ReviewCardBounds], Double) -> Void)?
+    private var schedule: ReviewLayoutMemo.Schedule?
+    private var scheduleGeneration: Int?
+    private var previousAnchor: Double?
+
+    func configure(model: KeepersFlow, schedule: ReviewLayoutMemo.Schedule,
+                   generation: Int,
+                   prefetch: @escaping ([String: ReviewCardBounds], Double) -> Void) {
+        self.model = model
+        self.schedule = schedule
+        self.prefetch = prefetch
+        guard generation != scheduleGeneration else { return }
+        scheduleGeneration = generation
+        previousAnchor = nil
+        refresh()
+    }
+
+    func attach(_ controller: ReviewScrollController) {
+        detach()
+        self.controller = controller
+        listener = controller.addListener { [weak self] in self?.refresh() }
+        refresh()
+    }
+
+    func detach() {
+        if let listener { controller?.removeListener(listener) }
+        listener = nil
+    }
+
+    private func refresh() {
+        guard let controller, let schedule, let model else { return }
+        let height = Double(controller.viewportHeight)
+        guard height > 0 else { return }
+        // Card tops are in content coordinates; the anchor shifts them into
+        // viewport coordinates (`top - visibleTop`).
+        let anchor = -Double(controller.documentVisibleTop)
+        let delta = previousAnchor.map { anchor - $0 } ?? 0
+        previousAnchor = anchor
+        let bounds = Self.bounds(schedule: schedule, anchor: anchor,
+                                 viewportHeight: height, scrolledBy: delta)
+        guard !bounds.isEmpty else { return }
+        model.noteReviewLayout(bounds, viewportHeight: height)
+        prefetch?(bounds, height)
+    }
+
+    /// Visible cards plus the band that crossed the top since the previous
+    /// frame (so `noteReviewLayout` can mark them reviewed), plus the closest
+    /// card above the viewport (so the top anchor is known whenever the list
+    /// is scrolled past its start). Everything else is skipped by binary
+    /// search per column: the cost follows what is visible, not library size.
+    static func bounds(schedule: ReviewLayoutMemo.Schedule, anchor: Double,
+                       viewportHeight: Double, scrolledBy delta: Double) -> [String: ReviewCardBounds] {
+        var bounds: [String: ReviewCardBounds] = [:]
+        var nearestAboveKey: String?
+        var nearestAbove: ReviewCardBounds?
+        let bandFloor = min(0, delta)
+        for column in schedule.columns where !column.isEmpty {
+            var low = 0
+            var high = column.count
+            while low < high {
+                let mid = (low + high) / 2
+                if column[mid].top + column[mid].height > bandFloor { high = mid } else { low = mid + 1 }
+            }
+            var index = low
+            if index > 0 {
+                let above = column[index - 1]
+                let minY = anchor + above.top
+                let rect = ReviewCardBounds(minY: minY, maxY: minY + above.height)
+                if nearestAbove == nil || rect.maxY > nearestAbove!.maxY {
+                    nearestAbove = rect
+                    nearestAboveKey = above.key
+                }
+            }
+            while index < column.count {
+                let card = column[index]
+                let minY = anchor + card.top
+                if minY >= viewportHeight { break }
+                let maxY = minY + card.height
+                if maxY > bandFloor {
+                    bounds[card.key] = ReviewCardBounds(minY: minY, maxY: maxY)
+                }
+                index += 1
+            }
+        }
+        if let key = nearestAboveKey, let rect = nearestAbove {
+            bounds[key] = rect
+        }
+        return bounds
     }
 }
 
@@ -502,25 +607,33 @@ final class ReviewLayoutMemo: ObservableObject {
 @MainActor
 final class ReviewPrefetchScheduler: ObservableObject {
     private var pending: Task<Void, Never>?
+    private var latestWork: (@MainActor () -> Void)?
 
+    /// Per-frame reports only replace the stored work; a single waiting task
+    /// sleeps until the gesture settles and then runs the newest request.
     func schedule(_ work: @escaping @MainActor () -> Void) {
-        pending?.cancel()
+        latestWork = work
+        guard pending == nil else { return }
         pending = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             var waited = 0
             while ScrollActivityMonitor.shared.isScrolling && waited < 40 {
                 try? await Task.sleep(nanoseconds: 60_000_000)
-                guard !Task.isCancelled else { return }
+                if Task.isCancelled { break }
                 waited += 1
             }
-            guard !Task.isCancelled, !ScrollActivityMonitor.shared.isScrolling else { return }
-            work()
+            let fire = !Task.isCancelled && !ScrollActivityMonitor.shared.isScrolling
+            let work = latestWork
+            pending = nil
+            latestWork = nil
+            if fire { work?() }
         }
     }
 
     func cancel() {
         pending?.cancel()
         pending = nil
+        latestWork = nil
     }
 }
 
@@ -540,6 +653,7 @@ struct ReviewView: View {
     @StateObject private var reveal = ReviewRevealState()
     @StateObject private var layoutMemo = ReviewLayoutMemo()
     @StateObject private var prefetchScheduler = ReviewPrefetchScheduler()
+    @StateObject private var boundsDriver = ReviewBoundsDriver()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -590,10 +704,31 @@ struct ReviewView: View {
                     let heights = columns.map {
                         ReviewMasonry.columnHeight($0, tilePointSize: model.tilePointSize)
                     }
-                    return ReviewLayoutMemo.Result(columns: columns, columnHeights: heights)
+                    let schedule = ReviewLayoutMemo.Schedule(columns: columns.map { column in
+                        var offset = 16.0
+                        return column.map { group in
+                            let height = ReviewMasonry.cardHeight(
+                                photoCount: group.assetIdentifiers.count,
+                                tilePointSize: model.tilePointSize)
+                            let card = ReviewLayoutMemo.Schedule.Card(key: group.groupKey,
+                                                                      top: offset,
+                                                                      height: height)
+                            offset += height + ReviewMasonry.cardSpacing
+                            return card
+                        }
+                    })
+                    return ReviewLayoutMemo.Result(columns: columns, columnHeights: heights,
+                                                   schedule: schedule)
                 }
                 let columns = layout.columns
                 let columnHeights = layout.columnHeights
+                let _ = boundsDriver.configure(model: model, schedule: layout.schedule,
+                                               generation: layoutMemo.generation) { bounds, height in
+                    prefetchScheduler.schedule {
+                        prefetchAroundVisible(bounds, viewportHeight: height,
+                                              ordered: model.visibleGroups)
+                    }
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
                         if groups.isEmpty {
@@ -602,6 +737,8 @@ struct ReviewView: View {
                             VStack(spacing: 0) {
                                 // Zero-height sentinel for "back to the top" scroll
                                 // requests, preserving the stream's top padding.
+                                // Its scroll-space y is the single geometry anchor
+                                // the card bounds are derived from.
                                 Color.clear
                                     .frame(height: 0)
                                     .id(ReviewScrollID.top)
@@ -615,7 +752,6 @@ struct ReviewView: View {
                                                               displayScale: displayScale,
                                                               onPreview: { model.openPreview(group) })
                                                     .id(ReviewScrollID.group(group.groupKey))
-                                                    .background(cardBoundsReporter(for: group.groupKey))
                                                     .transition(.asymmetric(
                                                         insertion: .opacity.combined(with: .scale(scale: 0.97)),
                                                         removal: .opacity.combined(with: .scale(scale: 0.96))
@@ -652,6 +788,7 @@ struct ReviewView: View {
                     .coordinateSpace(name: Self.scrollSpace)
                     .scrollIndicators(.hidden)
                     .onAppear { revealIfNeeded() }
+                    .onAppear { boundsDriver.attach(scrollHolder.controller) }
                     // The native overlay knob is proportional to
                     // viewport/content (~10 pt on a full library) and cannot be
                     // grabbed reliably; the custom bar keeps a 44 pt minimum
@@ -676,15 +813,10 @@ struct ReviewView: View {
                                 model.endTilePinch()
                             }
                     )
-                    .onPreferenceChange(ReviewCardBoundsKey.self) { bounds in
-                        let height = Double(viewport.size.height)
-                        model.noteReviewLayout(bounds, viewportHeight: height)
-                        prefetchScheduler.schedule {
-                            prefetchAroundVisible(bounds, viewportHeight: height,
-                                                  ordered: model.visibleGroups)
-                        }
+                    .onDisappear {
+                        boundsDriver.detach()
+                        prefetchScheduler.cancel()
                     }
-                    .onDisappear { prefetchScheduler.cancel() }
                     // A scroll request can exist before this view mounts
                     // (relaunch focus restore from a cached scan); consume it
                     // once the stream is laid out.
@@ -875,17 +1007,6 @@ struct ReviewView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
-    }
-
-    private func cardBoundsReporter(for key: String) -> some View {
-        GeometryReader { geometry in
-            let frame = geometry.frame(in: .named(Self.scrollSpace))
-            Color.clear.preference(
-                key: ReviewCardBoundsKey.self,
-                value: [key: ReviewCardBounds(minY: Double(frame.minY),
-                                              maxY: Double(frame.maxY))]
-            )
-        }
     }
 
     /// Keep a screen or two of upcoming groups warm in the bounded image store

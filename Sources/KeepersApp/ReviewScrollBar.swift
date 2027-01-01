@@ -18,11 +18,17 @@ final class ReviewScrollController {
     private(set) var maxOffset: CGFloat = 0
     private(set) var viewportHeight: CGFloat = 0
     private(set) var topInset: CGFloat = 0
+    /// Top of the visible region in scroll-content coordinates (includes the
+    /// raw clip origin and the top inset, so it is 0 at rest and grows as the
+    /// content scrolls up). Used to derive card frames without SwiftUI
+    /// geometry preferences.
+    private(set) var documentVisibleTop: CGFloat = 0
 
     var onChange: (() -> Void)?
 
     private weak var scrollView: NSScrollView?
     private var observers: [NSObjectProtocol] = []
+    private var listeners: [UUID: () -> Void] = [:]
     private var overscrollSettle: DispatchWorkItem?
 
     private static let overscrollTolerance: CGFloat = 1
@@ -60,6 +66,16 @@ final class ReviewScrollController {
         refresh()
     }
 
+    func addListener(_ handler: @escaping () -> Void) -> UUID {
+        let token = UUID()
+        listeners[token] = handler
+        return token
+    }
+
+    func removeListener(_ token: UUID) {
+        listeners.removeValue(forKey: token)
+    }
+
     func refresh() {
         guard let scrollView, let document = scrollView.documentView else { return }
         let clip = scrollView.contentView
@@ -68,14 +84,21 @@ final class ReviewScrollController {
         let newTop = scrollView.contentInsets.top
         let newMax = max(0, document.frame.height - clip.bounds.height)
         let newOffset = min(max(0, clip.bounds.origin.y), newMax)
+        let newDocumentTop = clip.bounds.origin.y + newTop
+        // Sub-point wobble of the clip origin happens at rest (elastic
+        // settling, reveal offset); do not wake listeners for it.
+        let topMoved = abs(newDocumentTop - documentVisibleTop) >= 0.5
         let changed = newViewport != viewportHeight || newTop != topInset
-            || newMax != maxOffset || newOffset != offset
+            || newMax != maxOffset || newOffset != offset || topMoved
         guard changed else { return }
+        let topChanged = topMoved || newTop != topInset
         viewportHeight = newViewport
         topInset = newTop
         maxOffset = newMax
         offset = newOffset
+        if topChanged { documentVisibleTop = newDocumentTop }
         onChange?()
+        for listener in listeners.values { listener() }
     }
 
     /// A fast wheel gesture that overshoots and never sends its ended phase
