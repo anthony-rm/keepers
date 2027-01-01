@@ -555,6 +555,7 @@ public final class KeepersFlow: ObservableObject {
     /// not do one atomic session write per card.
     private var reviewedMemoryDirty = false
     private var reviewedMemoryTask: Task<Void, Never>?
+    private var reviewedFlushDeadline: TimeInterval = 0
     private var tilePinchStart: Double?
 
     /// Bump when the grouping algorithm or engine changes so persisted
@@ -2745,12 +2746,28 @@ public final class KeepersFlow: ObservableObject {
         return true
     }
 
-    private func scheduleReviewedMemoryFlush() {
-        reviewedMemoryTask?.cancel()
+    /// Push the debounced scroll-past memory write back while the stream is
+    /// still moving: the view calls this on each scroll notification, so the
+    /// flush (a full publish + session write) happens only once the gesture
+    /// has actually stopped instead of mid-scroll.
+    public func noteScrollActivity() {
+        guard reviewedMemoryDirty else { return }
+        scheduleReviewedMemoryFlush()
+    }
+
+    private func scheduleReviewedMemoryFlush(delay: TimeInterval = 0.3) {
+        reviewedFlushDeadline = Date().timeIntervalSinceReferenceDate + delay
+        guard reviewedMemoryTask == nil else { return }
         reviewedMemoryTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard !Task.isCancelled else { return }
-            self?.flushReviewedMemory()
+            while !Task.isCancelled {
+                guard let self, self.reviewedMemoryDirty else { break }
+                let remaining = self.reviewedFlushDeadline - Date().timeIntervalSinceReferenceDate
+                if remaining <= 0 { break }
+                try? await Task.sleep(nanoseconds: UInt64(min(remaining, 0.25) * 1_000_000_000))
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.reviewedMemoryTask = nil
+            self.flushReviewedMemory()
         }
     }
 

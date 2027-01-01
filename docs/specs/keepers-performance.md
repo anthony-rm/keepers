@@ -119,7 +119,36 @@ longer report anything:
   the latest work closure instead of allocating and cancelling a task per
   frame.
 
-Verification: 314 tests green; demo-stress renders and marks correctly; the
+### Third pass: decode budget, instant cancellation, flush only at rest
+
+- **Reviewed-memory flush at scroll rest only.** The scroll-past memory write
+  used to fire 300 ms after any pause, mid-gesture as well, and it publishes
+  `objectWillChange` and writes the session — a full visible-tree re-render
+  right in the middle of the stream moving. `KeepersFlow.noteScrollActivity()`
+  (called by the bounds driver on every scroll notification) slides one
+  coalesced deadline, so the flush now lands only after the gesture has
+  actually stopped; no task is allocated per scroll frame.
+- **Instant PhotoKit cancellation, no polling task.** `ImageLoadCancellation`
+  can store a withdraw handler: `cancel()` runs it at once (finish state,
+  `cancelImageRequest`, resume nil) instead of a detached task polling every
+  200 ms per request. Only `timeout` starts that polling watchdog now, and the
+  stream requests pass no timeout. So a tile leaving the hierarchy withdraws
+  its request synchronously; no per-request watchdog task exists for the
+  stream anymore.
+- **Decode budget of four.** `ThumbnailCoordinator` queues requests and starts
+  at most four PhotoKit loads at a time. A fast flick mounts a screenful at
+  once; queued tiles that unmount before getting a slot are withdrawn without
+  ever decoding, so the CPU spikes of an entire screenful of decodes are
+  spread out and wasted work is skipped. Visible tiles still get the
+  opportunistic quick frame as soon as they start.
+
+Verification: 317 tests in 36 suites green (`ImageLoadCancellationTests` pins
+handler once/immediate/cleared semantics); demo-stress renders all tiles,
+taps mark (AXPress median 19.0 ms, p90 22.9 ms), rest RSS 111.5 MB; preview
+display sharp. No release made.
+
+Second-pass verification: 314 tests green; demo-stress renders and marks
+correctly; the
 derived bounds were checked headlessly by stepping the scroll view through
 fractions 0.1–1.0 and back (visible counts 4–6 per viewport, crossed bands
 captured on jumps, bounds empty of any card when none visible). Real trackpad

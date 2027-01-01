@@ -20,25 +20,53 @@ public enum ThumbnailFit: Sendable {
     }
 }
 
-/// One flag a caller can flip to withdraw a pending image request (Stop on a
-/// long measurement pass). Plain class rather than a closure so the request's
-/// watchdog can capture it without escaping constraints.
+/// One flag a caller can flip to withdraw a pending image request (a tile
+/// leaving the stream, Stop on a long measurement pass). `cancel()` also runs
+/// the withdraw handler installed by the request, so PhotoKit's request is
+/// cancelled at once instead of waiting for a poll.
 public final class ImageLoadCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
+    private var handler: (@Sendable () -> Void)?
 
     public init() {}
 
     public func cancel() {
         lock.lock()
+        if cancelled {
+            lock.unlock()
+            return
+        }
         cancelled = true
+        let handler = self.handler
+        self.handler = nil
         lock.unlock()
+        handler?()
     }
 
     public var isCancelled: Bool {
         lock.lock()
         defer { lock.unlock() }
         return cancelled
+    }
+
+    /// The request registers how to withdraw itself; runs immediately if the
+    /// flag was already flipped, so no request can slip through a late cancel.
+    public func installHandler(_ handler: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            handler()
+            return
+        }
+        self.handler = handler
+        lock.unlock()
+    }
+
+    public func clearHandler() {
+        lock.lock()
+        handler = nil
+        lock.unlock()
     }
 }
 
@@ -128,6 +156,7 @@ public enum ThumbnailStore {
                     return
                 }
                 guard state.finish() else { return }
+                cancellation?.clearHandler()
                 if let image {
                     if useCache { cache.setObject(image, forKey: cacheKey, cost: Self.cost(of: image)) }
                     continuation.resume(returning: image)
@@ -139,15 +168,22 @@ public enum ThumbnailStore {
                 }
             }
             state.attach(requestID: requestID)
-            guard timeout != nil || cancellation != nil else { return }
+            // Withdraw at once when the caller cancels: no polling task, no
+            // window where a cancelled request still decodes.
+            cancellation?.installHandler {
+                guard state.finish() else { return }
+                if let id = state.withdraw() { manager.cancelImageRequest(id) }
+                continuation.resume(returning: nil)
+            }
+            guard let timeout else { return }
             Task.detached(priority: .utility) {
-                let deadline = timeout.map { Date().addingTimeInterval($0) }
+                let deadline = Date().addingTimeInterval(timeout)
                 while !state.isFinished {
                     try? await Task.sleep(nanoseconds: 200_000_000)
                     if state.isFinished { return }
-                    let timedOut = deadline.map { Date() >= $0 } ?? false
-                    if (cancellation?.isCancelled ?? false) || timedOut {
+                    if Date() >= deadline {
                         guard state.finish() else { return }
+                        cancellation?.clearHandler()
                         if let id = state.withdraw() {
                             manager.cancelImageRequest(id)
                         }

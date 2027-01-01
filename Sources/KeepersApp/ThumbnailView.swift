@@ -370,6 +370,20 @@ final class ThumbnailCoordinator {
     /// The cancellation object of the pending PhotoKit request per key, so a
     /// tile that leaves the stream can withdraw its request.
     private var cancellations: [Key: ImageLoadCancellation] = [:]
+    /// Requests wait for one of a few decode slots. A fast flick mounts a
+    /// screenful at a time; without a limit every one starts a PhotoKit decode
+    /// on the same frame, and the ones that leave the screen before finishing
+    /// are pure wasted CPU. Queued requests are simply withdrawn if their tile
+    /// unmounts first.
+    private struct Waiting {
+        let key: Key
+        let generation: Int
+        let cancellation: ImageLoadCancellation
+        let fit: ThumbnailFit
+    }
+    private var waiting: [Waiting] = []
+    private var activeLoads = 0
+    private let maxConcurrentLoads = 4
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
 
@@ -385,19 +399,49 @@ final class ThumbnailCoordinator {
         if let flying = inFlight[key], flying >= pixelSize {
             return   // a request at least this large is already running
         }
+        // A larger ask supersedes a smaller pending one for the same key.
+        if let old = cancellations.removeValue(forKey: key) {
+            old.cancel()
+        }
+        waiting.removeAll { $0.key == key }
         inFlight[key] = max(pixelSize, inFlight[key] ?? 0)
-        let requested = inFlight[key]!
         generationCounter &+= 1
         let generation = generationCounter
         latestGeneration[key] = generation
         let cancellation = ImageLoadCancellation()
         cancellations[key] = cancellation
         destination?.clearLoadState(identifier, fit: fit == .fit)
+        waiting.append(Waiting(key: key, generation: generation,
+                               cancellation: cancellation, fit: fit))
+        drain()
+    }
+
+    private func drain() {
+        while activeLoads < maxConcurrentLoads, !waiting.isEmpty {
+            let next = waiting.removeFirst()
+            guard latestGeneration[next.key] == next.generation,
+                  let current = cancellations[next.key],
+                  current === next.cancellation,
+                  let requested = inFlight[next.key] else { continue }
+            start(next, requested: requested)
+        }
+    }
+
+    private func start(_ pending: Waiting, requested: CGFloat) {
+        let key = pending.key
+        let generation = pending.generation
+        let cancellation = pending.cancellation
+        let identifier = key.identifier
+        let fit = pending.fit
+        guard !cancellation.isCancelled else {
+            drain()
+            return
+        }
+        activeLoads += 1
 
         // One timer task covers both stages: after the short delay a silent
         // local load is flagged as an iCloud fetch; the rest of the timeout
-        // window ends in failure. One sleeping task per request instead of two
-        // halves what a screenful of tiles queues on the main actor.
+        // window ends in failure. Only started loads own one.
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: self?.remoteWaitingDelay ?? 0)
             guard let self, self.latestGeneration[key] == generation,
@@ -412,7 +456,7 @@ final class ThumbnailCoordinator {
         }
 
         let coordinator = self
-        Task {
+        Task { @MainActor in
             // First frame: opportunistic delivery hands over a quick
             // low-resolution image while the sharp one decodes. It is shown at
             // once (never counted as delivered), and the final frame replaces
@@ -446,6 +490,8 @@ final class ThumbnailCoordinator {
                 inFlight[key] = nil
                 latestGeneration.removeValue(forKey: key)
             }
+            activeLoads -= 1
+            drain()
         }
     }
 
@@ -453,6 +499,8 @@ final class ThumbnailCoordinator {
     /// again; a late-arriving original image still lands through `install`.
     func retry(_ identifier: String, pixelSize: CGFloat, fit: ThumbnailFit = .fill) {
         let key = Key(identifier: identifier, fill: fit == .fill)
+        cancellations.removeValue(forKey: key)?.cancel()
+        waiting.removeAll { $0.key == key }
         delivered.removeValue(forKey: key)
         inFlight.removeValue(forKey: key)
         latestGeneration.removeValue(forKey: key)
@@ -468,6 +516,7 @@ final class ThumbnailCoordinator {
         let key = Key(identifier: identifier, fill: !fit)
         guard let pending = cancellations.removeValue(forKey: key) else { return }
         pending.cancel()
+        waiting.removeAll { $0.key == key }
         inFlight.removeValue(forKey: key)
         latestGeneration.removeValue(forKey: key)
     }
@@ -476,6 +525,9 @@ final class ThumbnailCoordinator {
     /// tile's next request actually reloads it.
     func forget(identifier: String, fit: Bool) {
         let key = Key(identifier: identifier, fill: !fit)
+        cancellations.removeValue(forKey: key)?.cancel()
+        waiting.removeAll { $0.key == key }
+        inFlight.removeValue(forKey: key)
         delivered.removeValue(forKey: key)
         latestGeneration.removeValue(forKey: key)
     }
