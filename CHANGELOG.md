@@ -2,17 +2,18 @@
 
 Notable changes to Keepers, newest first. Versions are SemVer; every release also has notes on GitHub Releases.
 
-## [Unreleased]
+## [0.10.0] - 2027-01-01
 
 ### Added
 
-- "Already seen" is now earned by study, not by scrolling past: a group gets the green ring once its card has rested substantially on screen for 2 seconds with the app active, or at once after any deliberate interaction (mark, keep-only, keep-all, unlock, preview, Why, Finish). Quick flicks never count; every scroll or layout change resets the dwell clocks.
-- Seen and finished are separate states. The Finish/Unfinish button and "Unfinished only" follow the explicit finish; a seen-only group still offers Finish, and undoing Finish keeps the seen memory.
-- Already-seen memory is durable: `session.json` now stores per-group snapshots of exact members and each photo's content revision. Seen groups stay remembered across relaunches, rescans and unrelated library changes (marks remain fail-closed), are never re-proposed, and come back only if a group's membership changes, one of its photos changes (edited, different pixels or capture date), or the user un-finishes it.
+- "Already seen" is now earned by study, not by scrolling past: a group gets the green ring once its card has rested substantially on screen (at least 60% of the card) for 2 seconds with the app active, or at once after any deliberate interaction (mark/unmark, unlock, keep-only, keep-all, clear marks, preview, Why, Finish). Quick flicks never count; every scroll or layout change resets the dwell clocks, and preview/inspector/Parameters/Before You Move/Move History pause them.
+- Seen and finished are separate states. The Finish/Unfinish button and "Unfinished only" follow the explicit finish; a seen-only group still offers Finish, and undoing Finish keeps the seen memory. Explicit Unfinish forgets the seen group.
+- Already-seen memory is durable: `session.json` stores per-group snapshots of exact members and each photo's content revision (edited flag, pixel dimensions, capture date). Seen groups survive relaunches, rescans, and unrelated library changes (marks stay fail-closed), are never re-proposed, and return only when a group's membership changes, a member photo changes, or the user un-finishes it. Legacy sessions migrate automatically.
 
 ### Changed
 
-- Thumbnail decode budget adapts to scroll: 2 concurrent loads while the stream moves, 4 at rest.
+- Smooth scrolling through large streams: prefetch waits until the scroll settles (1 group above, 3 below); card geometry is derived from the masonry schedule through AppKit instead of per-card `GeometryReader` preferences; seen-memory flushes and publishes only 300 ms after scrolling stops; PhotoKit loads cancel immediately on drop; image decoding uses a FIFO queue (2 concurrent loads while scrolling, 4 at rest); tiles and cards are `Equatable` snapshots that no longer observe the whole model; the image store evicts in O(1) with a token FIFO; the custom scrollbar ignores sub-pixel wobble. Grouping thresholds and safety rules are unchanged.
+- Tests: 320 tests in 36 suites, including dwell/quick-scroll/sliver rules, interaction-to-seen, durable seen memory across library changes and member edits, finish/undo separation, and image-load cancellation.
 
 ## [0.9.0] - 2027-01-01
 
