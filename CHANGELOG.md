@@ -4,6 +4,18 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+### Fixed
+
+- VoiceOver and tooltips are localized again: spoken labels, hints and tooltips composed in Swift (tiles, group card, preview, inspector tiles, onboarding sample, restore banner, empty state, parameter overrides) now use the translation tables, and the Favorite / Edited / Hidden pills are translated on the review tiles and preview.
+- Photo tiles no longer announce an “Allow deletion” action unless the photo is protected and not yet unlocked.
+- 30 keys missing from all five locales (Finish/Unfinish group labels and tooltips, Stop scanning, group label, commit tooltip, Parameters grouping and order labels, iCloud/retry placeholders, spoken tile sentences) are now translated; each locale has 380 keys.
+
+### Changed
+
+- Contributor docs: CONTRIBUTING maps the targets, lists the demo flags, explains the VoiceOver/tooltip localization rule and the KeepersCalibrate workflow with `--sample`; README links the new accessibility pass spec.
+
 ## [0.7.0] - 2027-01-01
 
 ### Added
