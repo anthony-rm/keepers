@@ -493,6 +493,37 @@ final class ReviewLayoutMemo: ObservableObject {
     }
 }
 
+/// Defers the review stream's look-ahead image requests until the scroll has
+/// settled. Hover preferences fire on every scroll frame; letting each frame
+/// request the next groups queued PhotoKit work for photos flying past the
+/// viewport — each one decoded, installed and evicted again. Mounted tiles
+/// still load themselves during the scroll; this warms what comes next once
+/// the gesture stops.
+@MainActor
+final class ReviewPrefetchScheduler: ObservableObject {
+    private var pending: Task<Void, Never>?
+
+    func schedule(_ work: @escaping @MainActor () -> Void) {
+        pending?.cancel()
+        pending = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            var waited = 0
+            while ScrollActivityMonitor.shared.isScrolling && waited < 40 {
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                guard !Task.isCancelled else { return }
+                waited += 1
+            }
+            guard !Task.isCancelled, !ScrollActivityMonitor.shared.isScrolling else { return }
+            work()
+        }
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+}
+
 /// The chronological stream of group cards, bottom bar, keyboard flow.
 /// Marked-for-delete = red mark; kept = unmarked (intent doc: "the decision is
 /// visible as a selection against a calm kept backdrop").
@@ -508,6 +539,7 @@ struct ReviewView: View {
     @StateObject private var paletteStore = PaletteStore()
     @StateObject private var reveal = ReviewRevealState()
     @StateObject private var layoutMemo = ReviewLayoutMemo()
+    @StateObject private var prefetchScheduler = ReviewPrefetchScheduler()
 
     private static let scrollSpace = "reviewScroll"
 
@@ -647,8 +679,12 @@ struct ReviewView: View {
                     .onPreferenceChange(ReviewCardBoundsKey.self) { bounds in
                         let height = Double(viewport.size.height)
                         model.noteReviewLayout(bounds, viewportHeight: height)
-                        prefetchAroundVisible(bounds, viewportHeight: height, ordered: groups)
+                        prefetchScheduler.schedule {
+                            prefetchAroundVisible(bounds, viewportHeight: height,
+                                                  ordered: model.visibleGroups)
+                        }
                     }
+                    .onDisappear { prefetchScheduler.cancel() }
                     // A scroll request can exist before this view mounts
                     // (relaunch focus restore from a cached scan); consume it
                     // once the stream is laid out.
@@ -871,8 +907,9 @@ struct ReviewView: View {
             if index > last { last = index }
         }
         guard last >= first else { return }
-        let lower = max(0, first - 2)
-        let upper = min(ordered.count - 1, last + 5)
+        // One group above and three below, once the scroll has settled.
+        let lower = max(0, first - 1)
+        let upper = min(ordered.count - 1, last + 3)
         for index in lower...upper {
             let identifiers = ordered[index].assetIdentifiers
             for (offset, identifier) in identifiers.enumerated() {
@@ -1036,7 +1073,6 @@ struct GroupCardView: View {
     var displayScale: CGFloat = 2
     var onPreview: () -> Void = {}
     @StateObject private var hover = TileHoverState()
-    @StateObject private var scrollActivity = ScrollActivityMonitor.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Photos wrap two per row; a lone last photo stretches across the full
@@ -1125,10 +1161,7 @@ struct GroupCardView: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16),
                            value: hover.isHovering)
         )
-        .onHover { hover.setHovering($0, whileScrolling: scrollActivity.isScrolling) }
-        .onChange(of: scrollActivity.isScrolling) { scrolling in
-            if scrolling { hover.setHovering(false, whileScrolling: true) }
-        }
+        .onHover { hover.setHovering($0) }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hover.isHovering)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Group of %d photos", group.assetIdentifiers.count))
@@ -1159,7 +1192,6 @@ struct PhotoTileView: View {
     var displayScale: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var hover = TileHoverState()
-    @StateObject private var scrollActivity = ScrollActivityMonitor.shared
 
     var body: some View {
         let asset = model.assetsByIdentifier[identifier]
@@ -1195,10 +1227,7 @@ struct PhotoTileView: View {
                     openPreview()
                 }
             }
-            .onHover { hover.setHovering($0, whileScrolling: scrollActivity.isScrolling) }
-            .onChange(of: scrollActivity.isScrolling) { scrolling in
-                if scrolling { hover.setHovering(false, whileScrolling: true) }
-            }
+            .onHover { hover.setHovering($0) }
             .help(helpText(marked: marked, protected: protected, live: live))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(alternativeDescription(marked: marked, protected: protected,

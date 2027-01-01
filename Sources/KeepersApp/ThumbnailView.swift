@@ -86,6 +86,9 @@ struct ThumbnailView: View {
                 fit: fit ? .fit : .fill
             )
         }
+        .onDisappear {
+            ThumbnailCoordinator.shared.cancel(identifier: identifier, fit: fit)
+        }
     }
 
     /// Identity for the load task: the photo, the pixel ask, its fit mode, and
@@ -364,6 +367,9 @@ final class ThumbnailCoordinator {
     /// eviction cannot hand the same id to a later request.
     private var latestGeneration: [Key: Int] = [:]
     private var generationCounter = 0
+    /// The cancellation object of the pending PhotoKit request per key, so a
+    /// tile that leaves the stream can withdraw its request.
+    private var cancellations: [Key: ImageLoadCancellation] = [:]
     /// Set by RootView; without it, completed loads are simply not delivered.
     weak var destination: ReviewImagesStore?
 
@@ -384,6 +390,8 @@ final class ThumbnailCoordinator {
         generationCounter &+= 1
         let generation = generationCounter
         latestGeneration[key] = generation
+        let cancellation = ImageLoadCancellation()
+        cancellations[key] = cancellation
         destination?.clearLoadState(identifier, fit: fit == .fit)
 
         // One timer task covers both stages: after the short delay a silent
@@ -414,7 +422,8 @@ final class ThumbnailCoordinator {
             let image = await ThumbnailStore.image(for: identifier,
                                                    pixelSize: requested,
                                                    fit: fit,
-                                                   useCache: false) { firstFrame in
+                                                   useCache: false,
+                                                   cancellation: cancellation) { firstFrame in
                 Task { @MainActor in
                     guard coordinator.latestGeneration[key] == generation,
                           coordinator.delivered[key] == nil else { return }
@@ -422,15 +431,18 @@ final class ThumbnailCoordinator {
                                                                fit: fit == .fit)
                 }
             }
-            if let image {
-                delivered[key] = requested
-                destination?.install(image, for: identifier, fit: fit == .fit)
-            } else if latestGeneration[key] == generation {
-                // A terminal failure from PhotoKit: say so instead of parking
-                // the spinner forever.
-                destination?.markFailed(identifier, fit: fit == .fit)
+            if let stored = cancellations[key], stored === cancellation {
+                cancellations.removeValue(forKey: key)
             }
             if latestGeneration[key] == generation {
+                if let image {
+                    delivered[key] = requested
+                    destination?.install(image, for: identifier, fit: fit == .fit)
+                } else {
+                    // A terminal failure from PhotoKit: say so instead of
+                    // parking the spinner forever.
+                    destination?.markFailed(identifier, fit: fit == .fit)
+                }
                 inFlight[key] = nil
                 latestGeneration.removeValue(forKey: key)
             }
@@ -446,6 +458,18 @@ final class ThumbnailCoordinator {
         latestGeneration.removeValue(forKey: key)
         destination?.clearLoadState(identifier, fit: fit == .fit)
         request(identifier, pixelSize: pixelSize, fit: fit)
+    }
+
+    /// A tile left the hierarchy (the lazy stream scrolled it away, the
+    /// preview closed): withdraw its pending request instead of decoding an
+    /// image nobody is showing. Nothing is marked failed; a later mount asks
+    /// again. `fit` is the stream/fit flag the caller passed to `request`.
+    func cancel(identifier: String, fit: Bool) {
+        let key = Key(identifier: identifier, fill: !fit)
+        guard let pending = cancellations.removeValue(forKey: key) else { return }
+        pending.cancel()
+        inFlight.removeValue(forKey: key)
+        latestGeneration.removeValue(forKey: key)
     }
 
     /// The bounded store evicted this image; forget the delivery so a visible

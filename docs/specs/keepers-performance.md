@@ -62,7 +62,42 @@ the preview's per-photo memory. No engine or safety behavior changed.
 
 - Per-tile observation (split `KeepersFlow` publishes so one mark does not
   re-render every mounted tile/card).
-- Cancel in-flight loads for tiles that scrolled out of the prefetch window;
-  adaptive prefetch during fast scrolling; local-only prefetch.
 - Feature-print store: memory-mapped mmap file, Float16 vectors, append
   instead of rewriting the whole plist every 5 s.
+
+## Scroll pass (fast trackpad scrolling on the review stream)
+
+Problem reported on 0.9.0: fast trackpad scrolling over a large stream still
+lags. Per-frame work found in the scroll path and what changed:
+
+- **Prefetch storm.** `prefetchAroundVisible` ran on every scroll frame
+  (hover preferences fire per frame) and asked PhotoKit for 2 groups above and
+  5 below, all members — during a flick that queued dozens of decodes for
+  groups flying past. It now goes through `ReviewPrefetchScheduler`: a burst
+  of scroll frames keeps cancelling the pending task, nothing is prefetched
+  ahead while `ScrollActivityMonitor` says the scroll is active (mounted tiles
+  still load themselves), and once it settles the next 1 above / 3 below
+  groups are warmed in one batch.
+- **Scroll start/stop re-render burst.** Every card and tile was a
+  `@StateObject` subscriber of `ScrollActivityMonitor` (`isScrolling`
+  published), so the first and last scroll event re-evaluated ~40 views.
+  The monitor is now a plain object; hover states register weakly and are
+  cleared directly when a scroll starts (only lifted cards publish).
+- **Reviewed-memory bookkeeping per frame.** `noteReviewLayout` now makes one
+  pass over the reported bounds (no filtered copies, anchor computed in the
+  same loop) and schedules the debounced flush once per call instead of once
+  per scrolled-past group.
+- **No cancellation of offscreen loads.** A tile that left the lazy stream
+  kept its PhotoKit request alive, decoded and installed an image nobody
+  showed (and evicted useful ones). `ThumbnailCoordinator` now keeps the
+  per-key `ImageLoadCancellation`; `ThumbnailView.onDisappear` cancels the
+  pending request (not marked failed; a later mount asks again), and a
+  cancelled or superseded result is no longer installed.
+
+Not changed yet: the per-card `GeometryReader` preference reporting its
+frame in the scroll space on every frame, and the `visibleGroups` render
+whole-card cost while SwiftUI re-evaluates. If scrolling is still not smooth
+after this pass, the next step is to derive card bounds from the scroll
+controller offset plus the deterministic masonry layout (centimetre-exact
+card heights already exist in `ReviewMasonry`) and drop the per-card
+GeometryReaders entirely.

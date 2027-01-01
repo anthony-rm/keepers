@@ -2704,31 +2704,45 @@ public final class KeepersFlow: ObservableObject {
             lastCardBounds = [:]
             return
         }
-        let visible = bounds.filter { $0.value.maxY > 0 && $0.value.minY < viewportHeight }
-        if bounds.values.contains(where: { $0.minY <= 0 }) {
-            scrollAnchorKey = visible.min { $0.value.minY < $1.value.minY }?.key
-        } else {
-            scrollAnchorKey = nil
-        }
-        for (key, rect) in bounds where rect.maxY <= 0 && seenGroupKeys.contains(key) {
-            markReviewedFromScroll(key)
-        }
-        for key in lastCardBounds.keys where bounds[key] == nil {
-            if let previous = lastCardBounds[key], previous.maxY <= 0,
-               seenGroupKeys.contains(key) {
-                markReviewedFromScroll(key)
+        // Called on every scroll frame: one pass, no intermediate dictionaries,
+        // and a single debounce schedule however many groups passed at once.
+        var anchor: String?
+        var anchorMinY = Double.infinity
+        var anyAtOrAboveTop = false
+        var visibleKeys: [String] = []
+        visibleKeys.reserveCapacity(bounds.count)
+        var newlyReviewed = false
+        for (key, rect) in bounds {
+            if rect.minY <= 0 { anyAtOrAboveTop = true }
+            if rect.maxY > 0 && rect.minY < viewportHeight {
+                visibleKeys.append(key)
+                if rect.minY < anchorMinY {
+                    anchorMinY = rect.minY
+                    anchor = key
+                }
+            }
+            if rect.maxY <= 0 && seenGroupKeys.contains(key) {
+                newlyReviewed = markReviewedFromScroll(key) || newlyReviewed
             }
         }
-        seenGroupKeys.formUnion(visible.keys)
+        for (key, previous) in lastCardBounds where bounds[key] == nil {
+            if previous.maxY <= 0, seenGroupKeys.contains(key) {
+                newlyReviewed = markReviewedFromScroll(key) || newlyReviewed
+            }
+        }
+        scrollAnchorKey = anyAtOrAboveTop ? anchor : nil
+        seenGroupKeys.formUnion(visibleKeys)
         lastCardBounds = bounds
+        if newlyReviewed { scheduleReviewedMemoryFlush() }
     }
 
-    private func markReviewedFromScroll(_ groupKey: String) {
-        guard !reclusterPending, !isCommitting else { return }
-        guard !reviewedGroupKeys.contains(groupKey) else { return }
+    @discardableResult
+    private func markReviewedFromScroll(_ groupKey: String) -> Bool {
+        guard !reclusterPending, !isCommitting else { return false }
+        guard !reviewedGroupKeys.contains(groupKey) else { return false }
         reviewedGroupKeys.insert(groupKey)
         reviewedMemoryDirty = true
-        scheduleReviewedMemoryFlush()
+        return true
     }
 
     private func scheduleReviewedMemoryFlush() {
