@@ -4,6 +4,19 @@ Notable changes to Keepers, newest first. Versions are SemVer; every release als
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+### Changed
+
+- Review state is cached behind revision counters: `visibleGroups`, the hidden/reviewable group sets, the masonry columns and the session fingerprint no longer recompute on every mark tap, and tile focus finds its group through an identifier index.
+- Review and preview images live in one bounded store (192 MB / 400 entries), with weak slots seeded from the store and a full release under system memory pressure. PhotoKit measurement frames keep a smaller dedicated cache for the hash pass; stream and preview images are no longer cached twice.
+- The full-window preview requests 900 points from PhotoKit instead of 700 × display scale, and prefetches only the shown photo and its neighbours.
+- Loading the Vision print cache runs off the main actor; the thumbnail coordinator's generation bookkeeping is bounded and cleaned up on completion/eviction.
+
+### Added
+
+- `DerivedCacheTests` covering cache hits on mark taps and invalidation on filters, ordering, finish/undo, protections and fingerprint reads.
+
 ## [0.8.0] - 2027-01-01
 
 ### Fixed

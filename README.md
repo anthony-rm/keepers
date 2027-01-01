@@ -162,7 +162,7 @@ Three SwiftPM targets with boundaries enforced by `scripts/verify_swift.sh`:
 
 Data lives in `~/Library/Application Support/Keepers/` (`session.json`, `DeletionLog.json`). Nothing is uploaded anywhere.
 
-More reading: [UX intent](docs/intent/keepers-ux.md), [review stream changes](docs/intent/review-stream-changes.md), [UX polish spec](docs/specs/keepers-ux-polish.md), [review quality spec](docs/specs/keepers-review-quality.md), [accessibility pass](docs/specs/keepers-accessibility.md).
+More reading: [UX intent](docs/intent/keepers-ux.md), [review stream changes](docs/intent/review-stream-changes.md), [UX polish spec](docs/specs/keepers-ux-polish.md), [review quality spec](docs/specs/keepers-review-quality.md), [accessibility pass](docs/specs/keepers-accessibility.md), [performance & memory](docs/specs/keepers-performance.md).
 
 ## Contributing
 
