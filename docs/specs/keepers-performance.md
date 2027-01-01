@@ -193,6 +193,30 @@ malformed accessibility tree in this environment for every app (Finder
 included), so no new tap timing was taken; tap latency last measured 12.8–13.4
 ms median before this pass.
 
+### Sixth pass: profiled scroll, O(1) image eviction
+
+Profiled a synthetic programmatic scroll (60 Hz steps across the stress demo,
+`sample` of the main thread) before this pass: after the equatable work the
+remaining main-thread time was SwiftUI attribute-graph layout and compositing
+(no Keepers code dominating); in Keepers code the visible costs were
+`ReviewImagesStore.install` / `forgetEntry` (each install rescanned the 400-key
+order array with string comparisons) and the view creation of newly realized
+tiles.
+
+- `ReviewImagesStore` now keeps a token per entry and a FIFO of
+  `(key, token)`: install appends in O(1), eviction pops from the front and
+  skips stale tokens (superseded or forgotten installs), with a compaction
+  guard. No whole-queue scan per installed image anymore.
+- Session writes were measured: 16 KB, so the synchronous write at scroll rest
+  was left alone rather than trading durability for noise.
+- Demo-only findings (the synthetic artwork generator drawing NSGradient
+  scenes) are not representative of PhotoKit images and were not acted on.
+
+Verification: 317 tests in 36 suites green; stress demo renders cards,
+thumbnails and footers normally; rest RSS 116.7 MB. AX press timing could not
+be retaken while the accessibility probe returns malformed trees for every app
+in this environment. No release made.
+
 Second-pass verification: 314 tests green; demo-stress renders and marks
 correctly; the
 derived bounds were checked headlessly by stepping the scroll view through

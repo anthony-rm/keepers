@@ -230,6 +230,14 @@ final class ReviewImagesStore {
     private struct Entry {
         let image: NSImage
         let cost: Int
+        /// Identity of this entry in `order`; a superseding install appends a
+        /// new item, and popping an item whose token no longer matches the
+        /// entry just skips a stale slot instead of rescanning the queue.
+        let token: Int
+    }
+    private struct OrderItem {
+        let key: ReviewImageKey
+        let token: Int
     }
     private struct WeakSlot {
         weak var value: ReviewImageSlot?
@@ -237,7 +245,11 @@ final class ReviewImagesStore {
 
     private var slots: [ReviewImageKey: WeakSlot] = [:]
     private var entries: [ReviewImageKey: Entry] = [:]
-    private var order: [ReviewImageKey] = []
+    /// FIFO of install order. Removing an entry leaves its item as a stale
+    /// token, popped and skipped by the next trim: eviction never scans the
+    /// whole queue per install, which showed up in scroll profiles.
+    private var order: [OrderItem] = []
+    private var nextToken = 0
     private var totalCost = 0
     private var installCount = 0
     /// Cost is the real constraint; the default 264 px tile costs ~0.3 MB, so
@@ -286,16 +298,34 @@ final class ReviewImagesStore {
     func install(_ image: NSImage, for identifier: String, fit: Bool) {
         let key = ReviewImageKey(identifier: identifier, fit: fit)
         let cost = Self.cost(of: image)
-        forgetEntry(key, coordinator: false)
-        entries[key] = Entry(image: image, cost: cost)
-        order.append(key)
+        if let previous = entries.removeValue(forKey: key) {
+            totalCost -= previous.cost
+        }
+        nextToken &+= 1
+        entries[key] = Entry(image: image, cost: cost, token: nextToken)
+        order.append(OrderItem(key: key, token: nextToken))
         totalCost += cost
         slots[key]?.value?.show(image)
-        while (totalCost > costLimit || order.count > countLimit), !order.isEmpty {
-            forgetEntry(order[0], coordinator: true)
-        }
+        trim()
         installCount += 1
         if installCount % 64 == 0 { pruneDeadSlots() }
+    }
+
+    /// Evicts oldest entries until both limits hold. Stale queue items
+    /// (superseded or forgotten installs) are skipped in O(1) each.
+    private func trim() {
+        while (totalCost > costLimit || entries.count > countLimit), !order.isEmpty {
+            let item = order.removeFirst()
+            guard let entry = entries[item.key], entry.token == item.token else { continue }
+            entries.removeValue(forKey: item.key)
+            totalCost -= entry.cost
+            slots[item.key]?.value?.evict()
+            ThumbnailCoordinator.shared.forget(identifier: item.key.identifier, fit: item.key.fit)
+        }
+        if order.count > max(64, entries.count * 3) {
+            order = entries.map { OrderItem(key: $0.key, token: $0.value.token) }
+                .sorted { $0.token < $1.token }
+        }
     }
 
     /// The quick low-resolution frame PhotoKit hands over first while the
@@ -307,24 +337,14 @@ final class ReviewImagesStore {
         install(image, for: identifier, fit: fit)
     }
 
-    private func forgetEntry(_ key: ReviewImageKey, coordinator: Bool) {
-        guard let entry = entries.removeValue(forKey: key) else { return }
-        totalCost -= entry.cost
-        order.removeAll { $0 == key }
-        if coordinator {
-            slots[key]?.value?.evict()
-            ThumbnailCoordinator.shared.forget(identifier: key.identifier, fit: key.fit)
-        }
-    }
-
     /// Under memory pressure: drop every held image and forget the deliveries
     /// so any visible tile's task re-requests a fresh frame.
     func releaseAllImages() {
-        for key in order {
-            entries.removeValue(forKey: key)
+        for key in entries.keys {
             slots[key]?.value?.evict()
             ThumbnailCoordinator.shared.forget(identifier: key.identifier, fit: key.fit)
         }
+        entries.removeAll(keepingCapacity: true)
         order.removeAll(keepingCapacity: true)
         totalCost = 0
         pruneDeadSlots()
