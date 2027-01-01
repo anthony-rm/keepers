@@ -549,6 +549,7 @@ final class ReviewBoundsDriver: ObservableObject {
                                  viewportHeight: height, scrolledBy: delta)
         guard !bounds.isEmpty else { return }
         model.noteReviewLayout(bounds, viewportHeight: height)
+        model.noteScrollActivity()
         prefetch?(bounds, height)
     }
 
