@@ -12,7 +12,7 @@ Part of [Lightfast](https://github.com/anthony-rm/lightfast) — Keepers · [Shr
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 ![Tests: 310](https://img.shields.io/badge/tests-310%20passing-brightgreen)
 
-<img src="docs/assets/keepers-review.png" width="860" alt="Keepers review window: groups of look-alike photos, two marked for deletion">
+<img src="docs/assets/keepers-demo.gif" width="860" alt="Keepers demo: review groups of look-alike photos, mark a duplicate for deletion, open the full-window preview">
 
 ## Why Keepers?
 
